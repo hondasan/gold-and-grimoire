@@ -155,6 +155,32 @@
   animation: arrowPulse 1s ease-in-out infinite;
 }
 
+@keyframes levelUpRadiant {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.86);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.03);
+  }
+  20% {
+    transform: translateY(0) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+  }
+}
+
+.animate-level-up {
+  animation: levelUpRadiant 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .dice-scene {
   perspective: 520px;
 }

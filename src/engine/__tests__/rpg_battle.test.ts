@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { isJobUnlocked } from '../../data/jobs';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
-import { applyPvpRewardChoice, initPvpBattle, resolveBattleExchange } from '../battle';
-import { createInitialGameState } from '../reducer';
-import { changePlayerJob, grantExpAndLevelUp } from '../rpg';
+import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
+import { createInitialGameState, reduceGameState } from '../reducer';
+import {
+  acceptDarkLordContract,
+  changePlayerJob,
+  getBattleEra,
+  grantExpAndLevelUp,
+  previewEquipmentPurchase,
+} from '../rpg';
 
 function makeTestState() {
   const settings: LobbyPlayerSlot[] = [
@@ -102,5 +108,53 @@ describe('RPG & Battle Mechanics', () => {
     const loser = state.players.find((p) => p.id === defId)!;
     expect(loser.customTitle).toBe('おサイフ係');
     expect(loser.customTitleTurns).toBe(5);
+  });
+
+  it('previews equipment 50% trade-in net cost and blocks duplicate purchase', () => {
+    let state = makeTestState();
+    const p1 = state.players[0]; // has w_iron_blade (price 350 -> refund 175)
+    const previewSame = previewEquipmentPurchase(p1, 'w_iron_blade');
+    expect(previewSame.isAlreadyEquipped).toBe(true);
+    expect(previewSame.verdict).toBe('EQUIPPED');
+
+    const previewBetter = previewEquipmentPurchase(p1, 'w_silver_lance'); // price 500 -> net 325
+    expect(previewBetter.tradeInRefund).toBe(175);
+    expect(previewBetter.netCost).toBe(325);
+    expect(previewBetter.powerDelta).toBeGreaterThan(0);
+    expect(previewBetter.verdict).toBe('UPGRADE');
+
+    state = { ...state, phase: 'EQUIPMENT_SHOP', pendingEquipShopType: 'ARMORY' };
+    state.players[0] = { ...state.players[0], cash: 325 };
+    const dupRes = reduceGameState(state, { type: 'BUY_EQUIPMENT', playerId: 'p1', itemId: 'w_iron_blade' });
+    expect(dupRes.state.players[0].cash).toBe(325);
+
+    const buyRes = reduceGameState(state, { type: 'BUY_EQUIPMENT', playerId: 'p1', itemId: 'w_silver_lance' });
+    expect(buyRes.state.players[0].weaponId).toBe('w_silver_lance');
+    expect(buyRes.state.players[0].cash).toBe(0);
+  });
+
+  it('scales monster tier/rewards by turn era and enforces Dark Lord contract tribute & 1-use power', () => {
+    let state = makeTestState();
+    expect(getBattleEra(1).era).toBe(1);
+    expect(getBattleEra(8).era).toBe(2);
+    expect(getBattleEra(15).era).toBe(3);
+
+    const early = initMonsterBattle({ ...state, turn: 2 }, 'p1', 1, []);
+    const late = initMonsterBattle({ ...state, turn: 15 }, 'p1', 1, []);
+    expect(late.battle!.monster!.name).toContain('【覚醒】');
+    expect(late.battle!.monster!.rewardGold).toBeGreaterThan(early.battle!.monster!.rewardGold);
+
+    state.players[0] = { ...state.players[0], cash: 1000 };
+    state = acceptDarkLordContract(state, 'p1', []);
+    expect(state.players[0].cash).toBe(700); // 30% tribute
+    expect(state.players[0].darkLordTurns).toBe(3);
+    expect(state.players[0].darkLordUsed).toBe(true);
+    expect(state.players[0].darkLordPowerUsed).toBe(false);
+
+    const pwr1 = reduceGameState(state, { type: 'USE_DARK_LORD_POWER', playerId: 'p1', power: 'ABYSS_DRAIN' });
+    expect(pwr1.state.players[0].darkLordPowerUsed).toBe(true);
+    const cashAfter1 = pwr1.state.players[0].cash;
+    const pwr2 = reduceGameState(pwr1.state, { type: 'USE_DARK_LORD_POWER', playerId: 'p1', power: 'ABYSS_DRAIN' });
+    expect(pwr2.state.players[0].cash).toBe(cashAfter1); // blocked second use
   });
 });

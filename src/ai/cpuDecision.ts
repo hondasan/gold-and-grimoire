@@ -50,7 +50,7 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       if (hasCursedOwnShop && player.items.includes('it_holy_drop')) {
         return { type: 'USE_FIELD_ITEM', playerId, itemId: 'it_holy_drop' };
       }
-      if (player.darkLordTurns > 0 && pseudoRand < 55) {
+      if (player.darkLordTurns > 0 && !player.darkLordPowerUsed && pseudoRand < 55) {
         const targetArea = state.areaOrder.find((aid) =>
           state.areas[aid].tileIds.some((tid) => {
             const owner = state.tiles[tid].ownerId;
@@ -359,21 +359,30 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       });
 
       const budget = Math.max(0, player.cash - 220);
+      const getRefund = (id: string | null) =>
+        id ? Math.floor((ITEM_BY_ID[id]?.price ?? 0) * 0.5) : 0;
       const affordable = candidates
-        .filter((item) => item.price <= budget)
+        .filter((item) => {
+          let refund = 0;
+          if (item.kind === 'WEAPON' && player.weaponId !== item.id) refund = getRefund(player.weaponId);
+          if (item.kind === 'ARMOR' && player.armorId !== item.id) refund = getRefund(player.armorId);
+          if (item.kind === 'ATTACK_SPELL' && player.attackSpellId !== item.id) refund = getRefund(player.attackSpellId);
+          if (item.kind === 'DEFENSE_SPELL' && player.defenseSpellId !== item.id) refund = getRefund(player.defenseSpellId);
+          return Math.max(0, item.price - refund) <= budget;
+        })
         .sort((a, b) => b.price - a.price);
 
       for (const item of affordable) {
-        if (item.kind === 'WEAPON') {
+        if (item.kind === 'WEAPON' && player.weaponId !== item.id) {
           const cur = player.weaponId ? ITEM_BY_ID[player.weaponId]?.price ?? 0 : 0;
           if (item.price > cur) return { type: 'BUY_EQUIPMENT', playerId, itemId: item.id };
-        } else if (item.kind === 'ARMOR') {
+        } else if (item.kind === 'ARMOR' && player.armorId !== item.id) {
           const cur = player.armorId ? ITEM_BY_ID[player.armorId]?.price ?? 0 : 0;
           if (item.price > cur) return { type: 'BUY_EQUIPMENT', playerId, itemId: item.id };
-        } else if (item.kind === 'ATTACK_SPELL') {
+        } else if (item.kind === 'ATTACK_SPELL' && player.attackSpellId !== item.id) {
           const cur = player.attackSpellId ? ITEM_BY_ID[player.attackSpellId]?.price ?? 0 : 0;
           if (item.price > cur) return { type: 'BUY_EQUIPMENT', playerId, itemId: item.id };
-        } else if (item.kind === 'DEFENSE_SPELL') {
+        } else if (item.kind === 'DEFENSE_SPELL' && player.defenseSpellId !== item.id) {
           const cur = player.defenseSpellId ? ITEM_BY_ID[player.defenseSpellId]?.price ?? 0 : 0;
           if (item.price > cur) return { type: 'BUY_EQUIPMENT', playerId, itemId: item.id };
         } else if (item.kind === 'FIELD_SPELL' && player.fieldSpells.length < 4) {

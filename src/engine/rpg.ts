@@ -1,16 +1,19 @@
 import {
   ALL_CATALOG_ITEMS,
   getArmor,
+  getAttackSpell,
+  getDefenseSpell,
   getFieldItem,
   getFieldSpell,
   getWeapon,
   ITEM_BY_ID,
 } from '../data/items';
-import { isJobUnlocked, JOBS } from '../data/jobs';
+import { ALL_JOB_IDS, isJobUnlocked, JOBS } from '../data/jobs';
 import {
   GameEvent,
   GameState,
   JobId,
+  LevelUpBannerInfo,
   PlayerState,
   PlayerStats,
   TreasureRewardState,
@@ -24,7 +27,7 @@ import { pickOne, randInt } from './rng';
 export function getEffectiveStats(player: PlayerState): PlayerStats {
   const weapon = getWeapon(player.weaponId);
   const armor = getArmor(player.armorId);
-  const darkMult = player.darkLordTurns > 0 ? 1.6 : 1.0;
+  const darkMult = player.darkLordTurns > 0 ? 1.35 : 1.0;
   const prankMult = player.customTitle && player.customTitleTurns > 0 ? 0.95 : 1.0;
 
   const maxHp = Math.floor((player.stats.maxHp + (armor?.hpBonus ?? 0)) * darkMult);
@@ -40,7 +43,206 @@ export function getEffectiveStats(player: PlayerState): PlayerStats {
 }
 
 export function expForNextLevel(level: number): number {
-  return Math.floor(45 + level * 28 + level * level * 4);
+  return Math.floor(35 + level * 22 + level * level * 3);
+}
+
+export function getBattleEra(turn: number): {
+  era: 1 | 2 | 3;
+  label: string;
+  statMult: number;
+  rewardMult: number;
+  tierBoost: 0 | 1 | 2;
+} {
+  if (turn >= 14) {
+    return { era: 3, label: '終盤・覚醒敵', statMult: 1.55, rewardMult: 2.2, tierBoost: 2 };
+  }
+  if (turn >= 7) {
+    return { era: 2, label: '中盤・敵強化', statMult: 1.25, rewardMult: 1.5, tierBoost: 1 };
+  }
+  return { era: 1, label: '序盤', statMult: 1.0, rewardMult: 1.0, tierBoost: 0 };
+}
+
+export function getScaledMonsterLevelDisplay(baseTier: 1 | 2 | 3, turn: number): number {
+  const era = getBattleEra(turn);
+  return baseTier + (era.era === 1 ? 0 : era.era === 2 ? 2 : 4);
+}
+
+export interface EquipmentPurchasePreview {
+  isAlreadyEquipped: boolean;
+  currentEquippedId: string | null;
+  currentEquippedName: string | null;
+  tradeInRefund: number;
+  netCost: number;
+  powerDelta: number;
+  dAt: number;
+  dDf: number;
+  dMg: number;
+  dSp: number;
+  dHp: number;
+  spellDeltaText: string | null;
+  verdict: 'EQUIPPED' | 'UPGRADE' | 'SIDEGRADE' | 'DOWNGRADE' | 'CONSUMABLE';
+}
+
+export function previewEquipmentPurchase(
+  player: PlayerState,
+  itemId: string,
+): EquipmentPurchasePreview {
+  const item = ITEM_BY_ID[itemId];
+  if (!item) {
+    return {
+      isAlreadyEquipped: false,
+      currentEquippedId: null,
+      currentEquippedName: null,
+      tradeInRefund: 0,
+      netCost: 0,
+      powerDelta: 0,
+      dAt: 0,
+      dDf: 0,
+      dMg: 0,
+      dSp: 0,
+      dHp: 0,
+      spellDeltaText: null,
+      verdict: 'CONSUMABLE',
+    };
+  }
+
+  const basePower = calculateCombatPower(player);
+  const baseEff = getEffectiveStats(player);
+
+  if (item.kind === 'WEAPON') {
+    const cur = getWeapon(player.weaponId);
+    const isAlreadyEquipped = player.weaponId === item.id;
+    const tradeInRefund = cur && !isAlreadyEquipped ? Math.floor(cur.price * 0.5) : 0;
+    const simPlayer: PlayerState = { ...player, weaponId: item.id };
+    const simEff = getEffectiveStats(simPlayer);
+    const powerDelta = calculateCombatPower(simPlayer) - basePower;
+    return {
+      isAlreadyEquipped,
+      currentEquippedId: cur?.id ?? null,
+      currentEquippedName: cur?.name ?? null,
+      tradeInRefund,
+      netCost: isAlreadyEquipped ? item.price : Math.max(0, item.price - tradeInRefund),
+      powerDelta,
+      dAt: simEff.at - baseEff.at,
+      dDf: simEff.df - baseEff.df,
+      dMg: simEff.mg - baseEff.mg,
+      dSp: simEff.sp - baseEff.sp,
+      dHp: simEff.maxHp - baseEff.maxHp,
+      spellDeltaText: null,
+      verdict: isAlreadyEquipped
+        ? 'EQUIPPED'
+        : powerDelta > 0
+          ? 'UPGRADE'
+          : powerDelta < 0
+            ? 'DOWNGRADE'
+            : 'SIDEGRADE',
+    };
+  }
+
+  if (item.kind === 'ARMOR') {
+    const cur = getArmor(player.armorId);
+    const isAlreadyEquipped = player.armorId === item.id;
+    const tradeInRefund = cur && !isAlreadyEquipped ? Math.floor(cur.price * 0.5) : 0;
+    const simPlayer: PlayerState = { ...player, armorId: item.id };
+    const simEff = getEffectiveStats(simPlayer);
+    const powerDelta = calculateCombatPower(simPlayer) - basePower;
+    return {
+      isAlreadyEquipped,
+      currentEquippedId: cur?.id ?? null,
+      currentEquippedName: cur?.name ?? null,
+      tradeInRefund,
+      netCost: isAlreadyEquipped ? item.price : Math.max(0, item.price - tradeInRefund),
+      powerDelta,
+      dAt: simEff.at - baseEff.at,
+      dDf: simEff.df - baseEff.df,
+      dMg: simEff.mg - baseEff.mg,
+      dSp: simEff.sp - baseEff.sp,
+      dHp: simEff.maxHp - baseEff.maxHp,
+      spellDeltaText: null,
+      verdict: isAlreadyEquipped
+        ? 'EQUIPPED'
+        : powerDelta > 0
+          ? 'UPGRADE'
+          : powerDelta < 0
+            ? 'DOWNGRADE'
+            : 'SIDEGRADE',
+    };
+  }
+
+  if (item.kind === 'ATTACK_SPELL') {
+    const cur = getAttackSpell(player.attackSpellId);
+    const isAlreadyEquipped = player.attackSpellId === item.id;
+    const tradeInRefund = cur && !isAlreadyEquipped ? Math.floor(cur.price * 0.5) : 0;
+    const curPow = cur?.power ?? 16;
+    const diff = item.power - curPow;
+    return {
+      isAlreadyEquipped,
+      currentEquippedId: cur?.id ?? null,
+      currentEquippedName: cur?.name ?? '魔力弾(標準)',
+      tradeInRefund,
+      netCost: isAlreadyEquipped ? item.price : Math.max(0, item.price - tradeInRefund),
+      powerDelta: diff,
+      dAt: 0,
+      dDf: 0,
+      dMg: 0,
+      dSp: 0,
+      dHp: 0,
+      spellDeltaText: `威力 ${curPow} → ${item.power} (${diff >= 0 ? `+${diff}` : diff})`,
+      verdict: isAlreadyEquipped
+        ? 'EQUIPPED'
+        : diff > 0
+          ? 'UPGRADE'
+          : diff < 0
+            ? 'DOWNGRADE'
+            : 'SIDEGRADE',
+    };
+  }
+
+  if (item.kind === 'DEFENSE_SPELL') {
+    const cur = getDefenseSpell(player.defenseSpellId);
+    const isAlreadyEquipped = player.defenseSpellId === item.id;
+    const tradeInRefund = cur && !isAlreadyEquipped ? Math.floor(cur.price * 0.5) : 0;
+    const curRed = Math.round((cur?.reductionRatio ?? 0.5) * 100);
+    const nextRed = Math.round(item.reductionRatio * 100);
+    const diff = nextRed - curRed;
+    return {
+      isAlreadyEquipped,
+      currentEquippedId: cur?.id ?? null,
+      currentEquippedName: cur?.name ?? '基本障壁(標準)',
+      tradeInRefund,
+      netCost: isAlreadyEquipped ? item.price : Math.max(0, item.price - tradeInRefund),
+      powerDelta: diff,
+      dAt: 0,
+      dDf: 0,
+      dMg: 0,
+      dSp: 0,
+      dHp: 0,
+      spellDeltaText: `軽減 ${curRed}% → ${nextRed}% / 反射 ${Math.round(item.reflectRatio * 100)}%`,
+      verdict: isAlreadyEquipped
+        ? 'EQUIPPED'
+        : diff > 0 || item.reflectRatio > (cur?.reflectRatio ?? 0)
+          ? 'UPGRADE'
+          : diff < 0
+            ? 'DOWNGRADE'
+            : 'SIDEGRADE',
+    };
+  }
+
+  return {
+    isAlreadyEquipped: false,
+    currentEquippedId: null,
+    currentEquippedName: null,
+    tradeInRefund: 0,
+    netCost: item.price,
+    powerDelta: 0,
+    dAt: 0,
+    dDf: 0,
+    dMg: 0,
+    dSp: 0,
+    dHp: 0,
+    spellDeltaText: null,
+    verdict: 'CONSUMABLE',
+  };
 }
 
 export function calculateCombatPower(player: PlayerState): number {
@@ -122,9 +324,20 @@ export function grantExpAndLevelUp(
   if (idx < 0) return state;
 
   let player = { ...state.players[idx], stats: { ...state.players[idx].stats } };
+  const oldLevel = player.level;
+  const oldPower = calculateCombatPower(player);
+  const previouslyUnlocked = new Set(ALL_JOB_IDS.filter((jid) => isJobUnlocked(player, jid)));
+
   let rng = state.rngState;
   player.exp += expGain;
   const logs = [...state.logs];
+
+  let totalDHp = 0;
+  let totalDAt = 0;
+  let totalDDf = 0;
+  let totalDMg = 0;
+  let totalDSp = 0;
+  let anyAwakened: string | null = null;
 
   while (player.exp >= player.nextExp) {
     player.exp -= player.nextExp;
@@ -156,6 +369,7 @@ export function grantExpAndLevelUp(
       const statPick = pickOne(rng, ['HP', 'AT', 'DF', 'MG', 'SP'] as const);
       rng = statPick.nextState;
       awakenedStat = statPick.value;
+      anyAwakened = awakenedStat;
       if (awakenedStat === 'HP') dHp += 8;
       if (awakenedStat === 'AT') dAt += 2;
       if (awakenedStat === 'DF') dDf += 2;
@@ -170,23 +384,55 @@ export function grantExpAndLevelUp(
     player.stats.mg += dMg;
     player.stats.sp += dSp;
 
+    totalDHp += dHp;
+    totalDAt += dAt;
+    totalDDf += dDf;
+    totalDMg += dMg;
+    totalDSp += dSp;
+
     const growthSummary = `HP+${dHp} AT+${dAt} DF+${dDf} MG+${dMg} SP+${dSp}`;
     logs.push(`${player.name}は Lv.${player.level} に上がった！ (${growthSummary})`);
+  }
 
+  if (player.level > oldLevel) {
+    const newPower = calculateCombatPower(player);
+    const unlockedJobNames = ALL_JOB_IDS.filter(
+      (jid) => !previouslyUnlocked.has(jid) && isJobUnlocked(player, jid),
+    ).map((jid) => JOBS[jid].name);
+
+    const levelUpInfo: LevelUpBannerInfo = {
+      playerId: player.id,
+      playerName: player.name,
+      characterId: player.characterId,
+      playerColor: player.color,
+      oldLevel,
+      newLevel: player.level,
+      dHp: totalDHp,
+      dAt: totalDAt,
+      dDf: totalDDf,
+      dMg: totalDMg,
+      dSp: totalDSp,
+      powerDelta: newPower - oldPower,
+      awakenedStat: anyAwakened,
+      unlockedJobNames,
+    };
+
+    const totalSummary = `HP+${totalDHp} AT+${totalDAt} DF+${totalDDf} MG+${totalDMg} SP+${totalDSp}`;
     events.push({
       id: `evt_${state.seq}_lv_${player.id}_${player.level}`,
-      type: awakenedStat ? 'BLOOD_AWAKENING' : 'LEVEL_UP',
-      title: awakenedStat
+      type: anyAwakened ? 'BLOOD_AWAKENING' : 'LEVEL_UP',
+      title: anyAwakened
         ? `血脈覚醒！ ${player.name} Lv.${player.level}`
         : `${player.name} レベルアップ！ Lv.${player.level}`,
-      detail: awakenedStat
-        ? `${growthSummary}（${awakenedStat}がさらに覚醒上昇！）`
-        : growthSummary,
+      detail: anyAwakened
+        ? `${totalSummary}（${anyAwakened}がさらに覚醒上昇！）`
+        : totalSummary,
       actorId: player.id,
       accentColor: player.color,
-      isCutin: Boolean(awakenedStat),
+      isCutin: Boolean(anyAwakened),
       floatingText: `Lv.${player.level} UP!`,
       tileId: player.positionTileId,
+      levelUpInfo,
     });
   }
 
@@ -383,8 +629,55 @@ export function useFieldSpell(
             `${caster.name}の【${spell.name}】！ ${target.name}から ${stolenCash}G を吸収した！`,
           ],
         };
+      } else if (spell.effect === 'SWAP_POSITION') {
+        const casterPos = caster.positionTileId;
+        const targetPos = target.positionTileId;
+        nextState = {
+          ...nextState,
+          players: nextState.players.map((p) => {
+            if (p.id === caster.id) return { ...p, positionTileId: targetPos, prevTileId: null };
+            if (p.id === target.id) return { ...p, positionTileId: casterPos, prevTileId: null };
+            return p;
+          }),
+          logs: [
+            ...logs,
+            `${caster.name}の【${spell.name}】！ ${target.name}と盤面位置が強制入れ替わった！`,
+          ],
+        };
       }
     }
+  } else if (spell.effect === 'TAX_STORM') {
+    const active = nextState.players.filter((p) => !p.isEliminated && p.id !== caster.id);
+    const ranked = active
+      .map((p) => ({ p, worth: calculatePlayerNetWorth(nextState, p.id) }))
+      .sort((a, b) => b.worth - a.worth);
+    const topRival = ranked[0]?.p;
+    if (topRival) {
+      const cut = Math.min(600, Math.floor(topRival.cash * (spell.power / 100)));
+      nextState = {
+        ...nextState,
+        players: nextState.players.map((p) => {
+          if (p.id === topRival.id) return { ...p, cash: p.cash - cut };
+          if (p.id === caster.id) return { ...p, cash: p.cash + cut };
+          return p;
+        }),
+        logs: [
+          ...logs,
+          `${caster.name}の【${spell.name}】！ ${topRival.name}から ${cut}G を強制決算で徴収した！`,
+        ],
+      };
+    }
+  } else if (spell.effect === 'MAX_DICE') {
+    nextState = {
+      ...nextState,
+      players: nextState.players.map((p) =>
+        p.id === caster.id ? { ...p, fixedMaxDiceTurns: 1 } : p,
+      ),
+      logs: [
+        ...logs,
+        `${caster.name}は【${spell.name}】を詠唱！ このターンのサイコロ出目が最大値に固定された！`,
+      ],
+    };
   } else if (spell.effect === 'CURSE_SHOP' && targetTileId) {
     const tile = nextState.tiles[targetTileId];
     if (tile && (tile.type === 'SHOP' || tile.type === 'VACANT') && tile.ownerId) {
@@ -603,13 +896,13 @@ export function useFieldItem(
 }
 
 export function shouldOfferDarkLord(state: GameState, playerId: string): boolean {
-  if (state.turn < 6) return false;
+  if (state.turn < 8) return false;
   const active = state.players.filter((p) => !p.isEliminated);
   if (active.length < 3) return false;
   if (active.some((p) => p.darkLordTurns > 0)) return false;
 
   const target = active.find((p) => p.id === playerId);
-  if (!target) return false;
+  if (!target || target.darkLordUsed) return false;
 
   const worths = active.map((p) => ({
     id: p.id,
@@ -619,7 +912,7 @@ export function shouldOfferDarkLord(state: GameState, playerId: string): boolean
   const lowest = worths[0];
   const highest = worths[worths.length - 1];
   if (lowest.id !== playerId) return false;
-  return highest.worth > 0 && lowest.worth <= highest.worth * 0.6;
+  return highest.worth > 0 && lowest.worth <= highest.worth * 0.55;
 }
 
 export function acceptDarkLordContract(
@@ -630,12 +923,16 @@ export function acceptDarkLordContract(
   const player = state.players.find((p) => p.id === playerId);
   if (!player) return state;
 
+  const tribute = Math.max(0, Math.floor(player.cash * 0.3));
   const nextPlayers = state.players.map((p) =>
     p.id === playerId
       ? {
           ...p,
-          darkLordTurns: 4,
-          stats: { ...p.stats, hp: Math.floor(p.stats.maxHp * 1.6) },
+          cash: p.cash - tribute,
+          darkLordTurns: 3,
+          darkLordUsed: true,
+          darkLordPowerUsed: false,
+          stats: { ...p.stats, hp: Math.floor(p.stats.maxHp * 1.35) },
         }
       : p,
   );
@@ -644,7 +941,7 @@ export function acceptDarkLordContract(
     id: `evt_${state.seq}_darklord_${playerId}`,
     type: 'DARK_LORD_RISE',
     title: `漆黒の契約発動！ 魔王 ${player.name} 降臨！`,
-    detail: '4ターンの間、全ステータス1.6倍＆ダイス3個＆魔王専用魔法が解放された！',
+    detail: `供物 ${tribute}G を捧げ、3ターン全ステ1.35倍＆2ダイス＆1回限定奥義を解放！（期間中サラリー・店収入半減／終了後反動あり）`,
     actorId: playerId,
     accentColor: '#9333ea',
     isCutin: true,
@@ -655,7 +952,7 @@ export function acceptDarkLordContract(
     players: nextPlayers,
     logs: [
       ...state.logs,
-      `【大逆転イベント】${player.name}が漆黒の契約を結び、4ターンの間「魔王」と化した！`,
+      `【大逆転イベント】${player.name}が供物 ${tribute}G を捧げて漆黒の契約を結び、3ターンの間「魔王」となった！（終了時に反動あり）`,
     ],
   };
 }

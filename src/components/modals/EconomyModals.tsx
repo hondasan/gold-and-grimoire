@@ -5,6 +5,7 @@ import {
   DEFENSE_SPELLS,
   FIELD_ITEMS,
   FIELD_SPELLS,
+  getEquipmentSpecialBadge,
   getFieldItem,
   getFieldSpell,
   ITEM_BY_ID,
@@ -19,8 +20,19 @@ import {
   getVacantFacilityName,
   previewInvestImpact,
 } from '../../engine/economy';
-import { getEffectiveStats } from '../../engine/rpg';
-import { GameAction, GameState, VacantFacilityType } from '../../types/game';
+import {
+  calculateCombatPower,
+  getEffectiveStats,
+  getPowerRank,
+  previewEquipmentPurchase,
+} from '../../engine/rpg';
+import {
+  EquipmentOrSpell,
+  GameAction,
+  GameState,
+  PlayerState,
+  VacantFacilityType,
+} from '../../types/game';
 
 interface EconomyModalsProps {
   state: GameState;
@@ -35,6 +47,180 @@ interface EconomyModalsProps {
   onCloseInspectPlayer: () => void;
   onRequestTileSelection: (callback: (tileId: string) => void, prompt: string) => void;
   onDispatch: (action: GameAction) => void;
+}
+
+type ArmoryTab = 'WEAPON' | 'ARMOR';
+type ArcaneTab = 'ATTACK_SPELL' | 'DEFENSE_SPELL' | 'FIELD_SPELL' | 'FIELD_ITEM';
+type BankGearTab = 'WEAPON' | 'ARMOR' | 'SPELL_ITEM';
+
+function renderLinkedShopChips(state: GameState, areaId: string) {
+  const area = state.areas[areaId];
+  if (!area) return null;
+  return (
+    <div className="flex flex-wrap gap-1 mt-1.5">
+      {area.tileIds.map((tid) => {
+        const tile = state.tiles[tid];
+        if (!tile) return null;
+        const owner = tile.ownerId ? state.players.find((p) => p.id === tile.ownerId) : null;
+        return (
+          <span
+            key={tid}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-950/75 border border-slate-700 text-[10px] text-slate-200"
+          >
+            <span
+              className="w-2 h-2 rounded-full shrink-0 border border-white/60"
+              style={{ backgroundColor: owner ? owner.color : '#cbd5e1' }}
+            />
+            <span className="font-bold truncate max-w-[90px]">{tile.name}</span>
+            <span className="text-amber-300 font-black">
+              {tile.shopValue ?? tile.basePrice}G
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function renderEquipCompareCard(
+  item: EquipmentOrSpell,
+  player: PlayerState,
+  onBuy: () => void,
+) {
+  const preview = previewEquipmentPurchase(player, item.id);
+  const specialBadge = getEquipmentSpecialBadge(item);
+  const canAfford = !preview.isAlreadyEquipped && player.cash >= preview.netCost;
+
+  let statText = '';
+  if (item.kind === 'WEAPON') {
+    statText = `AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
+  } else if (item.kind === 'ARMOR') {
+    statText = `DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
+  } else if (item.kind === 'ATTACK_SPELL') {
+    statText = `威力 ${item.power}`;
+  } else if (item.kind === 'DEFENSE_SPELL') {
+    statText = `軽減 ${Math.round(item.reductionRatio * 100)}% / 反射 ${Math.round(item.reflectRatio * 100)}%`;
+  } else if (item.kind === 'FIELD_SPELL') {
+    statText = 'フィールド魔法';
+  } else {
+    statText = '消費アイテム';
+  }
+
+  const diffs: [string, number][] = [
+    ['AT', preview.dAt],
+    ['DF', preview.dDf],
+    ['MG', preview.dMg],
+    ['SP', preview.dSp],
+    ['HP', preview.dHp],
+  ];
+
+  const badgeEl =
+    preview.verdict === 'EQUIPPED' ? (
+      <span className="px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400 text-sky-200 text-[10px] font-black">
+        ✅ 装備中
+      </span>
+    ) : preview.verdict === 'UPGRADE' ? (
+      <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400 text-emerald-300 text-[10px] font-black">
+        ▲ {item.kind === 'WEAPON' || item.kind === 'ARMOR' ? `戦闘力 +${preview.powerDelta}` : '強化'}
+      </span>
+    ) : preview.verdict === 'DOWNGRADE' ? (
+      <span className="px-2 py-0.5 rounded-full bg-rose-500/25 border border-rose-400 text-rose-300 text-[10px] font-black">
+        ▼ {item.kind === 'WEAPON' || item.kind === 'ARMOR' ? `戦闘力 ${preview.powerDelta}` : '弱体化'}
+      </span>
+    ) : preview.verdict === 'SIDEGRADE' ? (
+      <span className="px-2 py-0.5 rounded-full bg-slate-700 border border-slate-500 text-slate-200 text-[10px] font-black">
+        ━ 互角
+      </span>
+    ) : null;
+
+  return (
+    <div
+      key={item.id}
+      className={`p-3 rounded-2xl border flex flex-col justify-between gap-2 transition ${
+        preview.isAlreadyEquipped
+          ? 'bg-sky-950/40 border-sky-400/60'
+          : 'bg-slate-800/90 border-slate-700 hover:border-amber-400/50'
+      }`}
+    >
+      <div className="space-y-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="font-black text-xs text-amber-200 leading-snug">{item.name}</div>
+          {badgeEl}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+          <span className="font-bold text-sky-300">{statText}</span>
+          {specialBadge && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 font-black">
+              ★ {specialBadge}
+            </span>
+          )}
+        </div>
+
+        {diffs.some(([, v]) => v !== 0) && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {diffs
+              .filter(([, v]) => v !== 0)
+              .map(([lbl, v]) => (
+                <span
+                  key={lbl}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                    v > 0
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-rose-500/20 text-rose-300'
+                  }`}
+                >
+                  {lbl}
+                  {v > 0 ? `+${v}▲` : `${v}▼`}
+                </span>
+              ))}
+          </div>
+        )}
+
+        {preview.spellDeltaText && (
+          <div className="text-[10px] font-black text-emerald-300">{preview.spellDeltaText}</div>
+        )}
+
+        <p className="text-[11px] text-slate-300 leading-relaxed">{item.flavor}</p>
+      </div>
+
+      <div className="pt-1 border-t border-slate-700/80 space-y-1.5">
+        <div className="flex items-center justify-between text-[11px]">
+          {preview.tradeInRefund > 0 ? (
+            <span className="text-slate-300">
+              定価{item.price}G − 下取り<span className="text-emerald-300 font-bold">{preview.tradeInRefund}G</span>
+            </span>
+          ) : (
+            <span className="text-slate-400">価格</span>
+          )}
+          <span className="font-black text-amber-300">
+            実質 {preview.netCost.toLocaleString()}G
+          </span>
+        </div>
+
+        <button
+          type="button"
+          disabled={!canAfford}
+          onClick={onBuy}
+          className={`w-full py-2 rounded-xl font-black text-xs transition ${
+            preview.isAlreadyEquipped
+              ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
+              : canAfford
+                ? 'bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 text-slate-950 shadow'
+                : 'bg-slate-700/60 text-slate-400 cursor-not-allowed'
+          }`}
+        >
+          {preview.isAlreadyEquipped
+            ? '現在装備中'
+            : canAfford
+              ? preview.tradeInRefund > 0
+                ? `入れ替え購入 (${preview.netCost}G)`
+                : `購入する (${preview.netCost}G)`
+              : `資金不足 (あと${preview.netCost - player.cash}G)`}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export const EconomyModals: React.FC<EconomyModalsProps> = ({
@@ -56,69 +242,75 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
   const [investAmount, setInvestAmount] = useState(100);
   const [selectedInvestTileId, setSelectedInvestTileId] = useState<string | null>(null);
   const [bankTab, setBankTab] = useState<'STOCK' | 'INVEST' | 'JOB' | 'GEAR'>('STOCK');
+  const [armoryTab, setArmoryTab] = useState<ArmoryTab>('WEAPON');
+  const [arcaneTab, setArcaneTab] = useState<ArcaneTab>('ATTACK_SPELL');
+  const [bankGearTab, setBankGearTab] = useState<BankGearTab>('WEAPON');
   const [pendingSpellId, setPendingSpellId] = useState<string | null>(null);
 
-  // 1. 株価ボード（閲覧専用）
+  // 1. 株価ボード（連動店舗チップ＆記号タグ表示）
   if (showStockBoard) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border-2 border-indigo-300 space-y-3 max-h-[85vh] flex flex-col">
-          <div className="flex items-center justify-between">
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3 max-h-[86vh] flex flex-col">
+          <div className="shrink-0 flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
             <div>
-              <h2 className="font-black text-lg text-slate-900">📈 全エリア株価ボード</h2>
-              <p className="text-[11px] text-slate-500">
-                ※ 株を持っているエリアで店舗が増資されると株価上昇＆買い物料の20%が株主に配当されます！
+              <h2 className="font-black text-base sm:text-lg text-amber-300">📈 全エリア株価 ＆ 連動店舗マップ</h2>
+              <p className="text-[11px] text-slate-300">
+                ※ 下に並ぶ「連動店舗」が増資・連鎖するほど株価が急上昇＆買い物料の20%が株主に配当！
               </p>
             </div>
             <button
               type="button"
               onClick={onCloseStockBoard}
-              className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-xs"
+              className="shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
             >
               閉じる
             </button>
           </div>
           <div className="overflow-y-auto space-y-2 pr-1">
-            {state.areaOrder.map((aid) => {
+            {state.areaOrder.map((aid, idx) => {
               const area = state.areas[aid];
+              const tag = String.fromCharCode(65 + idx);
               const cursed = area.tileIds.filter(
                 (id) => (state.tiles[id]?.cursedTurns ?? 0) > 0,
               ).length;
               return (
                 <div
                   key={aid}
-                  className="p-3 rounded-2xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2"
+                  className="p-3 rounded-2xl border border-slate-700 bg-slate-800/80 space-y-1"
                 >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="w-3.5 h-3.5 rounded-full"
-                      style={{ backgroundColor: area.color }}
-                    />
-                    <div>
-                      <div className="font-black text-sm text-slate-900">
-                        {area.name}
-                        {cursed > 0 && (
-                          <span className="ml-2 px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 text-[10px]">
-                            呪い下落中 ({cursed}軒)
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        現在株価 <span className="font-black text-slate-900">{area.stockPrice}G</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400/60 text-amber-300 font-black text-xs">
+                        {tag}
+                      </span>
+                      <div>
+                        <div className="font-black text-sm text-white">
+                          {area.name}
+                          {cursed > 0 && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded bg-purple-900/90 border border-purple-400/50 text-purple-200 text-[10px]">
+                              呪い下落中 ({cursed}軒)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-300">
+                          現在株価 <span className="font-black text-amber-300">{area.stockPrice}G</span>
+                        </div>
                       </div>
                     </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      {state.players.map((p) => (
+                        <div
+                          key={p.id}
+                          className="px-2 py-0.5 rounded-lg bg-slate-950/80 border border-slate-700 font-bold"
+                        >
+                          <span style={{ color: p.color }}>{p.name.replace('(CPU)', '').slice(0, 4)}</span>:{' '}
+                          <span className="text-white">{p.stocks[aid] ?? 0}株</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex gap-2 text-[11px]">
-                    {state.players.map((p) => (
-                      <div
-                        key={p.id}
-                        className="px-2 py-1 rounded-lg bg-white border border-slate-200 font-bold"
-                      >
-                        <span style={{ color: p.color }}>{p.name.slice(0, 4)}</span>:{' '}
-                        {p.stocks[aid] ?? 0}株
-                      </div>
-                    ))}
-                  </div>
+                  {renderLinkedShopChips(state, aid)}
                 </div>
               );
             })}
@@ -133,30 +325,37 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     const p = state.players.find((pl) => pl.id === inspectedPlayerId);
     if (!p) return null;
     const eff = getEffectiveStats(p);
+    const power = calculateCombatPower(p);
+    const rank = getPowerRank(power);
     const w = p.weaponId ? ITEM_BY_ID[p.weaponId] : null;
     const a = p.armorId ? ITEM_BY_ID[p.armorId] : null;
     const as = p.attackSpellId ? ITEM_BY_ID[p.attackSpellId] : null;
     const ds = p.defenseSpellId ? ITEM_BY_ID[p.defenseSpellId] : null;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-sky-300 space-y-3">
-          <div className="flex items-center justify-between">
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
             <div>
-              <h2 className="font-black text-lg text-slate-900">{p.name} のステータス</h2>
-              <div className="text-xs font-bold text-indigo-600">
+              <div className="flex items-center gap-2">
+                <h2 className="font-black text-lg text-amber-200">{p.name}</h2>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${rank.badgeClass}`}>
+                  ⚔{power} ({rank.rank})
+                </span>
+              </div>
+              <div className="text-xs font-bold text-sky-300">
                 {JOBS[p.jobId].name} Lv.{p.level} （次Lvまで {Math.max(0, p.nextExp - p.exp)}EXP）
               </div>
             </div>
             <button
               type="button"
               onClick={onCloseInspectPlayer}
-              className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-xs"
+              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
             >
               閉じる
             </button>
           </div>
-          <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-50 p-2 rounded-2xl border">
+          <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-950/80 p-2.5 rounded-2xl border border-slate-700">
             {[
               ['HP', `${eff.hp}/${eff.maxHp}`],
               ['AT', eff.at],
@@ -165,31 +364,31 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               ['SP', eff.sp],
             ].map(([k, v]) => (
               <div key={String(k)}>
-                <div className="text-[10px] font-bold text-slate-500">{k}</div>
-                <div className="font-black text-xs text-slate-900">{v}</div>
+                <div className="text-[10px] font-bold text-slate-400">{k}</div>
+                <div className="font-black text-xs text-amber-200">{v}</div>
               </div>
             ))}
           </div>
-          <div className="text-xs bg-indigo-50 p-2.5 rounded-xl border border-indigo-200">
-            <span className="font-black text-indigo-900">職業パッシブ「{JOBS[p.jobId].passiveName}」:</span>
-            <span className="text-indigo-800 ml-1">{JOBS[p.jobId].passiveDesc}</span>
+          <div className="text-xs bg-indigo-950/60 p-2.5 rounded-xl border border-indigo-400/40">
+            <span className="font-black text-amber-300">職業パッシブ「{JOBS[p.jobId].passiveName}」:</span>
+            <span className="text-slate-200 ml-1">{JOBS[p.jobId].passiveDesc}</span>
           </div>
           <div className="space-y-1.5 text-xs">
-            <div className="p-2 rounded-xl bg-slate-50 border">
-              <span className="font-bold text-slate-500">🗡 武器:</span>{' '}
-              <span className="font-black text-slate-900">{w?.name ?? 'なし'}</span>
+            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
+              <span className="font-bold text-slate-400">🗡 武器</span>
+              <span className="font-black text-amber-200">{w?.name ?? 'なし'}</span>
             </div>
-            <div className="p-2 rounded-xl bg-slate-50 border">
-              <span className="font-bold text-slate-500">🛡 防具:</span>{' '}
-              <span className="font-black text-slate-900">{a?.name ?? 'なし'}</span>
+            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
+              <span className="font-bold text-slate-400">🛡 防具</span>
+              <span className="font-black text-amber-200">{a?.name ?? 'なし'}</span>
             </div>
-            <div className="p-2 rounded-xl bg-slate-50 border">
-              <span className="font-bold text-slate-500">🔥 攻撃魔法:</span>{' '}
-              <span className="font-black text-slate-900">{as?.name ?? '魔力弾(標準)'}</span>
+            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
+              <span className="font-bold text-slate-400">🔥 攻撃魔法</span>
+              <span className="font-black text-sky-200">{as?.name ?? '魔力弾(標準)'}</span>
             </div>
-            <div className="p-2 rounded-xl bg-slate-50 border">
-              <span className="font-bold text-slate-500">🔮 防御魔法:</span>{' '}
-              <span className="font-black text-slate-900">{ds?.name ?? '基本障壁(標準)'}</span>
+            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
+              <span className="font-bold text-slate-400">🔮 防御魔法</span>
+              <span className="font-black text-sky-200">{ds?.name ?? '基本障壁(標準)'}</span>
             </div>
           </div>
         </div>
@@ -201,20 +400,20 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
   if (showStockSellModal && isMyTurn && state.phase === 'PRE_ROLL') {
     const heldAreas = state.areaOrder.filter((aid) => (current.stocks[aid] ?? 0) > 0);
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-emerald-400 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-black text-lg text-slate-900">📉 保有株の売却</h2>
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-emerald-400/70 space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <h2 className="font-black text-lg text-emerald-300">📉 保有株の売却</h2>
             <button
               type="button"
               onClick={onCloseStockSellModal}
-              className="px-3 py-1 rounded-xl bg-slate-100 font-bold text-xs"
+              className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
             >
               閉じる
             </button>
           </div>
           {heldAreas.length === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-500 font-bold">
+            <div className="py-6 text-center text-sm text-slate-400 font-bold">
               現在保有している株はありません。
             </div>
           ) : (
@@ -222,15 +421,21 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               {heldAreas.map((aid) => {
                 const area = state.areas[aid];
                 const cnt = current.stocks[aid] ?? 0;
+                const tag = String.fromCharCode(65 + state.areaOrder.indexOf(aid));
                 return (
                   <div
                     key={aid}
-                    className="p-3 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2"
+                    className="p-3 rounded-2xl border border-slate-700 bg-slate-800/80 flex items-center justify-between gap-2"
                   >
                     <div>
-                      <div className="font-black text-sm text-slate-900">{area.name}</div>
-                      <div className="text-xs text-slate-600">
-                        株価 {area.stockPrice}G / 保有 {cnt}株
+                      <div className="font-black text-sm text-white flex items-center gap-1.5">
+                        <span className="px-1 rounded bg-slate-950 border border-amber-400/50 text-amber-300 text-[10px]">
+                          {tag}
+                        </span>
+                        {area.name}
+                      </div>
+                      <div className="text-xs text-slate-300">
+                        株価 <span className="text-amber-300 font-bold">{area.stockPrice}G</span> / 保有 {cnt}株
                       </div>
                     </div>
                     <div className="flex gap-1.5">
@@ -247,7 +452,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                               shares: n,
                             })
                           }
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold"
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white text-xs font-black"
                         >
                           {idx === 2 ? '全売り' : `${n}株売`}
                         </button>
@@ -268,28 +473,28 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     const selectedSpell = pendingSpellId ? getFieldSpell(pendingSpellId) : null;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-purple-400 space-y-3 max-h-[85vh] overflow-y-auto">
-          <div className="flex items-center justify-between">
-            <h2 className="font-black text-lg text-slate-900">✨ フィールド魔法 ＆ アイテム</h2>
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-purple-400/80 space-y-3 max-h-[85vh] overflow-y-auto">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <h2 className="font-black text-lg text-purple-300">✨ フィールド魔法 ＆ アイテム</h2>
             <button
               type="button"
               onClick={() => {
                 setPendingSpellId(null);
                 onCloseMagicItemModal();
               }}
-              className="px-3 py-1 rounded-xl bg-slate-100 font-bold text-xs"
+              className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
             >
               閉じる
             </button>
           </div>
 
           {selectedSpell ? (
-            <div className="space-y-3 bg-purple-50 p-3 rounded-2xl border border-purple-200">
-              <div className="font-black text-sm text-purple-950">
+            <div className="space-y-3 bg-purple-950/50 p-3.5 rounded-2xl border border-purple-400/50">
+              <div className="font-black text-sm text-amber-300">
                 【{selectedSpell.name}】の対象を選択
               </div>
-              <p className="text-xs text-purple-800">{selectedSpell.flavor}</p>
+              <p className="text-xs text-slate-200">{selectedSpell.flavor}</p>
 
               {selectedSpell.needsTargetPlayer && (
                 <div className="grid grid-cols-1 gap-1.5">
@@ -309,9 +514,14 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                           setPendingSpellId(null);
                           onCloseMagicItemModal();
                         }}
-                        className="p-2.5 rounded-xl bg-white hover:bg-purple-100 border border-purple-300 text-left text-xs font-bold"
+                        className="p-2.5 rounded-xl bg-slate-800 hover:bg-purple-800/70 border border-purple-400/50 text-left text-xs font-bold flex items-center justify-between"
                       >
-                        {p.name}（現金 {p.cash.toLocaleString()}G / HP {p.stats.hp}）
+                        <span style={{ color: p.color }} className="font-black">
+                          {p.name}
+                        </span>
+                        <span className="text-slate-300">
+                          現金 {p.cash.toLocaleString()}G / HP {p.stats.hp}
+                        </span>
                       </button>
                     ))}
                 </div>
@@ -319,7 +529,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
 
               {selectedSpell.needsTargetArea && (
                 <div className="grid grid-cols-2 gap-1.5">
-                  {state.areaOrder.map((aid) => (
+                  {state.areaOrder.map((aid, idx) => (
                     <button
                       key={aid}
                       type="button"
@@ -333,9 +543,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         setPendingSpellId(null);
                         onCloseMagicItemModal();
                       }}
-                      className="p-2 rounded-xl bg-white hover:bg-purple-100 border border-purple-300 text-left text-xs font-bold"
+                      className="p-2 rounded-xl bg-slate-800 hover:bg-purple-800/70 border border-purple-400/50 text-left text-xs font-bold"
                     >
-                      {state.areas[aid].name} ({state.areas[aid].stockPrice}G)
+                      [{String.fromCharCode(65 + idx)}] {state.areas[aid].name} ({state.areas[aid].stockPrice}G)
                     </button>
                   ))}
                 </div>
@@ -357,7 +567,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       });
                     }, `【${selectedSpell.name}】を唱える店舗を盤面からクリック！`);
                   }}
-                  className="w-full py-2.5 rounded-xl bg-purple-600 text-white font-black text-xs"
+                  className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs"
                 >
                   盤面から店舗を選ぶ
                 </button>
@@ -366,7 +576,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingSpellId(null)}
-                className="text-xs font-bold text-slate-500 underline"
+                className="text-xs font-bold text-slate-300 underline"
               >
                 戻る
               </button>
@@ -374,11 +584,19 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
           ) : (
             <div className="space-y-3">
               {current.darkLordTurns > 0 && (
-                <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-900 to-rose-900 text-white space-y-2">
-                  <div className="font-black text-xs">😈 魔王専用奥義（残{current.darkLordTurns}ターン）</div>
+                <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-950 to-rose-950 border border-purple-400/60 text-white space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-xs text-amber-300">
+                      😈 魔王専用奥義（残{current.darkLordTurns}ターン）
+                    </span>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-black/40 border border-purple-300/40">
+                      {current.darkLordPowerUsed ? '使用済み (1回限定)' : '契約中1回限定'}
+                    </span>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      disabled={current.darkLordPowerUsed}
                       onClick={() => {
                         onDispatch({
                           type: 'USE_DARK_LORD_POWER',
@@ -387,12 +605,13 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         });
                         onCloseMagicItemModal();
                       }}
-                      className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold"
+                      className="p-2 rounded-xl bg-purple-700 hover:bg-purple-600 disabled:opacity-40 text-xs font-bold"
                     >
-                      アビス・ドレイン（全員から8%吸収）
+                      アビス・ドレイン（全員6%/上限500G）
                     </button>
                     <button
                       type="button"
+                      disabled={current.darkLordPowerUsed}
                       onClick={() => {
                         const targetArea =
                           state.areaOrder.find((aid) =>
@@ -409,7 +628,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         });
                         onCloseMagicItemModal();
                       }}
-                      className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold"
+                      className="p-2 rounded-xl bg-rose-700 hover:bg-rose-600 disabled:opacity-40 text-xs font-bold"
                     >
                       カタストロフィ（他店エリア呪い）
                     </button>
@@ -418,9 +637,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               )}
 
               <div>
-                <div className="text-xs font-bold text-slate-500 mb-1">フィールド魔法</div>
+                <div className="text-xs font-bold text-slate-400 mb-1">フィールド魔法</div>
                 {current.fieldSpells.length === 0 ? (
-                  <div className="text-xs text-slate-400">所持しているフィールド魔法はありません</div>
+                  <div className="text-xs text-slate-500">所持しているフィールド魔法はありません</div>
                 ) : (
                   <div className="space-y-1.5">
                     {current.fieldSpells.map((sid, idx) => {
@@ -429,11 +648,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       return (
                         <div
                           key={`${sid}_${idx}`}
-                          className="p-2.5 rounded-xl border border-purple-200 bg-purple-50 flex items-center justify-between gap-2"
+                          className="p-2.5 rounded-xl border border-purple-500/40 bg-slate-800/80 flex items-center justify-between gap-2"
                         >
                           <div>
-                            <div className="font-black text-xs text-purple-950">{sp.name}</div>
-                            <div className="text-[11px] text-purple-800">{sp.flavor}</div>
+                            <div className="font-black text-xs text-purple-200">{sp.name}</div>
+                            <div className="text-[11px] text-slate-300">{sp.flavor}</div>
                           </div>
                           <button
                             type="button"
@@ -449,7 +668,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                                 onCloseMagicItemModal();
                               }
                             }}
-                            className="shrink-0 px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-bold"
+                            className="shrink-0 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black"
                           >
                             詠唱
                           </button>
@@ -461,9 +680,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               </div>
 
               <div>
-                <div className="text-xs font-bold text-slate-500 mb-1">アイテム</div>
+                <div className="text-xs font-bold text-slate-400 mb-1">アイテム</div>
                 {current.items.length === 0 ? (
-                  <div className="text-xs text-slate-400">所持しているアイテムはありません</div>
+                  <div className="text-xs text-slate-500">所持しているアイテムはありません</div>
                 ) : (
                   <div className="space-y-1.5">
                     {current.items.map((iid, idx) => {
@@ -472,11 +691,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       return (
                         <div
                           key={`${iid}_${idx}`}
-                          className="p-2.5 rounded-xl border border-sky-200 bg-sky-50 flex items-center justify-between gap-2"
+                          className="p-2.5 rounded-xl border border-sky-500/40 bg-slate-800/80 flex items-center justify-between gap-2"
                         >
                           <div>
-                            <div className="font-black text-xs text-sky-950">{it.name}</div>
-                            <div className="text-[11px] text-sky-800">{it.flavor}</div>
+                            <div className="font-black text-xs text-sky-200">{it.name}</div>
+                            <div className="text-[11px] text-slate-300">{it.flavor}</div>
                           </div>
                           <button
                             type="button"
@@ -500,7 +719,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                                 onCloseMagicItemModal();
                               }
                             }}
-                            className="shrink-0 px-3 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold"
+                            className="shrink-0 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black"
                           >
                             使用
                           </button>
@@ -517,7 +736,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 5. 銀行通過・株購入・自店増資・転職・出張武具モーダル
+  // 5. 銀行通過・株購入・自店増資・転職・出張武具モーダル（濃紺×ゴールドRPGフレーム統一）
   if (state.phase === 'PASSING_BANK' && state.bankPass) {
     const bp = state.bankPass;
     const ownInvestableShops = state.tileOrder
@@ -535,56 +754,59 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     const bankMaxInv = activeBankShop
       ? getMaxInvestAmount(state, activeBankShop, current.id)
       : 0;
-    const clampedBankInv = Math.min(investAmount, bankMaxInv);
+    const clampedBankInv = Math.max(10, Math.min(investAmount, bankMaxInv));
     const bankPreview = activeBankShop
       ? previewInvestImpact(state, activeBankShop.id, clampedBankInv, current.id)
       : null;
 
-    const gearCatalog = [
-      ...WEAPONS.filter((w) => w.tier <= 2),
-      ...ARMORS.filter((a) => a.tier <= 2),
-      ...ATTACK_SPELLS.filter((s) => s.tier <= 2),
-      ...DEFENSE_SPELLS.filter((s) => s.tier <= 2),
-      ...FIELD_ITEMS.slice(0, 4),
-    ];
+    const gearCatalog =
+      bankGearTab === 'WEAPON'
+        ? WEAPONS.filter((w) => w.tier <= 2)
+        : bankGearTab === 'ARMOR'
+          ? ARMORS.filter((a) => a.tier <= 2)
+          : [
+              ...ATTACK_SPELLS.filter((s) => s.tier <= 2),
+              ...DEFENSE_SPELLS.filter((s) => s.tier <= 2),
+              ...FIELD_ITEMS.slice(0, 4),
+            ];
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border-4 border-amber-400 space-y-3 max-h-[88vh] flex flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border-2 border-amber-400/80 space-y-3 max-h-[88vh] flex flex-col">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
             <div>
-              <h2 className="font-black text-lg text-slate-900">
+              <h2 className="font-black text-lg text-amber-300">
                 🏦 銀行窓口 {bp.remainingSteps > 0 ? `（残り ${bp.remainingSteps} 歩）` : ''}
               </h2>
-              <div className="text-xs text-slate-600">
+              <div className="text-xs text-slate-300">
                 {current.name} の所持金:{' '}
-                <span className="font-black text-indigo-700">
+                <span className="font-black text-amber-300">
                   {current.cash.toLocaleString()}G
                 </span>
               </div>
             </div>
             {bp.completedLap && (
-              <div className="px-3 py-1 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-black">
+              <div className="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400 text-emerald-300 text-xs font-black">
                 🎉 サラリー +{bp.salaryPaid}G / +{bp.expGained}EXP！
               </div>
             )}
           </div>
 
           {!isMyTurn ? (
-            <div className="py-8 text-center text-sm font-bold text-slate-500">
+            <div className="py-8 text-center text-sm font-bold text-slate-300">
               {current.name} が銀行で手続きをしています…
             </div>
           ) : (
             <>
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              <div className="shrink-0 flex gap-1.5 overflow-x-auto pb-1">
                 {bp.canBuyStock && (
                   <button
                     type="button"
                     onClick={() => setBankTab('STOCK')}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black ${
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition ${
                       bankTab === 'STOCK'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
+                        ? 'bg-amber-400 text-slate-950 shadow'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
                     📈 株購入
@@ -594,10 +816,10 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                   <button
                     type="button"
                     onClick={() => setBankTab('INVEST')}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black ${
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition ${
                       bankTab === 'INVEST'
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
+                        ? 'bg-emerald-500 text-white shadow'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
                     🏗 自店増資 {bp.hasBankInvested ? '(済)' : ''}
@@ -607,10 +829,10 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                   <button
                     type="button"
                     onClick={() => setBankTab('JOB')}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black ${
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition ${
                       bankTab === 'JOB'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
+                        ? 'bg-indigo-500 text-white shadow'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
                     ⚔️ 転職
@@ -620,10 +842,10 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                   <button
                     type="button"
                     onClick={() => setBankTab('GEAR')}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black ${
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition ${
                       bankTab === 'GEAR'
-                        ? 'bg-amber-600 text-white'
-                        : 'bg-slate-100 text-slate-700'
+                        ? 'bg-amber-500 text-slate-950 shadow'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
                     🗡 出張武具・道具
@@ -634,58 +856,77 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               <div className="overflow-y-auto flex-1 space-y-2 pr-1">
                 {bankTab === 'STOCK' && bp.canBuyStock && (
                   <div className="space-y-2">
-                    <div className="text-[11px] bg-sky-50 border border-sky-200 rounded-xl p-2 text-sky-900">
-                      💡 <strong>ヒント</strong>：自分の店が多いエリアの株を買って増資すると大儲け！10株まとめ買いで株価も+2G上がります。
+                    <div className="text-[11px] bg-indigo-950/60 border border-indigo-400/40 rounded-xl p-2 text-sky-200">
+                      💡 自分の店や増資したいお店が含まれるエリアの株を買うと、増資のたびに株価上昇＆配当が狙えます！
                     </div>
-                    {state.areaOrder.map((aid) => {
+                    {state.areaOrder.map((aid, idx) => {
                       const area = state.areas[aid];
+                      const tag = String.fromCharCode(65 + idx);
                       const unit = getStockBuyUnitPrice(area, current);
                       const hold = current.stocks[aid] ?? 0;
                       const ownShops = getAreaChainCount(state, aid, current.id);
+                      const maxBuy = Math.min(99 - hold, Math.floor(Math.max(0, current.cash) / Math.max(1, unit)));
                       return (
                         <div
                           key={aid}
-                          className="p-3 rounded-2xl border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2"
+                          className="p-3 rounded-2xl border border-slate-700 bg-slate-800/80 space-y-1.5"
                         >
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-3 h-3 rounded-full"
-                              style={{ backgroundColor: area.color }}
-                            />
-                            <div>
-                              <div className="font-black text-sm text-slate-900">
-                                {area.name}
-                                {ownShops > 0 && (
-                                  <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                                    自店{ownShops}軒
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-slate-600">
-                                1株 <span className="font-black">{unit}G</span> / 保有 {hold}株
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400/60 text-amber-300 font-black text-xs">
+                                {tag}
+                              </span>
+                              <div>
+                                <div className="font-black text-sm text-white">
+                                  {area.name}
+                                  {ownShops > 0 && (
+                                    <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-300">
+                                      自店{ownShops}軒
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-slate-300">
+                                  1株 <span className="font-black text-amber-300">{unit}G</span> / 保有 {hold}株
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          <div className="flex gap-1.5">
-                            {[1, 5, 10].map((n) => (
+                            <div className="flex flex-wrap gap-1.5">
+                              {[1, 5, 10].map((n) => (
+                                <button
+                                  key={n}
+                                  type="button"
+                                  disabled={current.cash < unit * n || hold + n > 99}
+                                  onClick={() =>
+                                    onDispatch({
+                                      type: 'BUY_STOCK',
+                                      playerId: current.id,
+                                      areaId: aid,
+                                      shares: n,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-35 text-white text-xs font-black"
+                                >
+                                  +{n}株 ({unit * n}G)
+                                </button>
+                              ))}
                               <button
-                                key={n}
                                 type="button"
-                                disabled={current.cash < unit * n || hold + n > 99}
+                                disabled={maxBuy <= 0}
                                 onClick={() =>
                                   onDispatch({
                                     type: 'BUY_STOCK',
                                     playerId: current.id,
                                     areaId: aid,
-                                    shares: n,
+                                    shares: maxBuy,
                                   })
                                 }
-                                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-35 text-white text-xs font-bold"
+                                className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-slate-950 text-xs font-black"
                               >
-                                +{n}株 ({unit * n}G)
+                                MAX (+{maxBuy})
                               </button>
-                            ))}
+                            </div>
                           </div>
+                          {renderLinkedShopChips(state, aid)}
                         </div>
                       );
                     })}
@@ -695,11 +936,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 {bankTab === 'INVEST' && bp.canInvestOwnShop && (
                   <div className="space-y-3">
                     {bp.hasBankInvested ? (
-                      <div className="py-6 text-center text-sm font-bold text-emerald-700 bg-emerald-50 rounded-2xl border border-emerald-200">
+                      <div className="py-6 text-center text-sm font-bold text-emerald-300 bg-emerald-950/50 rounded-2xl border border-emerald-400/50">
                         ✅ 今回の銀行通過での増資は完了しました！
                       </div>
                     ) : ownInvestableShops.length === 0 || !activeBankShop || !bankPreview ? (
-                      <div className="py-6 text-center text-sm text-slate-500 font-bold">
+                      <div className="py-6 text-center text-sm text-slate-400 font-bold">
                         増資できるお店がありません。
                       </div>
                     ) : (
@@ -712,8 +953,8 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                               onClick={() => setSelectedInvestTileId(s.id)}
                               className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border ${
                                 s.id === activeBankShop.id
-                                  ? 'bg-emerald-600 text-white border-emerald-700'
-                                  : 'bg-slate-50 border-slate-300 text-slate-700'
+                                  ? 'bg-emerald-500 text-white border-emerald-300'
+                                  : 'bg-slate-800 border-slate-700 text-slate-300'
                               }`}
                             >
                               {s.name} ({s.shopValue}G)
@@ -721,67 +962,89 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                           ))}
                         </div>
 
-                        <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300 text-xs space-y-1.5">
-                          <div className="font-black text-emerald-950">
-                            📊 増資ビフォー／アフター予測（+{clampedBankInv}G 増資 / 支払 {bankPreview.actualCost}G）
+                        <div className="p-3 rounded-2xl bg-emerald-950/40 border border-emerald-400/50 text-xs space-y-2">
+                          <div className="font-black text-emerald-300">
+                            📊 増資予測（+{clampedBankInv}G 増資 / 支払 {bankPreview.actualCost}G）
                           </div>
                           <div className="grid grid-cols-2 gap-2">
-                            <div className="bg-white p-2 rounded-xl border border-emerald-200">
-                              <div className="text-slate-500">買い物料</div>
-                              <div className="font-black text-sm text-slate-900">
+                            <div className="bg-slate-950/70 p-2 rounded-xl border border-slate-700">
+                              <div className="text-slate-400">買い物料</div>
+                              <div className="font-black text-sm text-white">
                                 {bankPreview.oldFee}G →{' '}
-                                <span className="text-emerald-600">{bankPreview.newFee}G</span>
+                                <span className="text-emerald-300">{bankPreview.newFee}G</span>
                               </div>
                             </div>
-                            <div className="bg-white p-2 rounded-xl border border-emerald-200">
-                              <div className="text-slate-500">エリア株価</div>
-                              <div className="font-black text-sm text-slate-900">
+                            <div className="bg-slate-950/70 p-2 rounded-xl border border-slate-700">
+                              <div className="text-slate-400">エリア株価</div>
+                              <div className="font-black text-sm text-white">
                                 {bankPreview.oldStockPrice}G →{' '}
-                                <span className="text-indigo-600">{bankPreview.newStockPrice}G</span>
+                                <span className="text-amber-300">{bankPreview.newStockPrice}G</span>
                               </div>
                             </div>
                           </div>
                           {bankPreview.stockGainForPlayer > 0 && (
-                            <div className="font-black text-amber-800 bg-amber-100 px-2.5 py-1 rounded-lg">
-                              💰 あなたの保有株の評価益 +{bankPreview.stockGainForPlayer.toLocaleString()}G！ (+25EXP)
+                            <div className="font-black text-amber-200 bg-amber-500/20 border border-amber-400/40 px-2.5 py-1 rounded-lg">
+                              💰 保有株の評価益 +{bankPreview.stockGainForPlayer.toLocaleString()}G！ (+25EXP)
                             </div>
                           )}
                         </div>
 
-                        <div className="flex flex-wrap gap-1.5">
-                          {[50, 100, 200, 400, bankMaxInv]
-                            .filter((v, idx, arr) => v > 0 && v <= bankMaxInv && arr.indexOf(v) === idx)
-                            .map((v) => (
-                              <button
-                                key={v}
-                                type="button"
-                                onClick={() => setInvestAmount(v)}
-                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
-                                  investAmount === v
-                                    ? 'bg-emerald-600 text-white border-emerald-700'
-                                    : 'bg-slate-50 border-slate-300'
-                                }`}
-                              >
-                                +{v}G
-                              </button>
-                            ))}
+                        {/* ワンタップ即増資ボタン */}
+                        <div>
+                          <div className="text-[11px] font-bold text-slate-400 mb-1">
+                            ⚡ ワンタップで即増資：
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {[100, 200, bankMaxInv]
+                              .filter((v, idx, arr) => v > 0 && v <= bankMaxInv && arr.indexOf(v) === idx)
+                              .map((v) => (
+                                <button
+                                  key={`quick_${v}`}
+                                  type="button"
+                                  disabled={current.cash < previewInvestImpact(state, activeBankShop.id, v, current.id).actualCost}
+                                  onClick={() =>
+                                    onDispatch({
+                                      type: 'INVEST_SHOP',
+                                      playerId: current.id,
+                                      tileId: activeBankShop.id,
+                                      amount: v,
+                                    })
+                                  }
+                                  className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white font-black text-xs shadow"
+                                >
+                                  {v === bankMaxInv ? `最大 +${v}G` : `+${v}G 即増資`}
+                                </button>
+                              ))}
+                          </div>
                         </div>
 
-                        <button
-                          type="button"
-                          disabled={current.cash < bankPreview.actualCost || clampedBankInv <= 0}
-                          onClick={() =>
-                            onDispatch({
-                              type: 'INVEST_SHOP',
-                              playerId: current.id,
-                              tileId: activeBankShop.id,
-                              amount: clampedBankInv,
-                            })
-                          }
-                          className="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs"
-                        >
-                          「{activeBankShop.name}」に増資する！
-                        </button>
+                        {/* スライダー微調整＋確定 */}
+                        <div className="flex items-center gap-2 pt-1">
+                          <input
+                            type="range"
+                            min={10}
+                            max={Math.max(10, bankMaxInv)}
+                            step={10}
+                            value={clampedBankInv}
+                            onChange={(e) => setInvestAmount(Number(e.target.value))}
+                            className="flex-1 accent-emerald-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={current.cash < bankPreview.actualCost || clampedBankInv <= 0}
+                            onClick={() =>
+                              onDispatch({
+                                type: 'INVEST_SHOP',
+                                playerId: current.id,
+                                tileId: activeBankShop.id,
+                                amount: clampedBankInv,
+                              })
+                            }
+                            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-black text-xs"
+                          >
+                            +{clampedBankInv}G 増資
+                          </button>
+                        </div>
                       </>
                     )}
                   </div>
@@ -798,15 +1061,15 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                           key={jid}
                           className={`p-3 rounded-2xl border ${
                             isCur
-                              ? 'border-indigo-500 bg-indigo-50'
+                              ? 'border-indigo-400 bg-indigo-950/60'
                               : unlocked
-                                ? 'border-emerald-300 bg-emerald-50/60'
-                                : 'border-slate-200 bg-slate-50 opacity-60'
+                                ? 'border-emerald-400/60 bg-emerald-950/40'
+                                : 'border-slate-700 bg-slate-800/60 opacity-60'
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-black text-sm text-slate-900">{j.name}</span>
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border">
+                            <span className="font-black text-sm text-white">{j.name}</span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-950 border border-slate-600 text-amber-300">
                               {j.tier === 'ULTIMATE'
                                 ? '最上位'
                                 : j.tier === 'ADVANCED'
@@ -814,8 +1077,8 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                                   : '基本職'}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-600 mt-0.5">{j.passiveDesc}</div>
-                          <div className="text-[10px] text-slate-500 mt-1">条件: {j.unlockDesc}</div>
+                          <div className="text-[11px] text-slate-300 mt-0.5">{j.passiveDesc}</div>
+                          <div className="text-[10px] text-slate-400 mt-1">条件: {j.unlockDesc}</div>
                           {!isCur && unlocked && (
                             <button
                               type="button"
@@ -826,7 +1089,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                                   jobId: jid,
                                 })
                               }
-                              className="mt-2 w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs"
+                              className="mt-2 w-full py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs"
                             >
                               この職業に転職する
                             </button>
@@ -838,35 +1101,40 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 )}
 
                 {bankTab === 'GEAR' && bp.canBuyEquipment && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {gearCatalog.map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-2.5 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col justify-between gap-1.5"
-                      >
-                        <div>
-                          <div className="flex justify-between gap-2 font-black text-xs text-slate-900">
-                            <span>{item.name}</span>
-                            <span className="text-amber-700">{item.price}G</span>
-                          </div>
-                          <p className="text-[10px] text-slate-600 mt-0.5">{item.flavor}</p>
-                        </div>
+                  <div className="space-y-2">
+                    <div className="flex gap-1.5">
+                      {(
+                        [
+                          ['WEAPON', '🗡 武器'],
+                          ['ARMOR', '🛡 防具'],
+                          ['SPELL_ITEM', '✨ 魔法・道具'],
+                        ] as const
+                      ).map(([tid, lbl]) => (
                         <button
+                          key={tid}
                           type="button"
-                          disabled={current.cash < item.price}
-                          onClick={() =>
-                            onDispatch({
-                              type: 'BUY_EQUIPMENT',
-                              playerId: current.id,
-                              itemId: item.id,
-                            })
-                          }
-                          className="w-full py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-35 text-white font-black text-xs"
+                          onClick={() => setBankGearTab(tid)}
+                          className={`px-3 py-1 rounded-xl text-xs font-black ${
+                            bankGearTab === tid
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-slate-800 text-slate-300'
+                          }`}
                         >
-                          購入する
+                          {lbl}
                         </button>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {gearCatalog.map((item) =>
+                        renderEquipCompareCard(item, current, () =>
+                          onDispatch({
+                            type: 'BUY_EQUIPMENT',
+                            playerId: current.id,
+                            itemId: item.id,
+                          }),
+                        ),
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -876,7 +1144,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'FINISH_BANK_PASS', playerId: current.id })
                 }
-                className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm shadow"
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg"
               >
                 {bp.remainingSteps > 0
                   ? `窓口を閉じて移動を続ける（残り ${bp.remainingSteps} 歩）`
@@ -889,13 +1157,12 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 6. 店舗購入 / 同エリア増資 / 5倍買い モーダル
+  // 6. 店舗購入 / 同エリア増資 / 5倍買い モーダル（濃紺×ゴールドRPGフレーム + ワンタップ）
   if (state.phase === 'SHOP_ACTION' && state.pendingShop) {
     const ctx = state.pendingShop;
     const landedTile = state.tiles[ctx.tileId];
     const price = landedTile.basePrice ?? 250;
 
-    // 同エリア内で自分が所有＆増資可能な店舗リスト
     const sameAreaOwnShops =
       ctx.mode === 'INVEST_OWN' && landedTile.areaId
         ? state.areas[landedTile.areaId].tileIds
@@ -913,35 +1180,36 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
         ? state.tiles[selectedInvestTileId]
         : landedTile;
     const maxInvForTarget = getMaxInvestAmount(state, targetTile, current.id);
-    const clampedInv = Math.min(investAmount, maxInvForTarget);
+    const clampedInv = Math.max(10, Math.min(investAmount, maxInvForTarget));
     const investPreview =
       ctx.mode === 'INVEST_OWN'
         ? previewInvestImpact(state, targetTile.id, clampedInv, current.id)
         : null;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-4 border-sky-400 space-y-4">
-          <div className="text-center">
-            <h2 className="font-black text-xl text-slate-900">🏪 {landedTile.name}</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              所持金: <span className="font-black text-indigo-700">{current.cash.toLocaleString()}G</span>
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-amber-400/80 space-y-4">
+          <div className="text-center border-b border-slate-800 pb-2.5">
+            <h2 className="font-black text-xl text-amber-300">🏪 {landedTile.name}</h2>
+            <p className="text-xs text-slate-300 mt-0.5">
+              所持金: <span className="font-black text-amber-300">{current.cash.toLocaleString()}G</span>
             </p>
           </div>
 
           {!isMyTurn ? (
-            <div className="py-6 text-center text-sm font-bold text-slate-500">
+            <div className="py-6 text-center text-sm font-bold text-slate-300">
               {current.name} が店舗について判断しています…
             </div>
           ) : (
             <>
               {ctx.mode === 'BUY_EMPTY' && (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-center space-y-1">
-                    <div className="text-xs text-slate-600">購入価格（購入で +20EXP！）</div>
-                    <div className="text-2xl font-black text-slate-900">{price}G</div>
+                  <div className="p-3.5 rounded-2xl bg-slate-800/90 border border-slate-700 text-center space-y-1">
+                    <div className="text-xs text-slate-300">購入価格（購入で +20EXP！）</div>
+                    <div className="text-3xl font-black text-amber-300">{price}G</div>
                     {landedTile.areaId && (
-                      <div className="text-[11px] font-bold text-indigo-700">
+                      <div className="text-[11px] font-bold text-sky-300">
+                        [{String.fromCharCode(65 + state.areaOrder.indexOf(landedTile.areaId))}] {' '}
                         {state.areas[landedTile.areaId].name}（現在所有{' '}
                         {getAreaChainCount(state, landedTile.areaId, current.id)}軒）
                       </div>
@@ -954,16 +1222,16 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       onClick={() =>
                         onDispatch({ type: 'BUY_SHOP', playerId: current.id, tileId: landedTile.id })
                       }
-                      className="py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-black text-sm"
+                      className="py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 disabled:opacity-40 text-slate-950 font-black text-sm shadow"
                     >
-                      購入する
+                      購入する ({price}G)
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         onDispatch({ type: 'SKIP_SHOP_ACTION', playerId: current.id })
                       }
-                      className="py-3 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-black text-sm"
+                      className="py-3 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-black text-sm"
                     >
                       見送る
                     </button>
@@ -975,7 +1243,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 <div className="space-y-3">
                   {sameAreaOwnShops.length > 1 && (
                     <div>
-                      <div className="text-[11px] font-bold text-slate-500 mb-1">
+                      <div className="text-[11px] font-bold text-slate-400 mb-1">
                         同じエリアの自店ならどこでも増資OK：
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -986,8 +1254,8 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                             onClick={() => setSelectedInvestTileId(s.id)}
                             className={`px-2.5 py-1 rounded-xl text-xs font-bold border ${
                               s.id === targetTile.id
-                                ? 'bg-emerald-600 text-white border-emerald-700'
-                                : 'bg-slate-50 border-slate-300'
+                                ? 'bg-emerald-500 text-white border-emerald-300'
+                                : 'bg-slate-800 border-slate-700 text-slate-300'
                             }`}
                           >
                             {s.name} ({s.shopValue}G)
@@ -997,54 +1265,77 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                     </div>
                   )}
 
-                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1.5">
-                    <div className="font-black text-emerald-950">
+                  <div className="p-3 rounded-2xl bg-emerald-950/40 border border-emerald-400/50 text-xs space-y-1.5">
+                    <div className="font-black text-emerald-300">
                       📊 増資予測（+{clampedInv}G / 支払 {investPreview.actualCost}G / +25EXP）
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="bg-white p-2 rounded-xl border border-emerald-200">
-                        <div className="text-slate-500">買い物料</div>
-                        <div className="font-black text-slate-900">
+                      <div className="bg-slate-950/70 p-2 rounded-xl border border-slate-700">
+                        <div className="text-slate-400">買い物料</div>
+                        <div className="font-black text-white">
                           {investPreview.oldFee}G →{' '}
-                          <span className="text-emerald-600">{investPreview.newFee}G</span>
+                          <span className="text-emerald-300">{investPreview.newFee}G</span>
                         </div>
                       </div>
-                      <div className="bg-white p-2 rounded-xl border border-emerald-200">
-                        <div className="text-slate-500">エリア株価</div>
-                        <div className="font-black text-slate-900">
+                      <div className="bg-slate-950/70 p-2 rounded-xl border border-slate-700">
+                        <div className="text-slate-400">エリア株価</div>
+                        <div className="font-black text-white">
                           {investPreview.oldStockPrice}G →{' '}
-                          <span className="text-indigo-600">{investPreview.newStockPrice}G</span>
+                          <span className="text-amber-300">{investPreview.newStockPrice}G</span>
                         </div>
                       </div>
                     </div>
                     {investPreview.stockGainForPlayer > 0 && (
-                      <div className="font-black text-amber-800 bg-amber-100 px-2 py-1 rounded-lg">
+                      <div className="font-black text-amber-200 bg-amber-500/20 px-2 py-1 rounded-lg">
                         💰 保有株の評価益 +{investPreview.stockGainForPlayer.toLocaleString()}G！
                       </div>
                     )}
                     {current.halfPriceInvestReady && (
-                      <div className="font-black text-amber-700">✨ 半額増資チケット適用中！</div>
+                      <div className="font-black text-amber-300">✨ 半額増資チケット適用中！</div>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {[50, 100, 200, 400, maxInvForTarget]
-                      .filter((v, idx, arr) => v > 0 && v <= maxInvForTarget && arr.indexOf(v) === idx)
-                      .map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={() => setInvestAmount(v)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
-                            investAmount === v
-                              ? 'bg-emerald-600 text-white border-emerald-700'
-                              : 'bg-slate-50 border-slate-300'
-                          }`}
-                        >
-                          +{v}G
-                        </button>
-                      ))}
+                  {/* ワンタップ即増資ボタン */}
+                  <div>
+                    <div className="text-[11px] font-bold text-slate-400 mb-1">
+                      ⚡ ワンタップで即増資：
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[100, 200, maxInvForTarget]
+                        .filter((v, idx, arr) => v > 0 && v <= maxInvForTarget && arr.indexOf(v) === idx)
+                        .map((v) => (
+                          <button
+                            key={`qinv_${v}`}
+                            type="button"
+                            disabled={current.cash < previewInvestImpact(state, targetTile.id, v, current.id).actualCost}
+                            onClick={() =>
+                              onDispatch({
+                                type: 'INVEST_SHOP',
+                                playerId: current.id,
+                                tileId: targetTile.id,
+                                amount: v,
+                              })
+                            }
+                            className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white font-black text-xs"
+                          >
+                            {v === maxInvForTarget ? `最大 +${v}G` : `+${v}G 即増資`}
+                          </button>
+                        ))}
+                    </div>
                   </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={10}
+                      max={Math.max(10, maxInvForTarget)}
+                      step={10}
+                      value={clampedInv}
+                      onChange={(e) => setInvestAmount(Number(e.target.value))}
+                      className="flex-1 accent-emerald-400"
+                    />
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1057,16 +1348,16 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                           amount: clampedInv,
                         })
                       }
-                      className="py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-sm"
+                      className="py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 disabled:opacity-40 text-slate-950 font-black text-sm"
                     >
-                      増資する
+                      +{clampedInv}G 増資する
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         onDispatch({ type: 'SKIP_SHOP_ACTION', playerId: current.id })
                       }
-                      className="py-3 rounded-2xl bg-slate-200 text-slate-800 font-black text-sm"
+                      className="py-3 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-black text-sm"
                     >
                       しない
                     </button>
@@ -1076,9 +1367,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
 
               {ctx.mode === 'PAID_FEE_BUYOUT_OPTION' && (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs">
-                    買い物料 {ctx.feePaid}G を支払いました！
-                    <div className="font-black text-base text-amber-950 mt-1">
+                  <div className="p-3 rounded-2xl bg-amber-950/40 border border-amber-400/50 text-xs text-slate-200">
+                    買い物料 <span className="font-black text-rose-300">{ctx.feePaid}G</span> を支払いました！
+                    <div className="font-black text-base text-amber-300 mt-1">
                       5倍買い費用: {ctx.buyoutCost.toLocaleString()}G
                     </div>
                   </div>
@@ -1093,7 +1384,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                           tileId: landedTile.id,
                         })
                       }
-                      className="py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white font-black text-sm"
+                      className="py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 disabled:opacity-40 text-slate-950 font-black text-sm"
                     >
                       5倍買いする！
                     </button>
@@ -1102,7 +1393,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       onClick={() =>
                         onDispatch({ type: 'SKIP_SHOP_ACTION', playerId: current.id })
                       }
-                      className="py-3 rounded-2xl bg-slate-200 text-slate-800 font-black text-sm"
+                      className="py-3 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-black text-sm"
                     >
                       見送る
                     </button>
@@ -1126,13 +1417,13 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
       'GUILD_BRANCH',
     ];
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-4 border-emerald-400 space-y-3">
-          <h2 className="font-black text-lg text-slate-900">
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-emerald-400/70 space-y-3">
+          <h2 className="font-black text-lg text-emerald-300">
             🏗 {state.tiles[tid]?.name} に施設を建設（+20EXP）
           </h2>
           {!isMyTurn ? (
-            <div className="py-6 text-center text-sm font-bold text-slate-500">
+            <div className="py-6 text-center text-sm font-bold text-slate-300">
               {current.name} が建設する施設を選んでいます…
             </div>
           ) : (
@@ -1152,12 +1443,12 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         facilityType: f,
                       })
                     }
-                    className="w-full p-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 text-left flex justify-between items-center"
+                    className="w-full p-3 rounded-2xl border border-emerald-400/50 bg-slate-800 hover:bg-emerald-950/60 disabled:opacity-40 text-left flex justify-between items-center"
                   >
-                    <span className="font-black text-xs text-emerald-950">
+                    <span className="font-black text-xs text-white">
                       {getVacantFacilityName(f)}
                     </span>
-                    <span className="font-black text-sm text-emerald-700">{cost}G</span>
+                    <span className="font-black text-sm text-amber-300">{cost}G</span>
                   </button>
                 );
               })}
@@ -1166,7 +1457,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'SKIP_VACANT_BUILD', playerId: current.id })
                 }
-                className="w-full py-2.5 rounded-2xl bg-slate-200 text-slate-800 font-bold text-xs"
+                className="w-full py-2.5 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs"
               >
                 建設しない
               </button>
@@ -1177,23 +1468,38 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 8. 武器防具屋 / 魔導書＆道具屋
+  // 8. 武器防具屋 / 魔導書＆道具屋（現在装備比較・50%自動下取り・カテゴリタブ）
   if (state.phase === 'EQUIPMENT_SHOP' && state.pendingEquipShopType) {
     const isArmory = state.pendingEquipShopType === 'ARMORY';
-    const catalog = isArmory
-      ? [...WEAPONS, ...ARMORS]
-      : [...ATTACK_SPELLS, ...DEFENSE_SPELLS, ...FIELD_SPELLS, ...FIELD_ITEMS];
+    const curPower = calculateCombatPower(current);
+    const curWeapon = current.weaponId ? ITEM_BY_ID[current.weaponId]?.name : 'なし';
+    const curArmor = current.armorId ? ITEM_BY_ID[current.armorId]?.name : 'なし';
+    const curAtkSp = current.attackSpellId ? ITEM_BY_ID[current.attackSpellId]?.name : '魔力弾(標準)';
+    const curDefSp = current.defenseSpellId ? ITEM_BY_ID[current.defenseSpellId]?.name : '基本障壁(標準)';
+
+    const catalog: EquipmentOrSpell[] = isArmory
+      ? armoryTab === 'WEAPON'
+        ? WEAPONS
+        : ARMORS
+      : arcaneTab === 'ATTACK_SPELL'
+        ? ATTACK_SPELLS
+        : arcaneTab === 'DEFENSE_SPELL'
+          ? DEFENSE_SPELLS
+          : arcaneTab === 'FIELD_SPELL'
+            ? FIELD_SPELLS
+            : FIELD_ITEMS;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border-2 border-amber-400/60 space-y-3 max-h-[88vh] flex flex-col">
-          <div className="flex items-center justify-between">
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-3xl w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3 max-h-[88vh] flex flex-col">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
             <div>
-              <h2 className="font-black text-lg">
+              <h2 className="font-black text-lg text-amber-300">
                 {isArmory ? '🗡 伝説の武器・防具屋' : '📖 禁忌の魔導書 ＆ 道具屋'}
               </h2>
-              <div className="text-xs text-amber-300 font-bold">
-                {current.name} の所持金: {current.cash.toLocaleString()}G
+              <div className="text-xs text-slate-300 font-bold">
+                所持金: <span className="text-amber-300 font-black">{current.cash.toLocaleString()}G</span>
+                <span className="ml-2 text-emerald-300">（※旧装備は50%で自動下取り・差額で購入OK）</span>
               </div>
             </div>
             {isMyTurn && (
@@ -1202,11 +1508,31 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'CLOSE_EQUIPMENT_SHOP', playerId: current.id })
                 }
-                className="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs"
+                className="px-4 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-black text-xs"
               >
                 店を出る
               </button>
             )}
+          </div>
+
+          {/* 現在の装備サマリー固定バー */}
+          <div className="bg-slate-950/80 border border-slate-700 rounded-2xl px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <div className="font-black text-amber-300">
+              現在の戦闘力: ⚔{curPower}
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-slate-300">
+              {isArmory ? (
+                <>
+                  <span>🗡 武器: <strong className="text-white">{curWeapon}</strong></span>
+                  <span>🛡 防具: <strong className="text-white">{curArmor}</strong></span>
+                </>
+              ) : (
+                <>
+                  <span>🔥 攻魔: <strong className="text-white">{curAtkSp}</strong></span>
+                  <span>🔮 防魔: <strong className="text-white">{curDefSp}</strong></span>
+                </>
+              )}
+            </div>
           </div>
 
           {!isMyTurn ? (
@@ -1214,57 +1540,63 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               {current.name} が品定めをしています…
             </div>
           ) : (
-            <div className="overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-1">
-              {catalog.map((item) => {
-                const canAfford = current.cash >= item.price;
-                let statText = '';
-                if (item.kind === 'WEAPON') {
-                  statText = `AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
-                } else if (item.kind === 'ARMOR') {
-                  statText = `DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
-                } else if (item.kind === 'ATTACK_SPELL') {
-                  statText = `攻撃魔法 / 威力${item.power}`;
-                } else if (item.kind === 'DEFENSE_SPELL') {
-                  statText = `防御魔法 / 軽減${Math.round(item.reductionRatio * 100)}%`;
-                } else if (item.kind === 'FIELD_SPELL') {
-                  statText = `フィールド魔法`;
-                } else {
-                  statText = `道具`;
-                }
+            <>
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                {isArmory
+                  ? (
+                      [
+                        ['WEAPON', `🗡 武器 (${WEAPONS.length})`],
+                        ['ARMOR', `🛡 防具 (${ARMORS.length})`],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setArmoryTab(id)}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition ${
+                          armoryTab === id
+                            ? 'bg-amber-400 text-slate-950 shadow'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))
+                  : (
+                      [
+                        ['ATTACK_SPELL', `🔥 攻撃魔法 (${ATTACK_SPELLS.length})`],
+                        ['DEFENSE_SPELL', `🔮 防御魔法 (${DEFENSE_SPELLS.length})`],
+                        ['FIELD_SPELL', `✨ フィールド魔法 (${FIELD_SPELLS.length})`],
+                        ['FIELD_ITEM', `🎒 道具 (${FIELD_ITEMS.length})`],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setArcaneTab(id)}
+                        className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition ${
+                          arcaneTab === id
+                            ? 'bg-amber-400 text-slate-950 shadow'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+              </div>
 
-                return (
-                  <div
-                    key={item.id}
-                    className="p-3 rounded-2xl bg-slate-800/90 border border-slate-700 flex flex-col justify-between gap-2"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="font-black text-xs text-amber-200">{item.name}</div>
-                        <span className="shrink-0 font-black text-xs text-emerald-300">
-                          {item.price}G
-                        </span>
-                      </div>
-                      <div className="text-[10px] font-bold text-sky-300 mt-0.5">{statText}</div>
-                      <p className="text-[11px] text-slate-300 mt-1">{item.flavor}</p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() =>
-                        onDispatch({
-                          type: 'BUY_EQUIPMENT',
-                          playerId: current.id,
-                          itemId: item.id,
-                        })
-                      }
-                      className="w-full py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-35 text-white font-black text-xs"
-                    >
-                      購入する
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+              <div className="overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 pr-1">
+                {catalog.map((item) =>
+                  renderEquipCompareCard(item, current, () =>
+                    onDispatch({
+                      type: 'BUY_EQUIPMENT',
+                      playerId: current.id,
+                      itemId: item.id,
+                    }),
+                  ),
+                )}
+              </div>
+            </>
           )}
         </div>
       </div>

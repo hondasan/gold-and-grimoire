@@ -1,63 +1,85 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, TrendingDown, TrendingUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pin, TrendingDown, TrendingUp } from 'lucide-react';
 import { GameState } from '../types/game';
 
 interface StockTickerProps {
   state: GameState;
+  highlightedAreaId: string | null;
+  pinnedAreaId: string | null;
+  onHoverArea: (areaId: string | null) => void;
+  onTogglePinArea: (areaId: string) => void;
   onOpenStockBoard: () => void;
 }
 
-export const StockTicker: React.FC<StockTickerProps> = ({ state, onOpenStockBoard }) => {
+export const StockTicker: React.FC<StockTickerProps> = ({
+  state,
+  highlightedAreaId,
+  pinnedAreaId,
+  onHoverArea,
+  onTogglePinArea,
+  onOpenStockBoard,
+}) => {
   const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <div className="bg-white/90 backdrop-blur border-b border-sky-200 px-2 py-0.5 flex items-center gap-1.5 shrink-0">
+    <div className="bg-slate-950/95 border-b border-amber-500/35 px-2 py-1 flex items-center gap-1.5 shrink-0 text-white">
       <button
         type="button"
         onClick={onOpenStockBoard}
-        className="shrink-0 px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black shadow-sm transition"
+        className="shrink-0 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-slate-950 text-[11px] font-black shadow-sm transition"
+        title="全エリア株価＆連動店舗一覧を開く"
       >
-        📈 株価
+        📈 株価ボード
       </button>
 
       {!collapsed && (
         <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {state.areaOrder.map((aid) => {
+          {state.areaOrder.map((aid, idx) => {
             const area = state.areas[aid];
+            const tag = String.fromCharCode(65 + idx);
             const diff = area.stockPrice - area.prevStockPrice;
             const cursedCount = area.tileIds.filter(
               (tid) => (state.tiles[tid]?.cursedTurns ?? 0) > 0,
             ).length;
+            const isHighlighted = highlightedAreaId === aid;
+            const isPinned = pinnedAreaId === aid;
 
             return (
               <button
                 key={aid}
                 type="button"
-                onClick={onOpenStockBoard}
-                className="shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-sky-50 text-[11px] transition"
+                onMouseEnter={() => onHoverArea(aid)}
+                onMouseLeave={() => onHoverArea(null)}
+                onClick={() => onTogglePinArea(aid)}
+                className={`shrink-0 flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] transition cursor-pointer ${
+                  isHighlighted
+                    ? 'bg-amber-400/20 border-amber-400 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.35)]'
+                    : 'border-slate-700 bg-slate-900/90 hover:border-amber-400/60 text-slate-200'
+                }`}
+                title="ホバー／クリックで盤面の連動店舗をハイライト表示"
               >
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: area.color }}
-                />
-                <span className="font-bold text-slate-700">{area.name}</span>
-                <span className="font-black text-slate-900">{area.stockPrice}G</span>
+                <span className="px-1 rounded bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-[10px]">
+                  {tag}
+                </span>
+                <span className="font-bold truncate max-w-[92px]">{area.name}</span>
+                <span className="font-black text-amber-300">{area.stockPrice}G</span>
                 {diff > 0 && (
-                  <span className="text-emerald-600 flex items-center text-[10px] font-bold">
+                  <span className="text-emerald-400 flex items-center text-[10px] font-bold">
                     <TrendingUp className="w-3 h-3" />+{diff}
                   </span>
                 )}
                 {diff < 0 && (
-                  <span className="text-rose-600 flex items-center text-[10px] font-bold">
+                  <span className="text-rose-400 flex items-center text-[10px] font-bold">
                     <TrendingDown className="w-3 h-3" />
                     {diff}
                   </span>
                 )}
                 {cursedCount > 0 && (
-                  <span className="px-1 rounded bg-purple-100 text-purple-700 text-[9px] font-black">
+                  <span className="px-1 rounded bg-purple-900/90 border border-purple-400/50 text-purple-200 text-[9px] font-black">
                     呪い
                   </span>
                 )}
+                {isPinned && <Pin className="w-2.5 h-2.5 text-amber-300 fill-amber-300" />}
               </button>
             );
           })}
@@ -65,15 +87,15 @@ export const StockTicker: React.FC<StockTickerProps> = ({ state, onOpenStockBoar
       )}
 
       {collapsed && (
-        <div className="flex-1 text-[11px] text-slate-500 font-bold truncate">
-          株価ティッカー（折りたたみ中・タップで展開）
+        <div className="flex-1 text-[11px] text-slate-400 font-bold truncate">
+          株価バー（折りたたみ中・タップで展開）
         </div>
       )}
 
       <button
         type="button"
         onClick={() => setCollapsed((v) => !v)}
-        className="shrink-0 p-1 rounded hover:bg-slate-100 text-slate-500"
+        className="shrink-0 p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white"
         title={collapsed ? '株価バーを展開' : '株価バーを折りたたむ'}
       >
         {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}

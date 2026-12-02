@@ -98,8 +98,11 @@ class SoundEngine {
   }
 
   playLevelUp() {
-    const notes = [523, 659, 784, 1046];
-    notes.forEach((n, i) => this.playTone(n, 0.16, 'triangle', 0.13, i * 0.09));
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+    notes.forEach((n, i) =>
+      this.playTone(n, i === notes.length - 1 ? 0.34 : 0.14, 'triangle', 0.14, i * 0.075),
+    );
+    this.playTone(1046.5, 0.38, 'sine', 0.09, 0.38);
   }
 
   playAlert() {

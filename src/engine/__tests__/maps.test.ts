@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAPS } from '../../data/maps';
 
 describe('Map Definitions Integrity', () => {
-  it('all 3 maps have symmetric neighbors, bank, 4 marks, valid warps, and full reachability', () => {
-    expect(MAPS.length).toBe(3);
+  it('all 4 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
+    expect(MAPS.length).toBe(4);
 
     for (const map of MAPS) {
       const byId = new Map(map.tiles.map((t) => [t.id, t]));
@@ -34,13 +34,19 @@ describe('Map Definitions Integrity', () => {
         }
       }
 
-      // 双方向＆存在ノードチェック
+      // 双方向＆存在ノードチェック＆連続分岐ゼロチェック
       for (const tile of map.tiles) {
         expect(tile.neighbors.length).toBeGreaterThan(0);
         for (const nId of tile.neighbors) {
           const target = byId.get(nId);
           expect(target, `missing neighbor ${nId} in ${map.id}`).toBeDefined();
           expect(target!.neighbors).toContain(tile.id);
+          if (tile.neighbors.length >= 3) {
+            expect(
+              target!.neighbors.length,
+              `Consecutive branches ${tile.id} <-> ${target!.id} in ${map.id}`,
+            ).toBeLessThan(3);
+          }
         }
         if (tile.type === 'WARP') {
           expect(tile.warpTargetId).toBeDefined();

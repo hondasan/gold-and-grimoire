@@ -201,6 +201,54 @@ export const WEAPONS: WeaponItem[] = [
     tier: 3,
     effect: 'DARK_LORD_SLAYER',
   },
+  {
+    id: 'w_midas_sword',
+    kind: 'WEAPON',
+    name: '黄金の強欲剣・ミダス',
+    flavor: '斬りつけた相手から輝きごと金貨を削り取る黄金魔剣。与ダメに応じてゴールドを奪う。',
+    price: 1180,
+    atBonus: 13,
+    mgBonus: 4,
+    spBonus: 5,
+    tier: 2,
+    effect: 'GOLD_STEAL',
+  },
+  {
+    id: 'w_roulette_edge',
+    kind: 'WEAPON',
+    name: '賭博魔剣・ルーレットエッジ',
+    flavor: '運命の歯車が斬撃ごとに回り、威力が0.5倍〜2.4倍まで激しく振れる博打剣。',
+    price: 1220,
+    atBonus: 15,
+    mgBonus: 5,
+    spBonus: 7,
+    tier: 2,
+    effect: 'GAMBLE_STRIKE',
+  },
+  {
+    id: 'w_rebellion_blade',
+    kind: 'WEAPON',
+    name: '反逆の黒刃・リベリオン',
+    flavor: '傷つくほど闘気が燃え上がる背水の魔剣。HPが減るほど攻撃力が最大+60%上昇。',
+    price: 1350,
+    atBonus: 16,
+    mgBonus: 6,
+    spBonus: 5,
+    tier: 2,
+    effect: 'UNDERDOG_POWER',
+  },
+  {
+    id: 'w_ragnarok_star',
+    kind: 'WEAPON',
+    name: '万象破壊の星剣・ラグナロク',
+    flavor: '防御貫通・会心強化・HP吸収の三拍子を備えた終末の覇王剣。',
+    price: 2850,
+    atBonus: 31,
+    mgBonus: 16,
+    spBonus: 12,
+    tier: 3,
+    effect: 'TRIPLE_BREAKER',
+  },
 ];
 
 export const ARMORS: ArmorItem[] = [
@@ -372,6 +420,30 @@ export const ARMORS: ArmorItem[] = [
     tier: 3,
     effect: 'REGEN',
   },
+  {
+    id: 'a_eldorado_plate',
+    kind: 'ARMOR',
+    name: '黄金騎士の成金鎧・エルドラド',
+    flavor: '攻撃を受けるたび魔法保険が発動し、自動で +60G の補償金が懐に入る豪華な重鎧。',
+    price: 1120,
+    dfBonus: 15,
+    hpBonus: 34,
+    mgBonus: 4,
+    tier: 2,
+    effect: 'GOLD_GUARD',
+  },
+  {
+    id: 'a_reflector_coat',
+    kind: 'ARMOR',
+    name: '鏡界の反射外套・リフレクター',
+    flavor: '敵の攻撃を受け流して倍返しする鏡面魔装。カウンター＆障壁の反撃威力が+45%。',
+    price: 2050,
+    dfBonus: 23,
+    hpBonus: 54,
+    mgBonus: 14,
+    tier: 3,
+    effect: 'COUNTER_BOOST',
+  },
 ];
 
 export const ATTACK_SPELLS: AttackSpell[] = [
@@ -451,6 +523,37 @@ export const ATTACK_SPELLS: AttackSpell[] = [
     tier: 3,
     ignoreBarrier: true,
   },
+  {
+    id: 'as_gravity_zero',
+    kind: 'ATTACK_SPELL',
+    name: '黒星崩壊・グラビティゼロ',
+    flavor: '重力特異点を呼び出し、相手の現在HPの22%を追加で削る割合破壊魔法。',
+    price: 980,
+    power: 24,
+    tier: 2,
+    effect: 'GRAVITY',
+  },
+  {
+    id: 'as_money_meteor',
+    kind: 'ATTACK_SPELL',
+    name: '黄金流星・マネーメテオ',
+    flavor: '所持金から最大150Gを魔力触媒として砕き、莫大な黄金流星群を降らせる豪奢魔法。',
+    price: 1050,
+    power: 28,
+    tier: 2,
+    effect: 'MONEY_METEOR',
+  },
+  {
+    id: 'as_judgement_end',
+    kind: 'ATTACK_SPELL',
+    name: '終末裁定・ジャッジメントエンド',
+    flavor: '星の裁きで相手の守りを断ち切り、防御を半減させて叩き込む究極神罰。',
+    price: 2350,
+    power: 52,
+    tier: 3,
+    ignoreBarrier: true,
+    effect: 'JUDGEMENT',
+  },
 ];
 
 export const DEFENSE_SPELLS: DefenseSpell[] = [
@@ -512,6 +615,27 @@ export const DEFENSE_SPELLS: DefenseSpell[] = [
     price: 1900,
     reductionRatio: 0.88,
     reflectRatio: 0.65,
+    tier: 3,
+  },
+  {
+    id: 'ds_reverse_mirror',
+    kind: 'DEFENSE_SPELL',
+    name: '因果逆転・リバースミラー',
+    flavor: '受けた呪文エネルギーを高確率で相手側へそのまま突き返す反転結界。',
+    price: 920,
+    reductionRatio: 0.55,
+    reflectRatio: 0.5,
+    tier: 2,
+  },
+  {
+    id: 'ds_abyss_eater',
+    kind: 'DEFENSE_SPELL',
+    name: '虚無吸収・アビスイーター',
+    flavor: '防いだ魔法ダメージの70%を自身の生命力として吸収・回復する禁断障壁。',
+    price: 1750,
+    reductionRatio: 0.65,
+    reflectRatio: 0.1,
+    absorbHealRatio: 0.7,
     tier: 3,
   },
 ];
@@ -614,6 +738,34 @@ export const FIELD_SPELLS: FieldSpell[] = [
     flavor: '聖なる光で自身のダイス制限・恥ずかしい称号・自店舗の呪いを全て解除する。',
     price: 350,
     effect: 'DISPEL_SELF',
+    power: 1,
+  },
+  {
+    id: 'fs_position_swap',
+    kind: 'FIELD_SPELL',
+    name: '空間転移・ポジションスワップ',
+    flavor: '指定した他プレイヤーと自分のマス位置を強制的に入れ替える戦略魔術。',
+    price: 520,
+    effect: 'SWAP_POSITION',
+    power: 1,
+    needsTargetPlayer: true,
+  },
+  {
+    id: 'fs_tax_storm',
+    kind: 'FIELD_SPELL',
+    name: '強制決算・タックスストーム',
+    flavor: '現在の総資産トップの懐から所持金12%（上限600G）を強制徴収して奪う。',
+    price: 580,
+    effect: 'TAX_STORM',
+    power: 12,
+  },
+  {
+    id: 'fs_chrono_dice',
+    kind: 'FIELD_SPELL',
+    name: '運命改変・クロノダイス',
+    flavor: '時の理を書き換え、このターンの出目をすべて最大値（6または8）に固定する！',
+    price: 490,
+    effect: 'MAX_DICE',
     power: 1,
   },
 ];
@@ -747,4 +899,65 @@ export function getFieldSpell(id: string): FieldSpell | null {
 export function getFieldItem(id: string): FieldItem | null {
   const item = ITEM_BY_ID[id];
   return item && item.kind === 'FIELD_ITEM' ? item : null;
+}
+
+export function getEquipmentSpecialBadge(item: EquipmentOrSpell): string | null {
+  if (item.kind === 'WEAPON') {
+    switch (item.effect) {
+      case 'CRIT_BOOST':
+        return '会心率UP';
+      case 'LIFESTEAL':
+        return '与ダメHP吸収';
+      case 'PIERCE_DF':
+        return '防御貫通';
+      case 'MAGIC_BLADE':
+        return '魔力剣撃';
+      case 'DARK_LORD_SLAYER':
+        return '対魔王特効';
+      case 'GOLD_STEAL':
+        return '攻撃時G強奪';
+      case 'GAMBLE_STRIKE':
+        return '威力0.5〜2.4倍博打';
+      case 'UNDERDOG_POWER':
+        return '瀕死ほど火力+60%';
+      case 'TRIPLE_BREAKER':
+        return '貫通+会心+吸収';
+      default:
+        return null;
+    }
+  }
+  if (item.kind === 'ARMOR') {
+    switch (item.effect) {
+      case 'THORNS':
+        return '棘反撃';
+      case 'MAGIC_GUARD':
+        return '魔法耐性';
+      case 'EVADE_UP':
+        return '回避率UP';
+      case 'REGEN':
+        return '毎ターン再生';
+      case 'CURSE_RESIST':
+        return '呪い耐性';
+      case 'GOLD_GUARD':
+        return '被弾で+60G保険';
+      case 'COUNTER_BOOST':
+        return '反撃威力+45%';
+      default:
+        return null;
+    }
+  }
+  if (item.kind === 'ATTACK_SPELL') {
+    if (item.effect === 'GRAVITY') return 'HP22%割合追加';
+    if (item.effect === 'MONEY_METEOR') return '金貨触媒で超火力';
+    if (item.effect === 'JUDGEMENT') return '障壁貫通・防御半減';
+    if (item.lifestealRatio) return `吸収${Math.round(item.lifestealRatio * 100)}%`;
+    if (item.ignoreBarrier) return '障壁貫通';
+    return null;
+  }
+  if (item.kind === 'DEFENSE_SPELL') {
+    if (item.absorbHealRatio) return `防いだ${Math.round(item.absorbHealRatio * 100)}%回復`;
+    if (item.reflectRatio >= 0.45) return `反射${Math.round(item.reflectRatio * 100)}%`;
+    return null;
+  }
+  return null;
 }

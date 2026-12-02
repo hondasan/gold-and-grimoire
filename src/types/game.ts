@@ -112,6 +112,9 @@ export interface PlayerState {
   shieldCharges: number;
   halfPriceInvestReady: boolean;
   darkLordTurns: number;
+  darkLordUsed: boolean;
+  darkLordPowerUsed: boolean;
+  fixedMaxDiceTurns: number;
   isEliminated: boolean;
   reconnectToken: string;
 }
@@ -180,7 +183,11 @@ export type WeaponSpecialEffect =
   | 'LIFESTEAL'
   | 'PIERCE_DF'
   | 'MAGIC_BLADE'
-  | 'DARK_LORD_SLAYER';
+  | 'DARK_LORD_SLAYER'
+  | 'GOLD_STEAL'
+  | 'GAMBLE_STRIKE'
+  | 'UNDERDOG_POWER'
+  | 'TRIPLE_BREAKER';
 
 export interface WeaponItem {
   id: string;
@@ -201,7 +208,9 @@ export type ArmorSpecialEffect =
   | 'MAGIC_GUARD'
   | 'EVADE_UP'
   | 'REGEN'
-  | 'CURSE_RESIST';
+  | 'CURSE_RESIST'
+  | 'GOLD_GUARD'
+  | 'COUNTER_BOOST';
 
 export interface ArmorItem {
   id: string;
@@ -226,6 +235,7 @@ export interface AttackSpell {
   tier: 1 | 2 | 3;
   lifestealRatio?: number;
   ignoreBarrier?: boolean;
+  effect?: 'NONE' | 'GRAVITY' | 'MONEY_METEOR' | 'JUDGEMENT';
 }
 
 export interface DefenseSpell {
@@ -236,6 +246,7 @@ export interface DefenseSpell {
   price: number;
   reductionRatio: number;
   reflectRatio: number;
+  absorbHealRatio?: number;
   tier: 1 | 2 | 3;
 }
 
@@ -249,7 +260,10 @@ export type FieldSpellEffect =
   | 'TELEPORT_RANDOM'
   | 'DRAIN_CASH'
   | 'SEAL_MAGIC'
-  | 'DISPEL_SELF';
+  | 'DISPEL_SELF'
+  | 'SWAP_POSITION'
+  | 'TAX_STORM'
+  | 'MAX_DICE';
 
 export interface FieldSpell {
   id: string;
@@ -324,7 +338,22 @@ export type ChanceCardEffect =
   | 'SWAP_RANDOM_POS'
   | 'GAIN_EXP'
   | 'GAIN_FIELD_SPELL'
-  | 'OPEN_TREASURE';
+  | 'OPEN_TREASURE'
+  | 'INVEST_ALL_OWN_SHOPS'
+  | 'FREE_EMPTY_SHOP'
+  | 'DOUBLE_MARK'
+  | 'FAVORITE_STOCK_SURGE'
+  | 'EVERYONE_PAYS_ME'
+  | 'LUCKY_GEAR_UPGRADE'
+  | 'TIME_ACCEL'
+  | 'ROBIN_HOOD'
+  | 'SHUFFLE_ALL_POSITIONS'
+  | 'FORCE_PVP'
+  | 'MARKET_CRASH_ALL'
+  | 'WEALTH_TAX'
+  | 'PROPERTY_MAINTENANCE'
+  | 'SLIME_MISHAP'
+  | 'GRAVITY_CURSE';
 
 export interface TreasureRewardState {
   playerId: string;
@@ -492,7 +521,7 @@ export interface PendingLiquidationContext {
 export interface MapDefinition {
   id: string;
   name: string;
-  difficulty: '初級' | '中級' | '上級';
+  difficulty: '入門' | '初級' | '中級' | '上級';
   description: string;
   diceMax: 6 | 8;
   baseSalary: number;
@@ -569,6 +598,23 @@ export type GameEventType =
   | 'GAME_WON'
   | 'INFO';
 
+export interface LevelUpBannerInfo {
+  playerId: string;
+  playerName: string;
+  characterId: string;
+  playerColor: string;
+  oldLevel: number;
+  newLevel: number;
+  dHp: number;
+  dAt: number;
+  dDf: number;
+  dMg: number;
+  dSp: number;
+  powerDelta: number;
+  awakenedStat: string | null;
+  unlockedJobNames: string[];
+}
+
 export interface GameEvent {
   id: string;
   type: GameEventType;
@@ -580,6 +626,7 @@ export interface GameEvent {
   isCutin?: boolean;
   floatingText?: string;
   tileId?: string;
+  levelUpInfo?: LevelUpBannerInfo;
 }
 
 export interface GameState {

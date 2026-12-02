@@ -19,6 +19,7 @@ import {
 import { recalculateAllAreas } from './economy';
 import { pickOne, randInt } from './rng';
 import {
+  getBattleEra,
   getEffectiveStats,
   grantExpAndLevelUp,
 } from './rpg';
@@ -163,12 +164,26 @@ export function initMonsterBattle(
   tier: 1 | 2 | 3,
   events: GameEvent[],
 ): GameState {
-  const pool = MONSTERS.filter((m) => m.tier === tier);
+  const era = getBattleEra(state.turn);
+  const effectiveTier = Math.min(3, tier + era.tierBoost) as 1 | 2 | 3;
+  const pool = MONSTERS.filter((m) => m.tier === effectiveTier);
   const picked = pickOne(state.rngState, pool);
   const monster = picked.value;
+  const scaledStats: PlayerStats = {
+    maxHp: Math.round(monster.stats.maxHp * era.statMult),
+    hp: Math.round(monster.stats.maxHp * era.statMult),
+    at: Math.round(monster.stats.at * era.statMult),
+    df: Math.round(monster.stats.df * era.statMult),
+    mg: Math.round(monster.stats.mg * era.statMult),
+    sp: Math.round(monster.stats.sp * era.statMult),
+  };
+  const scaledName = era.era === 3 ? `【覚醒】${monster.name}` : monster.name;
+  const scaledGold = Math.round(monster.rewardGold * era.rewardMult);
+  const scaledExp = Math.round(monster.rewardExp * era.rewardMult);
+
   const player = state.players.find((p) => p.id === playerId)!;
   const pSp = getEffectiveStats(player).sp * (player.jobId === 'NINJA' ? 1.2 : 1.0);
-  const firstId = pSp >= monster.stats.sp ? player.id : monster.id;
+  const firstId = pSp >= scaledStats.sp ? player.id : monster.id;
   const secondId = firstId === player.id ? monster.id : player.id;
 
   let rng = picked.nextState;
@@ -185,10 +200,10 @@ export function initMonsterBattle(
     defenderId: monster.id,
     monster: {
       defId: monster.id,
-      name: monster.name,
-      stats: { ...monster.stats },
-      rewardGold: monster.rewardGold,
-      rewardExp: monster.rewardExp,
+      name: scaledName,
+      stats: scaledStats,
+      rewardGold: scaledGold,
+      rewardExp: scaledExp,
       preferredCommands: [...monster.preferredCommands],
     },
     round: 1,
@@ -206,8 +221,8 @@ export function initMonsterBattle(
   events.push({
     id: `evt_${state.seq}_pve_start`,
     type: 'BATTLE_START',
-    title: `${monster.name} が現れた！`,
-    detail: `Tier${tier} モンスターとのバトル開始！`,
+    title: `${scaledName} が現れた！`,
+    detail: `${era.label}・Tier${effectiveTier} モンスター（報酬 ${scaledGold}G / ${scaledExp}EXP）とのバトル！`,
     actorId: playerId,
     accentColor: '#f97316',
   });
@@ -217,7 +232,7 @@ export function initMonsterBattle(
     rngState: rng,
     phase: 'BATTLE',
     battle,
-    logs: [...state.logs, `${player.name}は「${monster.name}」と戦闘になった！`],
+    logs: [...state.logs, `${player.name}は「${scaledName}」(${era.label})と戦闘になった！`],
   };
 
   if (player.isCpu) {
@@ -262,6 +277,10 @@ export function resolveBattleExchange(
   let dmgToDef = 0;
   let dmgToAtk = 0;
   let healAtk = 0;
+  let healDef = 0;
+  let stolenCashByAtk = 0;
+  let atkCashSpent = 0;
+  let defGoldInsurance = 0;
   let note = '';
   let endedByFlee = false;
   let endedBySurrender = false;
@@ -284,7 +303,7 @@ export function resolveBattleExchange(
   } else {
     const varRoll = randInt(rng, 92, 108);
     rng = varRoll.nextState;
-    const variance = varRoll.value / 100;
+    let variance = varRoll.value / 100;
 
     let atkJobMult = 1.0;
     if (atkPlayer) {
@@ -303,10 +322,34 @@ export function resolveBattleExchange(
       ) {
         atkJobMult *= 1.3;
       }
+      if (atkWeapon?.effect === 'UNDERDOG_POWER') {
+        const missingRatio = 1 - Math.min(1, atkStats.hp / Math.max(1, atkStats.maxHp));
+        atkJobMult *= 1 + missingRatio * 0.6;
+      }
+    }
+
+    if (atkWeapon?.effect === 'GAMBLE_STRIKE' && atkCmd !== 'MAGIC') {
+      const gambleRoll = randInt(rng, 50, 240);
+      rng = gambleRoll.nextState;
+      variance = gambleRoll.value / 100;
+    } else if (
+      (atkWeapon?.effect === 'CRIT_BOOST' || atkWeapon?.effect === 'TRIPLE_BREAKER') &&
+      atkCmd !== 'MAGIC'
+    ) {
+      const critRoll = randInt(rng, 1, 100);
+      rng = critRoll.nextState;
+      if (critRoll.value <= 28) {
+        atkJobMult *= 1.35;
+      }
     }
 
     const defJobReduce = defPlayer?.jobId === 'HERO' ? 0.9 : 1.0;
-    const effectiveDf = atkWeapon?.effect === 'PIERCE_DF' ? defStats.df * 0.6 : defStats.df;
+    const isPierce =
+      atkWeapon?.effect === 'PIERCE_DF' ||
+      atkWeapon?.effect === 'TRIPLE_BREAKER' ||
+      (atkCmd === 'MAGIC' && atkSpell?.effect === 'JUDGEMENT');
+    const effectiveDf = isPierce ? defStats.df * 0.55 : defStats.df;
+    const counterBoost = defArmor?.effect === 'COUNTER_BOOST' ? 1.45 : 1.0;
 
     if (atkCmd === 'ATTACK') {
       const baseDmg = Math.max(6, (atkStats.at * 1.45 - effectiveDf * 0.65) * atkJobMult * variance);
@@ -328,7 +371,7 @@ export function resolveBattleExchange(
       );
       if (defCmd === 'COUNTER') {
         const knightBoost = defPlayer?.jobId === 'KNIGHT' ? 1.25 : 1.0;
-        dmgToAtk = Math.max(12, Math.floor(baseSpecial * 1.35 * knightBoost));
+        dmgToAtk = Math.max(12, Math.floor(baseSpecial * 1.35 * knightBoost * counterBoost));
         note = `${defName}のカウンターが必殺技を完全返り討ち！！`;
       } else if (defCmd === 'DEFEND') {
         dmgToDef = Math.max(12, Math.floor(baseSpecial * 1.35 * defJobReduce));
@@ -340,12 +383,25 @@ export function resolveBattleExchange(
     } else if (atkCmd === 'MAGIC') {
       const spellPower = atkSpell?.power ?? 16;
       const spellName = atkSpell?.name ?? '魔力弾';
-      const baseMagic = Math.max(10, (atkStats.mg * 1.3 + spellPower) * atkJobMult * variance);
+      let extraMagic = 0;
+      if (atkSpell?.effect === 'GRAVITY') {
+        extraMagic = Math.floor(defStats.hp * 0.22);
+      } else if (atkSpell?.effect === 'MONEY_METEOR' && atkPlayer && atkPlayer.cash > 0) {
+        atkCashSpent = Math.min(150, atkPlayer.cash);
+        extraMagic = Math.floor(atkCashSpent * 0.35);
+      }
+      const baseMagic = Math.max(
+        10,
+        (atkStats.mg * 1.3 + spellPower + extraMagic) * atkJobMult * variance,
+      );
       if (defCmd === 'BARRIER' && !atkSpell?.ignoreBarrier) {
         const red = defSpell?.reductionRatio ?? 0.65;
-        const refl = defSpell?.reflectRatio ?? 0.2;
+        const refl = (defSpell?.reflectRatio ?? 0.2) * counterBoost;
         dmgToDef = Math.max(2, Math.floor(baseMagic * (1 - red) * defJobReduce));
         dmgToAtk = Math.max(2, Math.floor(baseMagic * refl));
+        if (defSpell?.absorbHealRatio) {
+          healDef += Math.max(3, Math.floor((baseMagic - dmgToDef) * defSpell.absorbHealRatio));
+        }
         note = `${defName}の${defSpell?.name ?? '魔法障壁'}が【${spellName}】を軽減＆反射！`;
       } else {
         const armorMagicRed = defArmor?.effect === 'MAGIC_GUARD' ? 0.8 : 1.0;
@@ -358,15 +414,38 @@ export function resolveBattleExchange(
       }
     }
 
-    if (dmgToDef > 0 && atkWeapon?.effect === 'LIFESTEAL') {
+    if (
+      dmgToDef > 0 &&
+      (atkWeapon?.effect === 'LIFESTEAL' || atkWeapon?.effect === 'TRIPLE_BREAKER')
+    ) {
       healAtk += Math.max(3, Math.floor(dmgToDef * 0.2));
+    }
+    if (dmgToDef > 0 && atkWeapon?.effect === 'GOLD_STEAL' && atkPlayer) {
+      stolenCashByAtk = Math.min(250, dmgToDef * 3);
+      if (defPlayer) {
+        stolenCashByAtk = Math.min(stolenCashByAtk, Math.max(0, defPlayer.cash));
+      }
+      if (stolenCashByAtk > 0) {
+        note += ` (+${stolenCashByAtk}G強奪!)`;
+      }
     }
     if (dmgToDef > 0 && defArmor?.effect === 'THORNS' && atkCmd !== 'MAGIC') {
       dmgToAtk += Math.max(4, Math.floor(dmgToDef * 0.15));
     }
+    if (dmgToDef > 0 && defArmor?.effect === 'GOLD_GUARD' && defPlayer) {
+      defGoldInsurance = 60;
+    }
   }
 
   let nextPlayers = [...state.players];
+  if (atkCashSpent > 0 || stolenCashByAtk > 0 || defGoldInsurance > 0) {
+    nextPlayers = nextPlayers.map((p) => {
+      let cash = p.cash;
+      if (p.id === atkActorId) cash = Math.max(0, cash - atkCashSpent) + stolenCashByAtk;
+      if (defPlayer && p.id === defPlayer.id) cash = Math.max(0, cash - stolenCashByAtk) + defGoldInsurance;
+      return cash === p.cash ? p : { ...p, cash };
+    });
+  }
   let nextMonster = battle.monster
     ? { ...battle.monster, stats: { ...battle.monster.stats } }
     : undefined;
@@ -387,6 +466,7 @@ export function resolveBattleExchange(
   };
 
   if (healAtk > 0) applyHpDelta(atkActorId, healAtk);
+  if (healDef > 0) applyHpDelta(defActorId, healDef);
   const defHpAfter = dmgToDef > 0 ? applyHpDelta(defActorId, -dmgToDef) : defStats.hp;
   const atkHpAfter = dmgToAtk > 0 ? applyHpDelta(atkActorId, -dmgToAtk) : atkStats.hp;
 
@@ -686,10 +766,10 @@ export function resolveBattleExchange(
 
     let bountyText = '';
     let bountyCash = 0;
-    const bountyExp = loser.darkLordTurns > 0 ? 350 : 160;
+    const bountyExp = loser.darkLordTurns > 0 ? 250 : 160;
     if (loser.darkLordTurns > 0) {
-      bountyCash = 2000;
-      bountyText = '【勇者懸賞金 2,000G 獲得！】';
+      bountyCash = Math.min(1200, Math.max(300, Math.floor(loser.cash * 0.25)));
+      bountyText = `【魔王討伐懸賞金 ${bountyCash.toLocaleString()}G ＆ 250EXP 獲得！】`;
     }
 
     const bankId =
@@ -705,6 +785,7 @@ export function resolveBattleExchange(
         if (p.id === loser.id) {
           return {
             ...p,
+            cash: p.cash - (loser.darkLordTurns > 0 ? Math.min(p.cash, bountyCash) : 0),
             downTurns: p.stats.hp <= 0 ? 1 : 0,
             positionTileId: p.stats.hp <= 0 ? bankId : p.positionTileId,
             prevTileId: null,
@@ -805,8 +886,8 @@ export function applyPvpRewardChoice(
   let summaryDetail = '';
 
   if (choice === 'CASH') {
-    const ratio = winner.jobId === 'THIEF' || winner.jobId === 'NINJA' ? 0.4 : 0.3;
-    const stolen = Math.floor(loser.cash * ratio);
+    const ratio = winner.jobId === 'THIEF' || winner.jobId === 'NINJA' ? 0.35 : 0.25;
+    const stolen = Math.min(800, Math.floor(loser.cash * ratio));
     nextState.players = nextState.players.map((p) => {
       if (p.id === winner.id) return { ...p, cash: p.cash + stolen };
       if (p.id === loser.id) return { ...p, cash: p.cash - stolen };

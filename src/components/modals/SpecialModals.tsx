@@ -63,17 +63,17 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     };
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-xl w-full p-5 shadow-2xl border-2 border-sky-400 space-y-3 max-h-[88vh] overflow-y-auto">
-          <div className="flex items-center justify-between">
-            <h2 className="font-black text-lg flex items-center gap-1.5">
-              <Handshake className="w-5 h-5 text-sky-600" />
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-xl w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3 max-h-[88vh] overflow-y-auto">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <h2 className="font-black text-lg text-amber-300 flex items-center gap-1.5">
+              <Handshake className="w-5 h-5 text-sky-400" />
               プレイヤー間トレード交渉
             </h2>
             <button
               type="button"
               onClick={onCloseNegotiationBuilder}
-              className="px-3 py-1 rounded-xl bg-slate-100 text-xs font-bold"
+              className="px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold"
             >
               閉じる
             </button>
@@ -90,8 +90,8 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
                   targetPlayer?.id === r.id
-                    ? 'bg-sky-600 text-white border-sky-700'
-                    : 'bg-slate-50 border-slate-200'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : 'bg-slate-800 border-slate-700 text-slate-300'
                 }`}
               >
                 {r.name}
@@ -100,10 +100,10 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 space-y-2">
-              <div className="font-black text-sky-900">あなたが渡すもの</div>
+            <div className="p-3 rounded-2xl bg-slate-800/80 border border-sky-400/40 space-y-2">
+              <div className="font-black text-sky-300">あなたが渡すもの</div>
               <label className="block">
-                <span>現金 (最大 {current.cash}G)</span>
+                <span className="text-slate-300">現金 (最大 {current.cash}G)</span>
                 <input
                   type="number"
                   min={0}
@@ -111,12 +111,12 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                   step={50}
                   value={offerCash}
                   onChange={(e) => setOfferCash(Math.max(0, Math.min(current.cash, Number(e.target.value))))}
-                  className="mt-1 w-full rounded-lg border px-2 py-1 font-bold bg-white"
+                  className="mt-1 w-full rounded-lg border border-slate-600 px-2 py-1 font-bold bg-slate-950 text-white"
                 />
               </label>
               <div className="space-y-1 max-h-32 overflow-y-auto">
                 {myShops.map((tid) => (
-                  <label key={tid} className="flex items-center gap-1.5 cursor-pointer">
+                  <label key={tid} className="flex items-center gap-1.5 cursor-pointer text-slate-200">
                     <input
                       type="checkbox"
                       checked={offerTiles.includes(tid)}
@@ -130,10 +130,10 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
-              <div className="font-black text-amber-900">相手にもらうもの</div>
+            <div className="p-3 rounded-2xl bg-slate-800/80 border border-amber-400/40 space-y-2">
+              <div className="font-black text-amber-300">相手にもらうもの</div>
               <label className="block">
-                <span>現金 (最大 {targetPlayer?.cash ?? 0}G)</span>
+                <span className="text-slate-300">現金 (最大 {targetPlayer?.cash ?? 0}G)</span>
                 <input
                   type="number"
                   min={0}
@@ -145,12 +145,12 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                       Math.max(0, Math.min(targetPlayer?.cash ?? 0, Number(e.target.value))),
                     )
                   }
-                  className="mt-1 w-full rounded-lg border px-2 py-1 font-bold bg-white"
+                  className="mt-1 w-full rounded-lg border border-slate-600 px-2 py-1 font-bold bg-slate-950 text-white"
                 />
               </label>
               <div className="space-y-1 max-h-32 overflow-y-auto">
                 {theirShops.map((tid) => (
-                  <label key={tid} className="flex items-center gap-1.5 cursor-pointer">
+                  <label key={tid} className="flex items-center gap-1.5 cursor-pointer text-slate-200">
                     <input
                       type="checkbox"
                       checked={requestTiles.includes(tid)}
@@ -168,7 +168,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
           <button
             type="button"
             onClick={submitOffer}
-            className="w-full py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-black text-sm"
+            className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 text-slate-950 font-black text-sm shadow"
           >
             この条件で交渉を提案する！
           </button>
@@ -185,21 +185,21 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const canRespond = controlledPlayerIds.includes(toP.id);
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-4 border-sky-400 space-y-4">
-          <h2 className="font-black text-lg text-center">
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-amber-400/80 space-y-4">
+          <h2 className="font-black text-lg text-center text-amber-300">
             🤝 {fromP.name} から {toP.name} への交渉
           </h2>
           <div className="grid grid-cols-2 gap-2 text-xs">
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-              <div className="font-black text-emerald-900">もらえるもの</div>
+            <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-400/50">
+              <div className="font-black text-emerald-300">もらえるもの</div>
               <div>現金: {off.offerCash}G</div>
               {off.offerTileIds.map((id) => (
                 <div key={id}>店: {state.tiles[id]?.name}</div>
               ))}
             </div>
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-              <div className="font-black text-rose-900">渡すもの</div>
+            <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-400/50">
+              <div className="font-black text-rose-300">渡すもの</div>
               <div>現金: {off.requestCash}G</div>
               {off.requestTileIds.map((id) => (
                 <div key={id}>店: {state.tiles[id]?.name}</div>
@@ -207,7 +207,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
             </div>
           </div>
           {!canRespond ? (
-            <div className="text-center text-sm font-bold text-slate-500">
+            <div className="text-center text-sm font-bold text-slate-300">
               {toP.name} の返答を待っています…
             </div>
           ) : (
@@ -217,7 +217,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'RESPOND_NEGOTIATION', playerId: toP.id, accept: true })
                 }
-                className="py-3 rounded-2xl bg-emerald-600 text-white font-black text-sm"
+                className="py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm"
               >
                 承諾する
               </button>
@@ -226,7 +226,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'RESPOND_NEGOTIATION', playerId: toP.id, accept: false })
                 }
-                className="py-3 rounded-2xl bg-slate-200 text-slate-800 font-black text-sm"
+                className="py-3 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-black text-sm"
               >
                 断る
               </button>
@@ -237,23 +237,45 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 3. 最下位「漆黒の契約」モーダル
+  // 3. 最下位「漆黒の契約」モーダル（メリット＆悪魔の代償を対比明示）
   if (state.phase === 'DARK_LORD_OFFER' && state.darkLordOfferPlayerId) {
     const target = state.players.find((p) => p.id === state.darkLordOfferPlayerId)!;
     const canAct = controlledPlayerIds.includes(target.id);
+    const tribute = Math.max(0, Math.floor(target.cash * 0.3));
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-gradient-to-b from-purple-950 via-slate-900 to-rose-950 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-purple-400 space-y-4 text-center">
-          <Flame className="w-10 h-10 text-purple-400 mx-auto animate-pulse" />
-          <h2 className="font-black text-xl">漆黒の契約 — 大逆転チャンス！</h2>
-          <p className="text-xs text-purple-100 leading-relaxed">
-            {target.name} の前に謎の契約書が現れた！
-            <br />
-            契約を結ぶと <span className="font-black text-amber-300">4ターン限定で「魔王」</span>
-            となり、全ステータス1.6倍・常時3ダイス・専用広域魔法が解放される！
-          </p>
+        <div className="bg-gradient-to-b from-purple-950 via-slate-900 to-rose-950 text-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border-2 border-purple-400 space-y-4">
+          <div className="text-center space-y-1">
+            <Flame className="w-10 h-10 text-purple-400 mx-auto animate-pulse" />
+            <h2 className="font-black text-xl text-amber-300">漆黒の契約 — 禁断の逆転取引</h2>
+            <p className="text-xs text-purple-100">
+              {target.name} の前に悪魔の契約書が現れた！（1ゲーム1回限り）
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-400/50 space-y-1">
+              <div className="font-black text-emerald-300">⚡ 得られる力（メリット）</div>
+              <ul className="space-y-0.5 text-slate-200 list-disc list-inside">
+                <li>3ターンの間「魔王」化</li>
+                <li>全ステータス <strong className="text-amber-300">1.35倍</strong></li>
+                <li>サイコロ <strong className="text-amber-300">2個</strong> 振り放題</li>
+                <li>魔王奥義（<strong>契約中1回限定</strong>）解放</li>
+              </ul>
+            </div>
+            <div className="p-3 rounded-2xl bg-rose-950/60 border border-rose-400/60 space-y-1">
+              <div className="font-black text-rose-300">💀 悪魔の代償（リスク）</div>
+              <ul className="space-y-0.5 text-rose-100 list-disc list-inside">
+                <li>供物として所持金30% (<strong>-{tribute}G</strong>) 没収</li>
+                <li>期間中 <strong>サラリー＆店収入半減</strong></li>
+                <li>PvP敗北で解除＆懸賞金奪取</li>
+                <li>3ターン終了後に <strong>HP半減＆移動制限</strong></li>
+              </ul>
+            </div>
+          </div>
+
           {!canAct ? (
-            <div className="text-sm font-bold text-purple-200">
+            <div className="text-center text-sm font-bold text-purple-200">
               {target.name} が決断しています…
             </div>
           ) : (
@@ -263,9 +285,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'ACCEPT_DARK_LORD', playerId: target.id, accept: true })
                 }
-                className="py-3 rounded-2xl bg-purple-600 hover:bg-purple-500 font-black text-sm shadow-lg"
+                className="py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-rose-600 hover:brightness-110 font-black text-sm shadow-lg"
               >
-                契約を結ぶ！
+                代償を払い契約する！
               </button>
               <button
                 type="button"
@@ -274,7 +296,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 }
                 className="py-3 rounded-2xl bg-slate-700 hover:bg-slate-600 font-bold text-sm"
               >
-                断る
+                リスクを避けて断る
               </button>
             </div>
           )}
@@ -359,20 +381,20 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
   if (state.phase === 'CHANCE_EVENT' && state.pendingChanceCard) {
     const card = state.pendingChanceCard;
     return (
-      <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 border-amber-400 text-center space-y-4">
-          <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-400 text-center space-y-4">
+          <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/60 text-amber-300 text-xs font-black">
             <Sparkles className="w-4 h-4" /> CHANCE CARD
           </div>
-          <h2 className="text-xl font-black text-slate-900">{card.title}</h2>
-          <p className="text-sm text-slate-700">{card.description}</p>
+          <h2 className="text-xl font-black text-amber-200">{card.title}</h2>
+          <p className="text-sm text-slate-200 leading-relaxed">{card.description}</p>
           {isMyTurn ? (
             <button
               type="button"
               onClick={() =>
                 onDispatch({ type: 'ACK_CHANCE_CARD', playerId: current.id })
               }
-              className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-black text-sm shadow"
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 text-slate-950 font-black text-sm shadow"
             >
               OK！
             </button>

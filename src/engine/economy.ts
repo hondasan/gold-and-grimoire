@@ -150,11 +150,13 @@ export function getShopFee(
   const owner = state.players.find((p) => p.id === tile.ownerId);
   if (!owner || owner.holidayTurns > 0) return 0;
 
+  const darkLordMult = owner.darkLordTurns > 0 ? 0.5 : 1.0;
+
   if (tile.type === 'VACANT') {
     if (tile.facilityType === 'CHECKPOINT') {
       const base = tile.shopValue ?? 260;
       const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
-      return Math.max(30, Math.floor(base * 0.35 * cursedMult));
+      return Math.max(30, Math.floor(base * 0.35 * cursedMult * darkLordMult));
     }
     if (tile.facilityType === 'TAX_OFFICE') {
       return Math.max(50, Math.floor(visitorCash * 0.15));
@@ -167,7 +169,7 @@ export function getShopFee(
   const chain = getAreaChainCount(state, tile.areaId, tile.ownerId);
   const mult = getChainMultiplier(chain);
   const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
-  return Math.max(20, Math.floor(value * 0.2 * mult * cursedMult));
+  return Math.max(20, Math.floor(value * 0.2 * mult * cursedMult * darkLordMult));
 }
 
 export function getBuyout5xCost(tile: TileState): number {

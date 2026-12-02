@@ -1,5 +1,6 @@
 import Peer, { DataConnection } from 'peerjs';
 import { computeCpuAction } from '../ai/cpuDecision';
+import { CHARACTERS } from '../data/characters';
 import { createInitialGameState, reduceGameState } from '../engine/reducer';
 import {
   GameAction,
@@ -221,6 +222,15 @@ export class PeerHostTransport implements GameTransport {
       }
 
       const assignedId = `p${targetSlot.slotIndex + 1}`;
+      const usedCharIds = new Set(
+        this.status.members
+          .filter((m) => m.slotIndex !== targetSlot.slotIndex)
+          .map((m) => m.characterId),
+      );
+      const uniqueCharId = usedCharIds.has(pkt.characterId)
+        ? (CHARACTERS.find((c) => !usedCharIds.has(c.id))?.id ?? pkt.characterId)
+        : pkt.characterId;
+
       this.peerToPlayerId.set(conn.peer, assignedId);
       this.status = {
         ...this.status,
@@ -229,7 +239,7 @@ export class PeerHostTransport implements GameTransport {
             ? {
                 ...m,
                 name: pkt.name,
-                characterId: pkt.characterId,
+                characterId: uniqueCharId,
                 jobId: pkt.jobId,
                 isCpu: false,
                 peerId: conn.peer,

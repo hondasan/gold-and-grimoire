@@ -6,12 +6,14 @@ import { BoardView, FloatingPopup } from './components/BoardView';
 import { CharPortrait } from './components/CharPortrait';
 import { DiceOverlay } from './components/DiceOverlay';
 import { HelpGuideModal } from './components/HelpGuideModal';
+import { LevelUpBanner } from './components/LevelUpBanner';
 import { LobbyScreen } from './components/LobbyScreen';
 import { PlayerHud } from './components/PlayerHud';
 import { StockTicker } from './components/StockTicker';
 import { BattleModal } from './components/modals/BattleModal';
 import { EconomyModals } from './components/modals/EconomyModals';
 import { SpecialModals } from './components/modals/SpecialModals';
+import { getBattleEra } from './engine/rpg';
 import { LocalTransport } from './network/localTransport';
 import {
   clearSavedHostSnapshot,
@@ -25,6 +27,7 @@ import {
   GameEvent,
   GameState,
   JobId,
+  LevelUpBannerInfo,
   LobbyPlayerSlot,
   LobbySettings,
   StampMessage,
@@ -63,6 +66,9 @@ export function App() {
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   const [showYourTurnBanner, setShowYourTurnBanner] = useState(false);
+  const [levelUpBannerInfo, setLevelUpBannerInfo] = useState<LevelUpBannerInfo | null>(null);
+  const [hoveredAreaId, setHoveredAreaId] = useState<string | null>(null);
+  const [pinnedAreaId, setPinnedAreaId] = useState<string | null>(null);
   const prevTurnKeyRef = useRef<string>('');
   const [tileSelectPrompt, setTileSelectPrompt] = useState<{
     prompt: string;
@@ -71,6 +77,7 @@ export function App() {
 
   const transportRef = useRef<GameTransport | null>(null);
   const cutinTimerRef = useRef<number | null>(null);
+  const levelUpTimerRef = useRef<number | null>(null);
 
   const cleanupTransport = () => {
     transportRef.current?.destroy();
@@ -81,6 +88,7 @@ export function App() {
     return () => {
       cleanupTransport();
       if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
+      if (levelUpTimerRef.current !== null) window.clearTimeout(levelUpTimerRef.current);
     };
   }, []);
 
@@ -117,7 +125,17 @@ export function App() {
       }, 1550);
     }
 
-    const big = [...events].reverse().find((e) => e.isCutin);
+    const lvEv = [...events].reverse().find((e) => e.levelUpInfo);
+    if (lvEv?.levelUpInfo) {
+      const actor = nextState.players.find((p) => p.id === lvEv.levelUpInfo!.playerId);
+      if (actor && !actor.isCpu) {
+        setLevelUpBannerInfo(lvEv.levelUpInfo);
+        if (levelUpTimerRef.current !== null) window.clearTimeout(levelUpTimerRef.current);
+        levelUpTimerRef.current = window.setTimeout(() => setLevelUpBannerInfo(null), 2850);
+      }
+    }
+
+    const big = [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
     if (big) {
       setCutinEvent(big);
       if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
@@ -247,6 +265,9 @@ export function App() {
     setTileSelectPrompt(null);
     setDiceTrigger(null);
     setFloatingPopups([]);
+    setLevelUpBannerInfo(null);
+    setHoveredAreaId(null);
+    setPinnedAreaId(null);
   };
 
   const dispatchAction = (action: GameAction) => {
@@ -333,6 +354,10 @@ export function App() {
     );
   }
 
+  const highlightedAreaId = hoveredAreaId ?? pinnedAreaId;
+  const battleEra = getBattleEra(gameState.turn);
+  const viewerPlayerId = roomStatus?.myPlayerId ?? controlledPlayerIds[0] ?? null;
+
   return (
     <div
       className={`h-screen w-screen flex flex-col overflow-hidden bg-slate-950 ${
@@ -346,8 +371,19 @@ export function App() {
           <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 font-bold text-[11px]">
             <Trophy className="w-3 h-3 text-amber-300" />
             {gameState.settings.victoryMode === 'TARGET_NET_WORTH'
-              ? `目標 ${gameState.settings.targetNetWorth.toLocaleString()}G`
+              ? `目標 ${gameState.settings.targetNetWorth.toLocaleString()}G (T${gameState.turn})`
               : `${gameState.turn} / ${gameState.settings.turnLimit} ターン`}
+          </span>
+          <span
+            className={`hidden md:inline-flex px-2 py-0.5 rounded-full font-black text-[10px] border ${
+              battleEra.era === 3
+                ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                : battleEra.era === 2
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                  : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+            }`}
+          >
+            {battleEra.label}
           </span>
           {roomStatus?.roomId && (
             <span className="px-2 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300/50 font-mono font-bold text-[11px]">
@@ -391,16 +427,22 @@ export function App() {
         </div>
       </header>
 
-      {/* 折りたたみ可能な株価ティッカー */}
+      {/* 折りたたみ可能な株価ティッカー（盤面エリア連動） */}
       <StockTicker
         state={gameState}
+        highlightedAreaId={highlightedAreaId}
+        pinnedAreaId={pinnedAreaId}
+        onHoverArea={setHoveredAreaId}
+        onTogglePinArea={(aid) =>
+          setPinnedAreaId((prev) => (prev === aid ? null : aid))
+        }
         onOpenStockBoard={() => setShowStockBoard(true)}
       />
 
       {/* 極スリム 4人ステータスHUD */}
       <PlayerHud
         state={gameState}
-        myPlayerId={roomStatus?.myPlayerId ?? controlledPlayerIds[0] ?? null}
+        myPlayerId={viewerPlayerId}
         onInspectPlayer={(pid) => setInspectedPlayerId(pid)}
       />
 
@@ -408,6 +450,8 @@ export function App() {
       <main className="relative flex-1 min-h-0">
         <BoardView
           state={gameState}
+          viewerPlayerId={viewerPlayerId}
+          highlightedAreaId={highlightedAreaId}
           isMyPreRoll={isMyPreRoll}
           onRollDice={() =>
             dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
@@ -594,6 +638,9 @@ export function App() {
         onDispatch={dispatchAction}
         onReturnToLobby={returnToLobby}
       />
+
+      {/* 操作を止めない大型レベルアップ光のバナー */}
+      {levelUpBannerInfo && <LevelUpBanner info={levelUpBannerInfo} />}
 
       {/* カットイン演出オーバーレイ */}
       {cutinEvent && (

@@ -328,30 +328,41 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* 8体立ち絵グリッド */}
+            {/* 8体立ち絵グリッド（他プレイヤーと重複選択不可） */}
             <div>
               <div className="text-xs font-bold text-slate-600 mb-1.5">
-                キャラクター立ち絵（8体から選択）
+                キャラクター立ち絵（8体から選択・同一キャラ重複不可）
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
                 {CHARACTERS.map((c) => {
                   const selected = slots[0].characterId === c.id;
+                  const usedByIdx = displayedMembers.findIndex(
+                    (m, idx) => idx !== 0 && m.characterId === c.id,
+                  );
+                  const taken = usedByIdx >= 0;
                   return (
                     <button
                       key={c.id}
                       type="button"
-                      disabled={Boolean(roomStatus?.mode === 'CLIENT')}
+                      disabled={Boolean(roomStatus?.mode === 'CLIENT') || taken}
                       onClick={() => updateSlot(0, { characterId: c.id })}
-                      className={`flex flex-col items-center p-1 rounded-2xl border-2 transition ${
+                      className={`relative flex flex-col items-center p-1 rounded-2xl border-2 transition ${
                         selected
                           ? 'border-indigo-600 bg-indigo-50 scale-105 shadow'
-                          : 'border-slate-200 bg-white hover:border-sky-300'
+                          : taken
+                            ? 'border-slate-200 bg-slate-100 opacity-45 cursor-not-allowed'
+                            : 'border-slate-200 bg-white hover:border-sky-300'
                       }`}
                     >
                       <CharPortrait characterId={c.id} size="sm" />
                       <span className="text-[10px] font-black mt-1 truncate w-full text-center">
                         {c.name}
                       </span>
+                      {taken && (
+                        <span className="absolute top-0.5 right-0.5 px-1 rounded bg-slate-900/80 text-white text-[8px] font-black">
+                          P{usedByIdx + 1}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -372,15 +383,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* 参加メンバー4枠 */}
+            {/* 参加メンバー4枠（CPUキャラ自由選択＆重複不可） */}
             {tab !== 'JOIN' && (
               <div>
                 <div className="text-xs font-bold text-slate-600 mb-1.5">
-                  対戦メンバー（4人・空き枠はCPU）
+                  対戦メンバー（4人・CPUキャラも変更可能）
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {displayedMembers.slice(1).map((m, i) => {
                     const idx = i + 1;
+                    const usedByOthers = new Set(
+                      displayedMembers
+                        .filter((_, oIdx) => oIdx !== idx)
+                        .map((o) => o.characterId),
+                    );
                     return (
                       <div
                         key={m.slotIndex}
@@ -401,6 +417,38 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                             </div>
                           </div>
                         </div>
+
+                        {m.isCpu && (
+                          <select
+                            aria-label={`CPU${idx}のキャラクター`}
+                            value={m.characterId}
+                            disabled={Boolean(roomStatus?.mode === 'CLIENT')}
+                            onChange={(e) => {
+                              const nextCharId = e.target.value;
+                              const nextChar = CHARACTERS.find((c) => c.id === nextCharId);
+                              const isDefaultCpuName = m.name.endsWith('(CPU)');
+                              updateSlot(idx, {
+                                characterId: nextCharId,
+                                name:
+                                  isDefaultCpuName && nextChar
+                                    ? `${nextChar.name}(CPU)`
+                                    : m.name,
+                              });
+                            }}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-black text-slate-800"
+                          >
+                            {CHARACTERS.map((c) => {
+                              const isUsed = usedByOthers.has(c.id);
+                              return (
+                                <option key={c.id} value={c.id} disabled={isUsed}>
+                                  {c.name}
+                                  {isUsed ? '（使用中）' : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
+
                         {m.isCpu && (
                           <div className="grid grid-cols-2 gap-1">
                             <select
@@ -496,30 +544,40 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </div>
               )}
 
-              {/* マップ選択 */}
+              {/* マップ選択（全4マップ 2x2） */}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-slate-600">収録マップ</div>
-                {MAPS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
-                    onClick={() => handleMapChange(m.id)}
-                    className={`w-full text-left p-2.5 rounded-2xl border-2 transition ${
-                      settings.mapId === m.id
-                        ? 'border-indigo-600 bg-indigo-50'
-                        : 'border-slate-200 hover:border-sky-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-black text-sm text-slate-900">{m.name}</span>
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-300">
-                        {m.difficulty} / ダイス1〜{m.diceMax}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-0.5">{m.description}</p>
-                  </button>
-                ))}
+                <div className="text-xs font-bold text-slate-600">収録マップ（4種）</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+                  {MAPS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                      onClick={() => handleMapChange(m.id)}
+                      className={`w-full text-left p-2.5 rounded-2xl border-2 transition ${
+                        settings.mapId === m.id
+                          ? 'border-indigo-600 bg-indigo-50'
+                          : 'border-slate-200 hover:border-sky-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-black text-sm text-slate-900">{m.name}</span>
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 ${
+                            m.difficulty === '入門'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-white text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          {m.difficulty} / 1〜{m.diceMax}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                        {m.description}
+                      </p>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* 勝利条件 */}

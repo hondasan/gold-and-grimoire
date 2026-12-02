@@ -1,4 +1,5 @@
 import { MapDefinition, TileState } from '../../types/game';
+import { SIMPLE_RING_MAP } from './simpleRing';
 import { SUNLIGHT_RING_MAP } from './sunlightRing';
 import { GRAND_METRO_CROSS_MAP } from './grandMetroCross';
 import { ASTRAL_ISLANDS_MAP } from './astralIslands';
@@ -27,6 +28,7 @@ function normalizeMap(def: MapDefinition): MapDefinition {
 }
 
 export const MAPS: MapDefinition[] = [
+  normalizeMap(SIMPLE_RING_MAP),
   normalizeMap(SUNLIGHT_RING_MAP),
   normalizeMap(GRAND_METRO_CROSS_MAP),
   normalizeMap(ASTRAL_ISLANDS_MAP),

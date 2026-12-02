@@ -1,9 +1,11 @@
 import { CHANCE_CARDS } from '../data/chanceCards';
 import { CHARACTER_MAP, PLAYER_COLORS } from '../data/characters';
 import {
+  ARMORS,
   getArmor,
   getFieldSpell,
   ITEM_BY_ID,
+  WEAPONS,
 } from '../data/items';
 import { MAP_BY_ID } from '../data/maps';
 import {
@@ -53,6 +55,7 @@ import {
   expForNextLevel,
   getEffectiveStats,
   grantExpAndLevelUp,
+  previewEquipmentPurchase,
   rollRandomTreasure,
   shouldOfferDarkLord,
   useFieldItem,
@@ -171,6 +174,9 @@ export function createInitialGameState(
       shieldCharges: 0,
       halfPriceInvestReady: false,
       darkLordTurns: 0,
+      darkLordUsed: false,
+      darkLordPowerUsed: false,
+      fixedMaxDiceTurns: 0,
       isEliminated: false,
       reconnectToken: slot.reconnectToken,
     };
@@ -362,14 +368,34 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
 
   let nextPlayers = state.players.map((p) => {
     if (p.id !== prevPlayer.id) return p;
+    const darkExpired = p.darkLordTurns === 1;
+    const nextHp = darkExpired
+      ? Math.max(1, Math.min(p.stats.maxHp, Math.floor(p.stats.hp * 0.5)))
+      : p.stats.hp;
+    const nextDiceLimit = darkExpired
+      ? Math.max(1, p.diceLimitTurns)
+      : Math.max(0, p.diceLimitTurns - 1);
+    if (darkExpired) {
+      logs.push(`【契約の代償】${p.name}の魔王契約が終了し、反動でHP半減＆次ターンダイス制限！`);
+      events.push({
+        id: `evt_${state.seq}_dl_recoil_${p.id}`,
+        type: 'INFO',
+        title: `魔王の反動！`,
+        detail: `${p.name}は契約満了の代償でHPが半減し、次ターン移動制限を受けた！`,
+        actorId: p.id,
+        accentColor: '#9333ea',
+      });
+    }
     return {
       ...p,
       holidayTurns: Math.max(0, p.holidayTurns - 1),
-      diceLimitTurns: Math.max(0, p.diceLimitTurns - 1),
+      diceLimitTurns: nextDiceLimit,
       diceBoostCount: 1,
+      fixedMaxDiceTurns: 0,
       customTitleTurns: Math.max(0, p.customTitleTurns - 1),
       customTitle: p.customTitleTurns <= 1 ? null : p.customTitle,
       darkLordTurns: Math.max(0, p.darkLordTurns - 1),
+      stats: { ...p.stats, hp: nextHp },
     };
   });
 
@@ -1223,7 +1249,11 @@ export function reduceGameState(
     }
 
     case 'USE_DARK_LORD_POWER': {
-      if (state.phase !== 'PRE_ROLL' || currentPlayer.darkLordTurns <= 0) {
+      if (
+        state.phase !== 'PRE_ROLL' ||
+        currentPlayer.darkLordTurns <= 0 ||
+        currentPlayer.darkLordPowerUsed
+      ) {
         return { state, events };
       }
       if (action.power === 'CATASTROPHE' && action.targetAreaId) {
@@ -1238,10 +1268,13 @@ export function reduceGameState(
         let nextState: GameState = {
           ...state,
           tiles: nextTiles,
+          players: state.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, darkLordPowerUsed: true } : p,
+          ),
           lastBannerText: `😈 カタストロフィ！「${area.name}」の店舗が呪われた！`,
           logs: [
             ...state.logs,
-            `【魔王奥義】${currentPlayer.name}のカタストロフィ！ 「${area.name}」のライバル店舗すべてに呪いが降り注いだ！`,
+            `【魔王奥義・1回限定】${currentPlayer.name}のカタストロフィ！ 「${area.name}」のライバル店舗すべてに呪いが降り注いだ！`,
           ],
         };
         nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
@@ -1261,12 +1294,14 @@ export function reduceGameState(
         let gained = 0;
         const nextPlayers = state.players.map((p) => {
           if (p.id === currentPlayer.id || p.isEliminated) return p;
-          const cut = Math.floor(p.cash * 0.08);
+          const cut = Math.min(500, Math.floor(p.cash * 0.06));
           gained += cut;
           return { ...p, cash: p.cash - cut };
         });
         const finalPlayers = nextPlayers.map((p) =>
-          p.id === currentPlayer.id ? { ...p, cash: p.cash + gained } : p,
+          p.id === currentPlayer.id
+            ? { ...p, cash: p.cash + gained, darkLordPowerUsed: true }
+            : p,
         );
         events.push({
           id: `evt_${state.seq}_dl_drain`,
@@ -1283,7 +1318,10 @@ export function reduceGameState(
             seq: state.seq + 1,
             players: finalPlayers,
             lastBannerText: `😈 アビス・ドレイン！全員から ${gained}G を吸収！`,
-            logs: [...state.logs, `【魔王奥義】${currentPlayer.name}が全員から合計 ${gained}G を吸収した！`],
+            logs: [
+              ...state.logs,
+              `【魔王奥義・1回限定】${currentPlayer.name}が全員から合計 ${gained}G を吸収した！`,
+            ],
           },
           events,
         };
@@ -1293,19 +1331,23 @@ export function reduceGameState(
 
     case 'ROLL_DICE': {
       if (state.phase !== 'PRE_ROLL') return { state, events };
-      let diceCount = currentPlayer.darkLordTurns > 0 ? 3 : currentPlayer.diceBoostCount;
+      let diceCount = currentPlayer.darkLordTurns > 0 ? 2 : currentPlayer.diceBoostCount;
       let maxRoll: number = state.diceMax;
       if (currentPlayer.diceLimitTurns > 0) {
         diceCount = 1;
-        maxRoll = 2;
+        maxRoll = 3;
       }
 
       let rng = state.rngState;
       const rolls: number[] = [];
       for (let i = 0; i < diceCount; i++) {
-        const r = randInt(rng, 1, maxRoll);
-        rng = r.nextState;
-        rolls.push(r.value);
+        if (currentPlayer.fixedMaxDiceTurns > 0) {
+          rolls.push(maxRoll);
+        } else {
+          const r = randInt(rng, 1, maxRoll);
+          rng = r.nextState;
+          rolls.push(r.value);
+        }
       }
       const totalSteps = rolls.reduce((a, b) => a + b, 0);
       const validNext = getValidNextTiles(
@@ -1493,10 +1535,13 @@ export function reduceGameState(
             .filter((t) => t.ownerId === currentPlayer.id)
             .reduce((s, t) => s + (t.shopValue ?? t.basePrice ?? 250), 0);
           const bishopBonus = updatedPlayer.jobId === 'BISHOP' ? 1.15 : 1.0;
+          const darkPenalty = updatedPlayer.darkLordTurns > 0 ? 0.5 : 1.0;
           salaryPaid = Math.floor(
-            (nextState.baseSalary + shopTotal * 0.12 + updatedPlayer.level * 60) * bishopBonus,
+            (nextState.baseSalary + shopTotal * 0.15 + updatedPlayer.level * 80) *
+              bishopBonus *
+              darkPenalty,
           );
-          expGained = 140;
+          expGained = 160;
 
           nextState = {
             ...nextState,
@@ -1923,20 +1968,18 @@ export function reduceGameState(
       if (!allowed) return { state, events };
 
       const item = ITEM_BY_ID[action.itemId];
-      if (!item || currentPlayer.cash < item.price) return { state, events };
+      if (!item) return { state, events };
 
-      let refund = 0;
-      const updated = { ...currentPlayer, cash: currentPlayer.cash - item.price };
+      const preview = previewEquipmentPurchase(currentPlayer, item.id);
+      if (preview.isAlreadyEquipped) return { state, events };
+      if (currentPlayer.cash < preview.netCost) return { state, events };
+
+      const updated = { ...currentPlayer, cash: currentPlayer.cash - preview.netCost };
+      const refund = preview.tradeInRefund;
 
       if (item.kind === 'WEAPON') {
-        if (updated.weaponId) {
-          refund = Math.floor((ITEM_BY_ID[updated.weaponId]?.price ?? 0) * 0.5);
-        }
         updated.weaponId = item.id;
       } else if (item.kind === 'ARMOR') {
-        if (updated.armorId) {
-          refund = Math.floor((ITEM_BY_ID[updated.armorId]?.price ?? 0) * 0.5);
-        }
         updated.armorId = item.id;
       } else if (item.kind === 'ATTACK_SPELL') {
         updated.attackSpellId = item.id;
@@ -1950,7 +1993,6 @@ export function reduceGameState(
         updated.items = [...updated.items, item.id];
       }
 
-      updated.cash += refund;
       const nextPlayers = state.players.map((p) => (p.id === updated.id ? updated : p));
       return {
         state: {
@@ -1960,7 +2002,7 @@ export function reduceGameState(
           logs: [
             ...state.logs,
             `${currentPlayer.name}は「${item.name}」(${item.price}G)を購入した！${
-              refund > 0 ? ` (下取り +${refund}G)` : ''
+              refund > 0 ? ` (旧装備下取り +${refund}G / 実質 -${preview.netCost}G)` : ''
             }`,
           ],
         },
@@ -2194,6 +2236,275 @@ export function reduceGameState(
             },
             events,
           };
+        }
+        case 'INVEST_ALL_OWN_SHOPS': {
+          const nextTiles = { ...nextState.tiles };
+          let count = 0;
+          for (const tid of nextState.tileOrder) {
+            const tile = nextTiles[tid];
+            if (tile.type === 'SHOP' && tile.ownerId === currentPlayer.id) {
+              const curVal = tile.shopValue ?? tile.basePrice ?? 250;
+              nextTiles[tid] = { ...tile, shopValue: curVal + card.value };
+              count += 1;
+            }
+          }
+          if (count > 0) {
+            nextState.tiles = nextTiles;
+            nextState.areas = recalculateAllAreas(nextState);
+            logs.push(`所有店舗${count}軒の価値がすべて +${card.value}G 上昇した！`);
+          } else {
+            nextState.players = nextState.players.map((p) =>
+              p.id === currentPlayer.id ? { ...p, cash: p.cash + 300 } : p,
+            );
+            logs.push(`店舗を所有していなかったため、代わりに 300G を受け取った！`);
+          }
+          break;
+        }
+        case 'FREE_EMPTY_SHOP': {
+          const empties = nextState.tileOrder.filter(
+            (tid) => nextState.tiles[tid].type === 'SHOP' && !nextState.tiles[tid].ownerId,
+          );
+          if (empties.length > 0) {
+            const sp = pickOne(rng, empties);
+            rng = sp.nextState;
+            const tile = nextState.tiles[sp.value];
+            nextState.tiles = {
+              ...nextState.tiles,
+              [tile.id]: { ...tile, ownerId: currentPlayer.id },
+            };
+            nextState.areas = recalculateAllAreas(nextState);
+            logs.push(`空き店舗「${tile.name}」を無料で獲得した！`);
+          } else {
+            nextState.players = nextState.players.map((p) =>
+              p.id === currentPlayer.id ? { ...p, cash: p.cash + 450 } : p,
+            );
+            logs.push(`空き店舗がなかったため、代わりに 450G を獲得した！`);
+          }
+          break;
+        }
+        case 'DOUBLE_MARK': {
+          let marks = [...currentPlayer.marks];
+          for (let k = 0; k < 2; k++) {
+            const missing = (['SPADE', 'HEART', 'DIAMOND', 'CLUB'] as SuitMark[]).filter(
+              (m) => !marks.includes(m),
+            );
+            if (missing.length > 0) {
+              const mp = pickOne(rng, missing);
+              rng = mp.nextState;
+              marks.push(mp.value);
+            }
+          }
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, marks } : p,
+          );
+          logs.push(`${currentPlayer.name}はマークを一気に獲得した！（現在 ${marks.length}/4）`);
+          break;
+        }
+        case 'FAVORITE_STOCK_SURGE': {
+          let bestArea = nextState.areaOrder[0];
+          let bestScore = -1;
+          for (const aid of nextState.areaOrder) {
+            const held = currentPlayer.stocks[aid] ?? 0;
+            const shops = nextState.areas[aid].tileIds.filter(
+              (tid) => nextState.tiles[tid].ownerId === currentPlayer.id,
+            ).length;
+            const score = held * 2 + shops * 5;
+            if (score > bestScore) {
+              bestScore = score;
+              bestArea = aid;
+            }
+          }
+          const area = nextState.areas[bestArea];
+          if (area) {
+            nextState.areas = {
+              ...nextState.areas,
+              [area.id]: { ...area, eventDelta: area.eventDelta + card.value },
+            };
+            nextState.areas = recalculateAllAreas(nextState);
+            logs.push(`「${area.name}」の株価が +${card.value}G 大暴騰！`);
+          }
+          break;
+        }
+        case 'EVERYONE_PAYS_ME': {
+          let totalGift = 0;
+          nextState.players = nextState.players.map((p) => {
+            if (p.id === currentPlayer.id || p.isEliminated) return p;
+            const pay = Math.min(Math.max(0, p.cash), card.value);
+            totalGift += pay;
+            return { ...p, cash: p.cash - pay };
+          });
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, cash: p.cash + totalGift } : p,
+          );
+          logs.push(`他全員から合計 ${totalGift}G のお祝いカンパが集まった！`);
+          break;
+        }
+        case 'LUCKY_GEAR_UPGRADE': {
+          const targetTier = currentPlayer.level >= 5 ? 3 : currentPlayer.level >= 2 ? 2 : 1;
+          const gearPool = [...WEAPONS, ...ARMORS].filter((g) => g.tier === targetTier);
+          if (gearPool.length > 0) {
+            const gp = pickOne(rng, gearPool);
+            rng = gp.nextState;
+            const gear = gp.value;
+            let refund = 0;
+            nextState.players = nextState.players.map((p) => {
+              if (p.id !== currentPlayer.id) return p;
+              if (gear.kind === 'WEAPON') {
+                if (p.weaponId) refund = Math.floor((ITEM_BY_ID[p.weaponId]?.price ?? 0) * 0.5);
+                return { ...p, weaponId: gear.id, cash: p.cash + refund };
+              } else {
+                if (p.armorId) refund = Math.floor((ITEM_BY_ID[p.armorId]?.price ?? 0) * 0.5);
+                return { ...p, armorId: gear.id, cash: p.cash + refund };
+              }
+            });
+            logs.push(`伝説鍛冶師から「${gear.name}」が贈呈され装備した！`);
+          }
+          break;
+        }
+        case 'TIME_ACCEL': {
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id
+              ? { ...p, diceBoostCount: Math.max(p.diceBoostCount, 2) }
+              : p,
+          );
+          nextState = { ...nextState, rngState: rng, logs };
+          nextState = grantExpAndLevelUp(nextState, currentPlayer.id, card.value, events);
+          const done = advanceTurn(nextState, events);
+          return { state: { ...done, seq: state.seq + 1 }, events };
+        }
+        case 'ROBIN_HOOD': {
+          const active = nextState.players.filter((p) => !p.isEliminated);
+          const ranked = active
+            .map((p) => ({ p, worth: calculatePlayerNetWorth(nextState, p.id) }))
+            .sort((a, b) => b.worth - a.worth);
+          const top = ranked[0]?.p;
+          const bottom = ranked[ranked.length - 1]?.p;
+          if (top && bottom && top.id !== bottom.id) {
+            const cut = Math.min(Math.max(0, top.cash), card.value);
+            nextState.players = nextState.players.map((p) => {
+              if (p.id === top.id) return { ...p, cash: p.cash - cut };
+              if (p.id === bottom.id) return { ...p, cash: p.cash + cut };
+              return p;
+            });
+            logs.push(`義賊ロビンが1位 ${top.name} から ${cut}G を奪い、最下位 ${bottom.name} へ贈与した！`);
+          }
+          break;
+        }
+        case 'SHUFFLE_ALL_POSITIONS': {
+          const active = nextState.players.filter((p) => !p.isEliminated);
+          const positions = active.map((p) => p.positionTileId);
+          for (let i = positions.length - 1; i > 0; i--) {
+            const rp = randInt(rng, 0, i);
+            rng = rp.nextState;
+            const tmp = positions[i];
+            positions[i] = positions[rp.value];
+            positions[rp.value] = tmp;
+          }
+          const posById: Record<string, string> = {};
+          active.forEach((p, idx) => {
+            posById[p.id] = positions[idx];
+          });
+          nextState.players = nextState.players.map((p) =>
+            posById[p.id] ? { ...p, positionTileId: posById[p.id], prevTileId: null } : p,
+          );
+          logs.push(`暴風ワープ！ 全プレイヤーの盤面位置がシャッフルされた！`);
+          break;
+        }
+        case 'FORCE_PVP': {
+          const rivals = nextState.players.filter(
+            (p) =>
+              p.id !== currentPlayer.id &&
+              !p.isEliminated &&
+              p.downTurns === 0 &&
+              nextState.tiles[p.positionTileId]?.type !== 'BANK',
+          );
+          if (rivals.length > 0) {
+            const rp = pickOne(rng, rivals);
+            rng = rp.nextState;
+            const target = rp.value;
+            nextState.players = nextState.players.map((p) =>
+              p.id === currentPlayer.id
+                ? { ...p, positionTileId: target.positionTileId, prevTileId: null }
+                : p,
+            );
+            nextState = { ...nextState, rngState: rng, logs };
+            const battled = initPvpBattle(nextState, currentPlayer.id, target.id, events);
+            return {
+              state: {
+                ...battled,
+                seq: state.seq + 1,
+                lastBannerText: `⚔️ デスマッチ召喚！ ${currentPlayer.name} VS ${target.name}！`,
+              },
+              events,
+            };
+          }
+          break;
+        }
+        case 'MARKET_CRASH_ALL': {
+          const nextAreas = { ...nextState.areas };
+          for (const aid of nextState.areaOrder) {
+            nextAreas[aid] = {
+              ...nextAreas[aid],
+              eventDelta: nextAreas[aid].eventDelta - card.value,
+            };
+          }
+          nextState.areas = nextAreas;
+          nextState.areas = recalculateAllAreas(nextState);
+          logs.push(`ブラックマンデー発生！ 全エリアの株価が一斉に -${card.value}G 下落！`);
+          break;
+        }
+        case 'WEALTH_TAX': {
+          const tax = Math.floor(Math.max(0, currentPlayer.cash) * (card.value / 100));
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, cash: p.cash - tax } : p,
+          );
+          logs.push(`${currentPlayer.name}は王室資産税として ${tax}G を徴収された…。`);
+          break;
+        }
+        case 'PROPERTY_MAINTENANCE': {
+          const ownCount = nextState.tileOrder.filter(
+            (tid) => nextState.tiles[tid].ownerId === currentPlayer.id,
+          ).length;
+          const totalCost = Math.min(Math.max(0, currentPlayer.cash), ownCount * card.value);
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, cash: p.cash - totalCost } : p,
+          );
+          logs.push(`税務調査により所有${ownCount}軒分の維持費 ${totalCost}G を支払った…。`);
+          break;
+        }
+        case 'SLIME_MISHAP': {
+          const lost = Math.min(Math.max(0, currentPlayer.cash), card.value);
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, cash: p.cash - lost } : p,
+          );
+          const ownShops = nextState.tileOrder.filter(
+            (tid) => nextState.tiles[tid].ownerId === currentPlayer.id,
+          );
+          if (ownShops.length > 0) {
+            const sp = pickOne(rng, ownShops);
+            rng = sp.nextState;
+            const tid = sp.value;
+            nextState.tiles = {
+              ...nextState.tiles,
+              [tid]: { ...nextState.tiles[tid], cursedTurns: 2 },
+            };
+            nextState.areas = recalculateAllAreas(nextState);
+          }
+          logs.push(`スライムの襲来で ${lost}G を失い、自店も呪われた…。`);
+          break;
+        }
+        case 'GRAVITY_CURSE': {
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id
+              ? {
+                  ...p,
+                  diceLimitTurns: Math.max(p.diceLimitTurns, card.value),
+                  stats: { ...p.stats, hp: Math.max(1, p.stats.hp - 20) },
+                }
+              : p,
+          );
+          logs.push(`${currentPlayer.name}は重力の呪いで HP-20＆${card.value}ターンダイス制限を受けた…。`);
+          break;
         }
       }
 
