@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Flame, Maximize2, Navigation, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  Crosshair,
+  Flame,
+  Maximize2,
+  Navigation,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { getBranchPreviewTargets, getValidNextTiles } from '../engine/board';
 import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
@@ -116,7 +123,6 @@ const MapBackdrop: React.FC<{ mapId: string; w: number; h: number }> = ({ mapId,
           </radialGradient>
         </defs>
         <rect width={w} height={h} fill="url(#skyAstral)" rx={24} />
-        {/* 落ち着いたダーク浮遊島プレート */}
         <rect x={390} y={225} width={420} height={330} rx={28} fill="#172038" stroke="#6366f1" strokeOpacity={0.45} strokeWidth={2.5} />
         <rect x={342} y={18} width={516} height={178} rx={26} fill="#162238" stroke="#64748b" strokeOpacity={0.5} strokeWidth={2.5} />
         <rect x={855} y={195} width={285} height={390} rx={26} fill="#162238" stroke="#64748b" strokeOpacity={0.5} strokeWidth={2.5} />
@@ -126,7 +132,6 @@ const MapBackdrop: React.FC<{ mapId: string; w: number; h: number }> = ({ mapId,
     );
   }
 
-  // 初級: クローバー・タウン（落ち着きのある濃紺×深緑の高級マップ）
   return (
     <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
       <defs>
@@ -162,10 +167,22 @@ export const BoardView: React.FC<BoardViewProps> = ({
   floatingPopups,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [autoFollow, setAutoFollow] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{
+    dist: number;
+    scale: number;
+    midX: number;
+    midY: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
   const [inspectedTile, setInspectedTile] = useState<TileState | null>(null);
   const [hoveredBranchTileId, setHoveredBranchTileId] = useState<string | null>(null);
   const [hoppingPlayerId, setHoppingPlayerId] = useState<string | null>(null);
@@ -177,6 +194,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const viewer =
     (viewerPlayerId ? state.players.find((p) => p.id === viewerPlayerId) : null) ?? currentPlayer;
   const viewerPower = viewer ? calculateCombatPower(viewer) : 100;
+
+  const tileSize =
+    state.mapId === 'simple_ring'
+      ? { w: 112, h: 84 }
+      : state.mapId === 'astral_islands'
+        ? { w: 94, h: 68 }
+        : { w: 100, h: 74 };
+
+  const isCompactZoom = scale < 0.72;
 
   useEffect(() => {
     for (const p of state.players) {
@@ -209,24 +235,43 @@ export const BoardView: React.FC<BoardViewProps> = ({
     });
   };
 
-  useEffect(() => {
-    fitBoard();
-    window.addEventListener('resize', fitBoard);
-    return () => window.removeEventListener('resize', fitBoard);
-  }, [W, H]);
-
-  const focusCurrentPlayer = () => {
+  const focusPlayerCamera = (targetTileId: string | undefined, zoomIn = true) => {
     const el = containerRef.current;
-    if (!el || !currentPlayer) return;
-    const tile = state.tiles[currentPlayer.positionTileId];
+    if (!el || !targetTileId) return;
+    const tile = state.tiles[targetTileId];
     if (!tile) return;
-    const targetScale = Math.max(scale, 0.85);
+    const cw = el.clientWidth;
+    const ch = el.clientHeight;
+    const targetScale = zoomIn
+      ? Math.max(0.84, Math.min(1.12, cw / 430))
+      : Math.max(scale, 0.85);
     setScale(targetScale);
     setPan({
-      x: el.clientWidth / 2 - tile.x * targetScale,
-      y: el.clientHeight / 2 - tile.y * targetScale,
+      x: cw / 2 - tile.x * targetScale,
+      y: ch / 2 - tile.y * targetScale,
     });
   };
+
+  // スマホ自動追従カメラ（手番キャラが変わったり1マス進むたびに滑らか追従）
+  useEffect(() => {
+    if (!autoFollow || !currentPlayer) return;
+    focusPlayerCamera(currentPlayer.positionTileId, true);
+  }, [autoFollow, currentPlayer?.id, currentPlayer?.positionTileId, W, H]);
+
+  // PC時や追従OFF時はリサイズに合わせて全体フィット
+  useEffect(() => {
+    if (!autoFollow) {
+      fitBoard();
+    } else if (currentPlayer) {
+      focusPlayerCamera(currentPlayer.positionTileId, true);
+    }
+    const onResize = () => {
+      if (!autoFollow) fitBoard();
+      else if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [W, H, autoFollow]);
 
   const areaTagById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -312,15 +357,17 @@ export const BoardView: React.FC<BoardViewProps> = ({
   }, [state.players]);
 
   const areaBounds = useMemo(() => {
+    const padX = tileSize.w / 2 + 10;
+    const padY = tileSize.h / 2 + 8;
     return state.areaOrder
       .map((aid, idx) => {
         const area = state.areas[aid];
         const tiles = area.tileIds.map((id) => state.tiles[id]).filter(Boolean);
         if (tiles.length === 0) return null;
-        const minX = Math.min(...tiles.map((t) => t.x)) - 56;
-        const maxX = Math.max(...tiles.map((t) => t.x)) + 56;
-        const minY = Math.min(...tiles.map((t) => t.y)) - 42;
-        const maxY = Math.max(...tiles.map((t) => t.y)) + 42;
+        const minX = Math.min(...tiles.map((t) => t.x)) - padX;
+        const maxX = Math.max(...tiles.map((t) => t.x)) + padX;
+        const minY = Math.min(...tiles.map((t) => t.y)) - padY;
+        const maxY = Math.max(...tiles.map((t) => t.y)) + padY;
         return {
           id: aid,
           tag: String.fromCharCode(65 + idx),
@@ -332,9 +379,31 @@ export const BoardView: React.FC<BoardViewProps> = ({
         };
       })
       .filter((b): b is NonNullable<typeof b> => Boolean(b));
-  }, [state.areaOrder, state.areas, state.tiles]);
+  }, [state.areaOrder, state.areas, state.tiles, tileSize.w, tileSize.h]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const rect = containerRef.current?.getBoundingClientRect();
+      pinchStartRef.current = {
+        dist: Math.max(10, dist),
+        scale,
+        midX: midX - (rect?.left ?? 0),
+        midY: midY - (rect?.top ?? 0),
+        panX: pan.x,
+        panY: pan.y,
+      };
+      setDragging(false);
+      dragStartRef.current = null;
+      setAutoFollow(false);
+      return;
+    }
+
     if ((e.target as HTMLElement).closest('button[data-tile], button[data-dir], button[data-token]')) {
       return;
     }
@@ -343,18 +412,49 @@ export const BoardView: React.FC<BoardViewProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (pointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const st = pinchStartRef.current;
+      const nextScale = Math.max(0.28, Math.min(1.65, st.scale * (dist / st.dist)));
+      const ratio = nextScale / st.scale;
+      const rect = containerRef.current?.getBoundingClientRect();
+      const curMidX = (pts[0].x + pts[1].x) / 2 - (rect?.left ?? 0);
+      const curMidY = (pts[0].y + pts[1].y) / 2 - (rect?.top ?? 0);
+      setScale(nextScale);
+      setPan({
+        x: curMidX - (st.midX - st.panX) * ratio,
+        y: curMidY - (st.midY - st.panY) * ratio,
+      });
+      return;
+    }
+
     if (!dragging || !dragStartRef.current) return;
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
+    if (Math.hypot(dx, dy) > 8 && autoFollow) {
+      setAutoFollow(false);
+    }
     setPan({ x: dragStartRef.current.panX + dx, y: dragStartRef.current.panY + dy });
   };
 
-  const handlePointerUp = () => {
-    setDragging(false);
-    dragStartRef.current = null;
+  const handlePointerUp = (e: React.PointerEvent) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (pointersRef.current.size === 0) {
+      setDragging(false);
+      dragStartRef.current = null;
+    }
   };
 
   const handleWheel = (e: React.WheelEvent) => {
+    setAutoFollow(false);
     const factor = e.deltaY < 0 ? 1.09 : 0.92;
     setScale((prev) => Math.max(0.28, Math.min(1.6, prev * factor)));
   };
@@ -371,6 +471,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerUp}
       onWheel={handleWheel}
       className="relative w-full h-full overflow-hidden bg-slate-950 select-none touch-none cursor-grab active:cursor-grabbing"
@@ -381,6 +482,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           transformOrigin: '0 0',
           width: W,
           height: H,
+          transition: dragging || pinchStartRef.current ? 'none' : 'transform 260ms ease-out',
         }}
         className="relative"
       >
@@ -472,18 +574,18 @@ export const BoardView: React.FC<BoardViewProps> = ({
               <span className="px-1 rounded bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-[10px]">
                 {tag}
               </span>
-              <span className="text-[11px] font-black">{area.name}</span>
-              <span className="text-[10px] text-amber-300 font-bold">{area.stockPrice}G</span>
+              {!isCompactZoom && <span className="text-[11px] font-black">{area.name}</span>}
+              <span className="text-[11px] text-amber-300 font-black">{area.stockPrice}G</span>
               {monopolyPlayer && (
                 <span className="text-[10px] font-black px-1.5 rounded bg-amber-400 text-slate-950">
-                  👑{monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}独占
+                  👑{monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}
                 </span>
               )}
             </div>
           );
         })}
 
-        {/* マスカード（高級統一トーン × プレイヤー所有色のみ鮮明表示） */}
+        {/* 大型マスカード（数字＆アイコン主役 LOD対応） */}
         {state.tileOrder.map((tid) => {
           const tile = state.tiles[tid];
           const area = tile.areaId ? state.areas[tile.areaId] : null;
@@ -501,49 +603,61 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const isAreaHighlighted = highlightedAreaId ? tile.areaId === highlightedAreaId : false;
           const isDimmedByArea = Boolean(highlightedAreaId && !isAreaHighlighted);
 
-          // 非所有マスは落ち着いた統一トーン、所有店・銀行・重要マスのみアクセント
           let bgClass = 'bg-stone-100 border-slate-500 text-slate-800';
-          let topBadge = '';
+          let heroIcon = '';
+          let shortLabel = '';
+
           if (tile.type === 'BANK') {
             bgClass =
               'bg-gradient-to-b from-amber-300 via-yellow-400 to-amber-500 border-amber-800 text-amber-950';
-            topBadge = '🏦 銀行';
+            heroIcon = '🏦';
+            shortLabel = '銀行';
           } else if (tile.type === 'MARK' && tile.mark) {
             bgClass = 'bg-white border-amber-600';
           } else if (tile.type === 'CHANCE') {
             bgClass = 'bg-stone-100 border-amber-500 text-amber-900';
-            topBadge = '🃏 チャンス';
+            heroIcon = '🃏';
+            shortLabel = 'チャンス';
           } else if (tile.type === 'CASINO') {
             bgClass = 'bg-slate-800 border-amber-500/70 text-amber-200';
-            topBadge = '🎰 カジノ';
+            heroIcon = '🎰';
+            shortLabel = 'カジノ';
           } else if (tile.type === 'STOCK') {
             bgClass = 'bg-slate-800 border-sky-400/70 text-sky-200';
-            topBadge = '📈 証券所';
+            heroIcon = '📈';
+            shortLabel = '証券所';
           } else if (tile.type === 'MONSTER') {
             const scaledLv = getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state.turn);
             bgClass = 'bg-stone-100 border-rose-600 text-rose-900';
-            topBadge = `⚔️ 敵Lv${scaledLv}`;
+            heroIcon = '⚔️';
+            shortLabel = `敵Lv${scaledLv}`;
           } else if (tile.type === 'ARMORY') {
             bgClass = 'bg-slate-800 border-amber-500/70 text-amber-200';
-            topBadge = '🗡 武具屋';
+            heroIcon = '🗡';
+            shortLabel = '武具屋';
           } else if (tile.type === 'ARCANE_SHOP') {
             bgClass = 'bg-slate-800 border-indigo-400/70 text-indigo-200';
-            topBadge = '📖 魔導屋';
+            heroIcon = '📖';
+            shortLabel = '魔導屋';
           } else if (tile.type === 'WARP') {
             bgClass = 'bg-slate-800 border-purple-400/80 text-purple-200';
-            topBadge = '🌀 ワープ';
+            heroIcon = '🌀';
+            shortLabel = 'ワープ';
           } else if (tile.type === 'TREASURE') {
             bgClass =
               'bg-gradient-to-b from-amber-100 to-amber-200 border-amber-600 text-amber-950';
-            topBadge = '🎁 宝箱';
+            heroIcon = '🎁';
+            shortLabel = '宝箱';
           } else if (tile.type === 'VACANT') {
             bgClass = owner
               ? 'text-white border-white/90'
               : 'bg-stone-100 border-slate-500 text-slate-800';
-            topBadge = tile.facilityType ? FACILITY_SHORT[tile.facilityType] : '🏗 空き地';
+            heroIcon = tile.facilityType ? '' : '🏗';
+            shortLabel = tile.facilityType ? FACILITY_SHORT[tile.facilityType] : '空き地';
           } else if (tile.type === 'HOLIDAY') {
             bgClass = 'bg-stone-100 border-slate-500 text-slate-700';
-            topBadge = '🌴 休日';
+            heroIcon = '🌴';
+            shortLabel = '休日';
           } else if (tile.type === 'SHOP') {
             bgClass = owner
               ? 'text-white border-white'
@@ -563,7 +677,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
               ? getShopBuildingIcon(shopPrice, tile.basePrice ?? 250)
               : '';
 
-          // 同じマスに停泊中の他アクティブプレイヤー（PvP対戦相手予告）
           const standingRivals =
             tile.type !== 'BANK'
               ? (playersByTile[tile.id] ?? []).filter(
@@ -579,7 +692,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 ? 'bg-rose-600 border-rose-200 text-white'
                 : 'bg-amber-500 border-white text-slate-950';
 
-          // 分岐ホバー到達先の明確な結果コールアウト
           let previewCallout: string | null = null;
           if (isPreviewTarget) {
             if (primaryRival) {
@@ -616,14 +728,14 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 }
               }}
               style={{
-                left: tile.x - 47,
-                top: tile.y - 34,
-                width: 94,
-                height: 68,
+                left: tile.x - tileSize.w / 2,
+                top: tile.y - tileSize.h / 2,
+                width: tileSize.w,
+                height: tileSize.h,
                 backgroundColor: owner ? owner.color : undefined,
                 borderColor: owner ? '#ffffff' : undefined,
               }}
-              className={`absolute rounded-xl border-2 border-b-[5px] shadow-md flex flex-col items-center justify-between p-1 transition hover:scale-105 ${bgClass} ${
+              className={`absolute rounded-2xl border-2 border-b-[5px] shadow-md flex flex-col items-center justify-between p-1 transition hover:scale-105 ${bgClass} ${
                 (tile.cursedTurns ?? 0) > 0 ? 'animate-curse' : ''
               } ${
                 isAreaHighlighted
@@ -637,7 +749,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                         : 'z-10'
               } ${isDimmedByArea ? 'opacity-40' : 'opacity-100'}`}
             >
-              {/* 所有者ミニ丸バッジ（全面塗りマス左上） */}
+              {/* 所有者ミニ丸バッジ */}
               {owner && (
                 <div className="absolute -top-2.5 -left-2 z-20 rounded-full border-2 border-white shadow">
                   <CharPortrait
@@ -648,10 +760,10 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 </div>
               )}
 
-              {/* PvP対戦相手予告バッジ（このマスにいるライバルと対戦） */}
+              {/* PvP対戦相手予告バッジ */}
               {primaryRival && (
                 <div
-                  className={`absolute -top-6 left-1/2 -translate-x-1/2 z-25 px-1.5 py-0.5 rounded-full border text-[9px] font-black whitespace-nowrap shadow-md ${pvpBadgeCls}`}
+                  className={`absolute -top-6 left-1/2 -translate-x-1/2 z-25 px-1.5 py-0.5 rounded-full border text-[10px] font-black whitespace-nowrap shadow-md ${pvpBadgeCls}`}
                 >
                   ⚔ VS {primaryRival.name.replace('(CPU)', '').slice(0, 5)}
                 </div>
@@ -659,69 +771,92 @@ export const BoardView: React.FC<BoardViewProps> = ({
 
               {/* 分岐ホバー到達プレビューコールアウト */}
               {previewCallout && (
-                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-slate-950 text-amber-300 border border-amber-400 text-[9px] font-black whitespace-nowrap shadow-lg">
+                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-slate-950 text-amber-300 border border-amber-400 text-[10px] font-black whitespace-nowrap shadow-lg">
                   {previewCallout}
                 </div>
               )}
 
+              {/* 店舗タイル：数字＆アイコン主役表示 */}
               {area && areaTag ? (
-                <div className="w-full flex items-center justify-between gap-0.5 rounded-t-md bg-slate-900/80 text-white px-1 py-0.5 text-[9px] font-black">
-                  <span className="px-1 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 leading-tight">
-                    {areaTag}
-                  </span>
-                  {owner ? (
-                    <span className="truncate">
-                      {buildingIcon} {isOwnShop ? '★自店' : owner.name.replace('(CPU)', '').slice(0, 4)}
+                <>
+                  <div className="w-full flex items-center justify-between gap-0.5 rounded-t-lg bg-slate-900/80 text-white px-1 py-0.5 text-[9px] font-black">
+                    <span className="px-1 rounded bg-amber-400/25 text-amber-300 border border-amber-400/40 leading-tight">
+                      {areaTag}
                     </span>
+                    {owner ? (
+                      <span className="truncate">
+                        {buildingIcon} {isOwnShop ? '★自店' : owner.name.replace('(CPU)', '').slice(0, 4)}
+                      </span>
+                    ) : (
+                      <span className={canAffordEmptyShop ? 'text-emerald-300' : 'text-slate-300'}>
+                        {canAffordEmptyShop ? '買える' : '空き店'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* 中央の超見やすい金額表示 */}
+                  <div
+                    className={`my-auto flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg border font-black leading-none ${
+                      isRivalShop
+                        ? 'bg-slate-950/90 text-rose-300 border-rose-400/80 text-xs sm:text-[13px]'
+                        : isOwnShop
+                          ? 'bg-slate-950/90 text-amber-300 border-amber-300/80 text-xs sm:text-[13px]'
+                          : canAffordEmptyShop
+                            ? 'bg-emerald-600 text-white border-emerald-300 text-xs sm:text-[13px] shadow'
+                            : 'bg-slate-200 text-slate-700 border-slate-400 text-[11px]'
+                    }`}
+                  >
+                    {(tile.cursedTurns ?? 0) > 0 && (
+                      <Flame className="w-3 h-3 text-purple-300 shrink-0" />
+                    )}
+                    <span>
+                      {owner
+                        ? isRivalShop
+                          ? `払${fee}G`
+                          : `料${fee}G`
+                        : `買${shopPrice}G`}
+                    </span>
+                  </div>
+
+                  {/* 拡大時のみ店名を表示 */}
+                  {!isCompactZoom ? (
+                    <div
+                      className={`text-[9px] font-bold leading-tight truncate w-full text-center px-0.5 ${
+                        owner ? 'text-white/95 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]' : 'text-slate-600'
+                      }`}
+                    >
+                      {tile.name}
+                    </div>
                   ) : (
-                    <span className={canAffordEmptyShop ? 'text-emerald-300' : 'text-slate-300'}>
-                      {canAffordEmptyShop ? '空き・買可' : '空き店'}
-                    </span>
+                    <div className="h-0.5" />
                   )}
-                </div>
+                </>
               ) : (
-                <div className="text-[10px] font-black leading-tight truncate w-full text-center">
+                /* 特殊マス：特大アイコン＋明確ラベル */
+                <>
                   {tile.type === 'MARK' && tile.mark ? (
-                    <span className={`text-xl leading-none ${MARK_SYMBOL[tile.mark].cls}`}>
-                      {MARK_SYMBOL[tile.mark].sym}
-                    </span>
+                    <div className="my-auto flex flex-col items-center">
+                      <span className={`text-2xl sm:text-3xl leading-none font-black ${MARK_SYMBOL[tile.mark].cls}`}>
+                        {MARK_SYMBOL[tile.mark].sym}
+                      </span>
+                    </div>
                   ) : (
-                    topBadge
+                    <div className="my-auto flex flex-col items-center justify-center leading-tight">
+                      {heroIcon && <span className="text-lg sm:text-xl leading-none">{heroIcon}</span>}
+                      <span className="text-[11px] font-black mt-0.5">{shortLabel}</span>
+                    </div>
                   )}
-                </div>
-              )}
 
-              <div
-                className={`text-[10px] font-black leading-tight text-center line-clamp-2 w-full px-0.5 ${
-                  owner ? 'drop-shadow-[0_1px_1px_rgba(0,0,0,0.75)]' : ''
-                }`}
-              >
-                {tile.name}
-              </div>
-
-              {tile.type === 'SHOP' || (tile.type === 'VACANT' && tile.ownerId) ? (
-                <div
-                  className={`flex items-center gap-1 text-[9px] font-black leading-none px-1.5 py-0.5 rounded-full border ${
-                    isRivalShop
-                      ? 'bg-slate-950/90 text-rose-300 border-rose-400/70'
-                      : isOwnShop
-                        ? 'bg-slate-950/85 text-amber-300 border-amber-300/70'
-                        : canAffordEmptyShop
-                          ? 'bg-emerald-700 text-white border-emerald-400'
-                          : 'bg-slate-200 text-slate-600 border-slate-400'
-                  }`}
-                >
-                  {(tile.cursedTurns ?? 0) > 0 && (
-                    <Flame className="w-2.5 h-2.5 text-purple-300" />
-                  )}
-                  {owner ? (
-                    <span>{isRivalShop ? `払 ${fee}G` : `料 ${fee}G`}</span>
-                  ) : (
-                    <span>買 {shopPrice}G</span>
-                  )}
-                </div>
-              ) : (
-                <div className="h-1" />
+                  {tile.type === 'VACANT' && tile.ownerId ? (
+                    <div className="px-1.5 py-0.5 rounded-full bg-slate-950/85 border border-rose-400/60 text-rose-300 text-[10px] font-black leading-none">
+                      {isRivalShop ? `払${fee}G` : `料${fee}G`}
+                    </div>
+                  ) : !isCompactZoom ? (
+                    <div className="text-[8px] font-bold opacity-80 truncate w-full text-center leading-tight">
+                      {tile.name}
+                    </div>
+                  ) : null}
+                </>
               )}
             </button>
           );
@@ -735,7 +870,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const siblings = playersByTile[p.positionTileId] ?? [p];
           const sibIdx = siblings.findIndex((s) => s.id === p.id);
           const count = siblings.length;
-          const offsetX = count === 1 ? 0 : (sibIdx - (count - 1) / 2) * 26;
+          const offsetX = count === 1 ? 0 : (sibIdx - (count - 1) / 2) * 28;
           const offsetY = -30 + (count > 2 && sibIdx % 2 === 1 ? 10 : 0);
           const isCurrent = p.id === currentPlayer?.id;
           const isMe = Boolean(viewer && p.id === viewer.id);
@@ -800,8 +935,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
             const ux = dx / len;
             const uy = dy / len;
             const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
-            const arrowX = currentTile.x + ux * 62;
-            const arrowY = currentTile.y + uy * 54;
+            const arrowX = currentTile.x + ux * 64;
+            const arrowY = currentTile.y + uy * 56;
 
             if (canChooseBranch) {
               return (
@@ -848,7 +983,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           return (
             <div
               key={pop.id}
-              style={{ left: tile.x, top: tile.y - 46, color: pop.color }}
+              style={{ left: tile.x, top: tile.y - 48, color: pop.color }}
               className="absolute z-40 pointer-events-none animate-float-up font-black text-sm sm:text-base whitespace-nowrap bg-slate-950/95 px-2.5 py-0.5 rounded-full border-2 border-amber-400 shadow-lg"
             >
               {pop.text}
@@ -857,43 +992,66 @@ export const BoardView: React.FC<BoardViewProps> = ({
         })}
       </div>
 
-      {/* 盤面右下のズーム＆フォーカスコントロール */}
-      <div className="absolute bottom-3 right-3 z-20 flex flex-col gap-1.5">
+      {/* 盤面右下コントロール：追従⇔全体ワンタップ切替＋ズーム */}
+      <div className="absolute bottom-3 right-3 z-20 flex flex-col items-end gap-1.5">
         <button
           type="button"
-          onClick={() => setScale((s) => Math.min(1.6, s + 0.15))}
-          className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/40 hover:bg-slate-800"
-          title="拡大"
+          onClick={() => {
+            if (autoFollow) {
+              setAutoFollow(false);
+              fitBoard();
+            } else {
+              setAutoFollow(true);
+              if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+            }
+          }}
+          className={`px-2.5 py-1.5 rounded-xl font-black text-[11px] shadow-lg border transition flex items-center gap-1 ${
+            autoFollow
+              ? 'bg-amber-400 text-slate-950 border-white'
+              : 'bg-slate-900/95 text-amber-300 border-amber-400/60 hover:bg-slate-800'
+          }`}
+          title="追従拡大と全体俯瞰を切り替え"
         >
-          <ZoomIn className="w-4 h-4" />
+          {autoFollow ? (
+            <>
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>全体を見る</span>
+            </>
+          ) : (
+            <>
+              <Crosshair className="w-3.5 h-3.5" />
+              <span>手番を追従</span>
+            </>
+          )}
         </button>
-        <button
-          type="button"
-          onClick={() => setScale((s) => Math.max(0.28, s - 0.15))}
-          className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/40 hover:bg-slate-800"
-          title="縮小"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={focusCurrentPlayer}
-          className="p-2 rounded-xl bg-slate-900/90 text-sky-300 shadow-lg border border-amber-400/40 hover:bg-slate-800"
-          title="手番プレイヤーへ移動"
-        >
-          <Crosshair className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={fitBoard}
-          className="p-2 rounded-xl bg-slate-900/90 text-white shadow-lg border border-amber-400/40 hover:bg-slate-800"
-          title="全体表示"
-        >
-          <Maximize2 className="w-4 h-4" />
-        </button>
+
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setAutoFollow(false);
+              setScale((s) => Math.min(1.65, s + 0.18));
+            }}
+            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/40 hover:bg-slate-800"
+            title="拡大"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoFollow(false);
+              setScale((s) => Math.max(0.28, s - 0.18));
+            }}
+            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/40 hover:bg-slate-800"
+            title="縮小"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      {/* マス詳細ポップアップ */}
+      {/* マス詳細ポップアップ（タップで店名・所有者・買い物料・株詳細をすべて表示） */}
       {inspectedTile && (
         <div className="absolute top-14 left-3 z-30 bg-slate-950/95 text-white backdrop-blur border-2 border-amber-400 rounded-2xl p-3 shadow-2xl max-w-xs text-xs">
           <div className="flex items-center justify-between gap-4 mb-1">

@@ -865,7 +865,13 @@ export function applyPvpRewardChoice(
   state: GameState,
   winnerId: string,
   choice: 'CASH' | 'ITEM' | 'SHOP' | 'PRANK_TITLE',
-  options: { prankTitle?: string; targetItemId?: string; targetTileId?: string },
+  options: {
+    prankTitle?: string;
+    targetItemId?: string;
+    targetTileId?: string;
+    stealSlot?: 'WEAPON' | 'ARMOR' | 'ITEM';
+    equipStolen?: boolean;
+  },
   events: GameEvent[],
 ): GameState {
   const loserId = state.pvpRewardLoserId;
@@ -898,46 +904,105 @@ export function applyPvpRewardChoice(
     logs.push(summaryDetail);
   } else if (choice === 'ITEM') {
     let stolenName = '何もなかった';
+    let lootNote = '';
     const nextPlayers = nextState.players.map((p) => ({ ...p }));
     const wObj = nextPlayers.find((p) => p.id === winner.id)!;
     const lObj = nextPlayers.find((p) => p.id === loser.id)!;
 
-    if (options.targetItemId && lObj.items.includes(options.targetItemId)) {
-      lObj.items = lObj.items.filter(
-        (i, idx, arr) => i !== options.targetItemId || idx !== arr.indexOf(options.targetItemId),
-      );
-      wObj.items = [...wObj.items, options.targetItemId];
-      stolenName = ITEM_BY_ID[options.targetItemId]?.name ?? 'アイテム';
-    } else if (lObj.weaponId) {
-      stolenName = ITEM_BY_ID[lObj.weaponId]?.name ?? '武器';
-      if (!wObj.weaponId) {
-        wObj.weaponId = lObj.weaponId;
+    const wantSlot =
+      options.stealSlot ??
+      (options.targetItemId
+        ? 'ITEM'
+        : lObj.weaponId
+          ? 'WEAPON'
+          : lObj.armorId
+            ? 'ARMOR'
+            : 'ITEM');
+
+    if (wantSlot === 'ITEM' && (options.targetItemId || lObj.items.length > 0)) {
+      const targetId =
+        options.targetItemId && lObj.items.includes(options.targetItemId)
+          ? options.targetItemId
+          : lObj.items[0];
+      if (targetId) {
+        lObj.items = lObj.items.filter(
+          (i, idx, arr) => i !== targetId || idx !== arr.indexOf(targetId),
+        );
+        wObj.items = [...wObj.items, targetId];
+        stolenName = ITEM_BY_ID[targetId]?.name ?? 'アイテム';
+      }
+    } else if (wantSlot === 'WEAPON' && lObj.weaponId) {
+      const stolenId = lObj.weaponId;
+      const stolenItem = ITEM_BY_ID[stolenId];
+      stolenName = stolenItem?.name ?? '武器';
+      const curPrice = wObj.weaponId ? ITEM_BY_ID[wObj.weaponId]?.price ?? 0 : 0;
+      const shouldEquip =
+        options.equipStolen !== undefined
+          ? options.equipStolen && wObj.weaponId !== stolenId
+          : (stolenItem?.price ?? 0) > curPrice || !wObj.weaponId;
+
+      if (shouldEquip) {
+        const tradeIn = wObj.weaponId ? Math.floor(curPrice * 0.5) : 0;
+        wObj.weaponId = stolenId;
+        wObj.cash += tradeIn;
+        lootNote = tradeIn > 0 ? `（装備変更＆旧武器下取り +${tradeIn}G）` : '（新規装備）';
       } else {
-        wObj.cash += Math.floor((ITEM_BY_ID[lObj.weaponId]?.price ?? 300) * 0.5);
+        const sellG = Math.floor((stolenItem?.price ?? 300) * 0.5);
+        wObj.cash += sellG;
+        lootNote = `（即換金 +${sellG}G）`;
       }
       lObj.weaponId = null;
-    } else if (lObj.armorId) {
-      stolenName = ITEM_BY_ID[lObj.armorId]?.name ?? '防具';
-      if (!wObj.armorId) {
-        wObj.armorId = lObj.armorId;
+    } else if (wantSlot === 'ARMOR' && lObj.armorId) {
+      const stolenId = lObj.armorId;
+      const stolenItem = ITEM_BY_ID[stolenId];
+      stolenName = stolenItem?.name ?? '防具';
+      const curPrice = wObj.armorId ? ITEM_BY_ID[wObj.armorId]?.price ?? 0 : 0;
+      const shouldEquip =
+        options.equipStolen !== undefined
+          ? options.equipStolen && wObj.armorId !== stolenId
+          : (stolenItem?.price ?? 0) > curPrice || !wObj.armorId;
+
+      if (shouldEquip) {
+        const tradeIn = wObj.armorId ? Math.floor(curPrice * 0.5) : 0;
+        wObj.armorId = stolenId;
+        wObj.cash += tradeIn;
+        lootNote = tradeIn > 0 ? `（装備変更＆旧防具下取り +${tradeIn}G）` : '（新規装備）';
       } else {
-        wObj.cash += Math.floor((ITEM_BY_ID[lObj.armorId]?.price ?? 300) * 0.5);
+        const sellG = Math.floor((stolenItem?.price ?? 300) * 0.5);
+        wObj.cash += sellG;
+        lootNote = `（即換金 +${sellG}G）`;
       }
       lObj.armorId = null;
+    } else if (lObj.weaponId) {
+      const stolenId = lObj.weaponId;
+      const stolenItem = ITEM_BY_ID[stolenId];
+      stolenName = stolenItem?.name ?? '武器';
+      const sellG = Math.floor((stolenItem?.price ?? 300) * 0.5);
+      wObj.cash += sellG;
+      lObj.weaponId = null;
+      lootNote = `（換金 +${sellG}G）`;
+    } else if (lObj.armorId) {
+      const stolenId = lObj.armorId;
+      const stolenItem = ITEM_BY_ID[stolenId];
+      stolenName = stolenItem?.name ?? '防具';
+      const sellG = Math.floor((stolenItem?.price ?? 300) * 0.5);
+      wObj.cash += sellG;
+      lObj.armorId = null;
+      lootNote = `（換金 +${sellG}G）`;
     } else if (lObj.items.length > 0) {
       const id = lObj.items[0];
       lObj.items = lObj.items.slice(1);
       wObj.items = [...wObj.items, id];
       stolenName = ITEM_BY_ID[id]?.name ?? 'アイテム';
     } else {
-      const fallback = Math.floor(lObj.cash * 0.2);
+      const fallback = Math.min(600, Math.floor(lObj.cash * 0.2));
       lObj.cash -= fallback;
       wObj.cash += fallback;
       stolenName = `${fallback}G`;
     }
     nextState.players = nextPlayers;
     summaryTitle = `装備・アイテム強奪！`;
-    summaryDetail = `${winner.name} が ${loser.name} から「${stolenName}」を奪った！`;
+    summaryDetail = `${winner.name} が ${loser.name} から「${stolenName}」を奪った！${lootNote}`;
     logs.push(summaryDetail);
   } else if (choice === 'SHOP') {
     const ownedTiles = nextState.tileOrder.filter((id) => nextState.tiles[id].ownerId === loser.id);

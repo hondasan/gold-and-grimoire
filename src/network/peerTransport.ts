@@ -1,6 +1,5 @@
 import Peer, { DataConnection } from 'peerjs';
 import { computeCpuAction } from '../ai/cpuDecision';
-import { CHARACTERS } from '../data/characters';
 import { createInitialGameState, reduceGameState } from '../engine/reducer';
 import {
   GameAction,
@@ -12,6 +11,12 @@ import {
   StampMessage,
 } from '../types/game';
 import { getExpectedActorIds } from './localTransport';
+import {
+  assignGuestToLobbyMembers,
+  assignGuestToRunningGame,
+  mergeHostSettingsMembers,
+  sanitizeHostInitialMembers,
+} from './onlineRoomLogic';
 import { GameTransport, RoomStatus, TransportCallbacks } from './transport';
 
 export const HOST_SNAPSHOT_KEY = 'itadaki_host_snapshot_v1';
@@ -103,7 +108,9 @@ export class PeerHostTransport implements GameTransport {
       connectionState: 'CONNECTING',
       errorMessage: null,
       myPlayerId: 'p1',
-      members: initialMembers.map((m) => ({ ...m })),
+      members: resumedState
+        ? initialMembers.map((m) => ({ ...m }))
+        : sanitizeHostInitialMembers(initialMembers),
       settings: { ...settings },
     };
 
@@ -141,6 +148,27 @@ export class PeerHostTransport implements GameTransport {
       if (this.destroyed) return;
       this.connections.set(conn.peer, conn);
 
+      conn.on('open', () => {
+        if (this.destroyed) return;
+        const pid = this.peerToPlayerId.get(conn.peer) ?? null;
+        if (pid) {
+          this.sendPacketSafe(conn, {
+            kind: 'ROOM_STATE',
+            members: this.status.members,
+            settings: this.status.settings,
+            assignedPlayerId: pid,
+            gameStarted: Boolean(this.state),
+          });
+          if (this.state) {
+            this.sendPacketSafe(conn, {
+              kind: 'STATE_SYNC',
+              state: this.state,
+              events: [],
+            });
+          }
+        }
+      });
+
       conn.on('data', (raw) => {
         if (this.destroyed) return;
         const pkt = raw as WirePacket;
@@ -167,88 +195,84 @@ export class PeerHostTransport implements GameTransport {
     });
   }
 
+  private sendPacketSafe(conn: DataConnection, pkt: WirePacket) {
+    if (this.destroyed) return;
+    if (conn.open) {
+      conn.send(pkt);
+      return;
+    }
+    conn.once('open', () => {
+      if (!this.destroyed && conn.open) {
+        conn.send(pkt);
+      }
+    });
+  }
+
   private handleClientPacket(conn: DataConnection, pkt: WirePacket) {
     if (pkt.kind === 'JOIN_REQUEST') {
       if (this.state) {
-        // 試合中の再接続確認
-        const matchIdx = this.state.players.findIndex(
-          (p, i) =>
-            i > 0 &&
-            (p.reconnectToken === pkt.reconnectToken ||
-              (p.isDisconnected && p.name === pkt.name)),
-        );
-        if (matchIdx >= 0) {
-          const matchedPlayer = this.state.players[matchIdx];
-          this.peerToPlayerId.set(conn.peer, matchedPlayer.id);
-          this.state = {
-            ...this.state,
-            players: this.state.players.map((p) =>
-              p.id === matchedPlayer.id
-                ? { ...p, isCpu: false, isDisconnected: false, reconnectToken: pkt.reconnectToken }
-                : p,
-            ),
-            logs: [...this.state.logs, `${matchedPlayer.name}がオンラインに復帰した！`],
-          };
-          conn.send({
+        const { nextState, nextMembers, assignedPlayerId } =
+          assignGuestToRunningGame(this.state, this.status.members, conn.peer, pkt);
+        if (!assignedPlayerId) {
+          this.sendPacketSafe(conn, {
             kind: 'ROOM_STATE',
             members: this.status.members,
             settings: this.status.settings,
-            assignedPlayerId: matchedPlayer.id,
+            assignedPlayerId: null,
             gameStarted: true,
-          } satisfies WirePacket);
-          this.broadcastGameState([]);
+          });
           return;
         }
+        this.peerToPlayerId.set(conn.peer, assignedPlayerId);
+        this.state = nextState;
+        this.status = {
+          ...this.status,
+          members: nextMembers,
+        };
+        this.emitStatus();
+        this.sendPacketSafe(conn, {
+          kind: 'ROOM_STATE',
+          members: this.status.members,
+          settings: this.status.settings,
+          assignedPlayerId,
+          gameStarted: true,
+        });
+        this.broadcastRoomState();
+        this.broadcastGameState([]);
+        this.scheduleAutomation();
         return;
       }
 
       // ロビー参加：空きCPU枠（slot 1..3）へ割り当て
-      const existingSlot = this.status.members.find(
-        (m) => m.slotIndex > 0 && m.reconnectToken === pkt.reconnectToken,
+      const { nextMembers, assignedPlayerId } = assignGuestToLobbyMembers(
+        this.status.members,
+        conn.peer,
+        pkt,
       );
-      const targetSlot =
-        existingSlot ??
-        this.status.members.find((m) => m.slotIndex > 0 && m.isCpu && !m.peerId);
-
-      if (!targetSlot) {
-        conn.send({
+      if (!assignedPlayerId) {
+        this.sendPacketSafe(conn, {
           kind: 'ROOM_STATE',
           members: this.status.members,
           settings: this.status.settings,
           assignedPlayerId: null,
           gameStarted: false,
-        } satisfies WirePacket);
+        });
         return;
       }
 
-      const assignedId = `p${targetSlot.slotIndex + 1}`;
-      const usedCharIds = new Set(
-        this.status.members
-          .filter((m) => m.slotIndex !== targetSlot.slotIndex)
-          .map((m) => m.characterId),
-      );
-      const uniqueCharId = usedCharIds.has(pkt.characterId)
-        ? (CHARACTERS.find((c) => !usedCharIds.has(c.id))?.id ?? pkt.characterId)
-        : pkt.characterId;
-
-      this.peerToPlayerId.set(conn.peer, assignedId);
+      this.peerToPlayerId.set(conn.peer, assignedPlayerId);
       this.status = {
         ...this.status,
-        members: this.status.members.map((m) =>
-          m.slotIndex === targetSlot.slotIndex
-            ? {
-                ...m,
-                name: pkt.name,
-                characterId: uniqueCharId,
-                jobId: pkt.jobId,
-                isCpu: false,
-                peerId: conn.peer,
-                reconnectToken: pkt.reconnectToken,
-              }
-            : m,
-        ),
+        members: nextMembers,
       };
       this.emitStatus();
+      this.sendPacketSafe(conn, {
+        kind: 'ROOM_STATE',
+        members: this.status.members,
+        settings: this.status.settings,
+        assignedPlayerId,
+        gameStarted: false,
+      });
       this.broadcastRoomState();
       return;
     }
@@ -279,7 +303,13 @@ export class PeerHostTransport implements GameTransport {
         ...this.status,
         members: this.status.members.map((m) =>
           m.peerId === peerId
-            ? { ...m, isCpu: true, peerId: undefined, name: `CPU ${m.slotIndex}` }
+            ? {
+                ...m,
+                isCpu: true,
+                peerId: undefined,
+                reconnectToken: `cpu_${m.slotIndex + 1}`,
+                name: `CPU ${m.slotIndex}`,
+              }
             : m,
         ),
       };
@@ -310,7 +340,7 @@ export class PeerHostTransport implements GameTransport {
     this.status = {
       ...this.status,
       settings: { ...settings },
-      members: members.map((m) => ({ ...m })),
+      members: mergeHostSettingsMembers(this.status.members, members),
     };
     this.emitStatus();
     this.broadcastRoomState();
@@ -329,15 +359,14 @@ export class PeerHostTransport implements GameTransport {
 
   private broadcastRoomState() {
     for (const [peerId, conn] of this.connections.entries()) {
-      if (!conn.open) continue;
       const pid = this.peerToPlayerId.get(peerId) ?? null;
-      conn.send({
+      this.sendPacketSafe(conn, {
         kind: 'ROOM_STATE',
         members: this.status.members,
         settings: this.status.settings,
         assignedPlayerId: pid,
         gameStarted: Boolean(this.state),
-      } satisfies WirePacket);
+      });
     }
   }
 
@@ -485,6 +514,10 @@ export class PeerClientTransport implements GameTransport {
   private myCharId: string;
   private myJobId: JobId;
   private reconnectToken: string;
+  private joinRetryTimer: number | null = null;
+  private joinRetryCount = 0;
+  private lastJoinSentAt = 0;
+  private roomFull = false;
   private destroyed = false;
 
   constructor(
@@ -523,19 +556,34 @@ export class PeerClientTransport implements GameTransport {
         if (this.destroyed) return;
         this.status = { ...this.status, connectionState: 'CONNECTED', errorMessage: null };
         this.emitStatus();
-        conn.send({
-          kind: 'JOIN_REQUEST',
-          name: this.myName,
-          characterId: this.myCharId,
-          jobId: this.myJobId,
-          reconnectToken: this.reconnectToken,
-        } satisfies WirePacket);
+        this.sendJoinRequest(true);
+        this.clearJoinRetryTimer();
+        this.joinRetryTimer = window.setInterval(() => {
+          if (
+            this.destroyed ||
+            this.roomFull ||
+            this.status.myPlayerId !== null ||
+            this.joinRetryCount >= 10
+          ) {
+            this.clearJoinRetryTimer();
+            return;
+          }
+          this.joinRetryCount += 1;
+          this.sendJoinRequest();
+        }, 1000);
       });
 
       conn.on('data', (raw) => {
         if (this.destroyed) return;
         const pkt = raw as WirePacket;
         if (pkt.kind === 'ROOM_STATE') {
+          if (pkt.assignedPlayerId) {
+            this.roomFull = false;
+            this.clearJoinRetryTimer();
+          } else {
+            this.roomFull = true;
+            this.clearJoinRetryTimer();
+          }
           this.status = {
             ...this.status,
             members: pkt.members,
@@ -545,6 +593,9 @@ export class PeerClientTransport implements GameTransport {
           };
           this.emitStatus();
         } else if (pkt.kind === 'STATE_SYNC') {
+          if (this.status.myPlayerId === null && !this.roomFull) {
+            this.sendJoinRequest();
+          }
           this.callbacks.onGameState(pkt.state, pkt.events);
         } else if (pkt.kind === 'STAMP_BROADCAST') {
           this.callbacks.onStamp(pkt.stamp);
@@ -552,6 +603,7 @@ export class PeerClientTransport implements GameTransport {
       });
 
       conn.on('close', () => {
+        this.clearJoinRetryTimer();
         if (this.destroyed) return;
         this.status = {
           ...this.status,
@@ -562,6 +614,7 @@ export class PeerClientTransport implements GameTransport {
       });
 
       conn.on('error', (err) => {
+        this.clearJoinRetryTimer();
         if (this.destroyed) return;
         this.status = {
           ...this.status,
@@ -573,6 +626,7 @@ export class PeerClientTransport implements GameTransport {
     });
 
     this.peer.on('error', (err) => {
+      this.clearJoinRetryTimer();
       if (this.destroyed) return;
       this.status = {
         ...this.status,
@@ -581,6 +635,27 @@ export class PeerClientTransport implements GameTransport {
       };
       this.emitStatus();
     });
+  }
+
+  private clearJoinRetryTimer() {
+    if (this.joinRetryTimer !== null) {
+      window.clearInterval(this.joinRetryTimer);
+      this.joinRetryTimer = null;
+    }
+  }
+
+  private sendJoinRequest(force = false) {
+    if (!this.conn || !this.conn.open || this.destroyed || this.roomFull) return;
+    const now = Date.now();
+    if (!force && now - this.lastJoinSentAt < 500) return;
+    this.lastJoinSentAt = now;
+    this.conn.send({
+      kind: 'JOIN_REQUEST',
+      name: this.myName,
+      characterId: this.myCharId,
+      jobId: this.myJobId,
+      reconnectToken: this.reconnectToken,
+    } satisfies WirePacket);
   }
 
   sendAction(action: GameAction) {
@@ -607,6 +682,7 @@ export class PeerClientTransport implements GameTransport {
 
   destroy() {
     this.destroyed = true;
+    this.clearJoinRetryTimer();
     this.conn?.close();
     this.peer.destroy();
   }

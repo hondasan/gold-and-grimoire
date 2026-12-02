@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Crown, Flame, Gavel, Gift, Handshake, Sparkles } from 'lucide-react';
-import { ITEM_BY_ID } from '../../data/items';
+import { getEquipmentSpecialBadge, getItemRarity, ITEM_BY_ID } from '../../data/items';
 import { calculatePlayerAssetBreakdown } from '../../engine/economy';
+import { previewEquipmentPurchase } from '../../engine/rpg';
 import { GameAction, GameState, NegotiationOffer } from '../../types/game';
 import { CharPortrait } from '../CharPortrait';
 
@@ -311,6 +312,17 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const opener = state.players.find((p) => p.id === tr.playerId)!;
     const canAct = controlledPlayerIds.includes(opener.id);
     const item = tr.itemId ? ITEM_BY_ID[tr.itemId] : null;
+    const rarity = item ? getItemRarity(item) : null;
+    const spBadge = item ? getEquipmentSpecialBadge(item) : null;
+    const equipCompare =
+      item &&
+      (item.kind === 'WEAPON' ||
+        item.kind === 'ARMOR' ||
+        item.kind === 'ATTACK_SPELL' ||
+        item.kind === 'DEFENSE_SPELL')
+        ? previewEquipmentPurchase(opener, item.id)
+        : null;
+
     let statBadge = '💰 財宝';
     if (item?.kind === 'WEAPON') statBadge = `🗡 武器 / AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
     if (item?.kind === 'ARMOR') statBadge = `🛡 防具 / DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
@@ -321,16 +333,63 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-gradient-to-b from-amber-950 via-slate-900 to-indigo-950 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 border-amber-400 text-center space-y-4">
+        <div className="bg-gradient-to-b from-amber-950 via-slate-900 to-indigo-950 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-400 text-center space-y-4">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-300 text-xs font-black">
             <Gift className="w-4 h-4" /> TREASURE CHEST!
           </div>
           <div className="text-4xl animate-bounce">🎁</div>
           <div>
-            <div className="text-[11px] font-bold text-sky-300">{statBadge}</div>
+            <div className="text-[11px] font-bold text-sky-300 flex items-center justify-center gap-1.5 flex-wrap">
+              {rarity && (
+                <span className={`px-1.5 py-0.2 rounded text-[10px] font-black ${rarity.badgeClass}`}>
+                  {rarity.label}
+                </span>
+              )}
+              <span>{statBadge}</span>
+              {spBadge && (
+                <span className="px-1.5 py-0.2 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 font-black">
+                  ★{spBadge}
+                </span>
+              )}
+            </div>
             <h2 className="text-xl font-black text-amber-200 mt-1">{tr.headline}</h2>
             <p className="text-xs text-slate-200 mt-1.5">{tr.description}</p>
           </div>
+
+          {equipCompare && (
+            <div className="p-3 rounded-2xl bg-slate-950/75 border border-slate-700 text-left text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">
+                  現在: <strong className="text-white">{equipCompare.currentEquippedName ?? 'なし'}</strong>
+                </span>
+                {equipCompare.isAlreadyEquipped ? (
+                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 font-black text-[10px]">
+                    同一装備中
+                  </span>
+                ) : (
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-black text-[10px] ${
+                      equipCompare.powerDelta > 0
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : equipCompare.powerDelta < 0
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'bg-slate-700 text-slate-200'
+                    }`}
+                  >
+                    {equipCompare.spellDeltaText
+                      ? equipCompare.spellDeltaText
+                      : `⚔戦闘力 ${equipCompare.powerDelta >= 0 ? `+${equipCompare.powerDelta}▲` : `${equipCompare.powerDelta}▼`}`}
+                  </span>
+                )}
+              </div>
+              {equipCompare.tradeInRefund > 0 && !equipCompare.isAlreadyEquipped && (
+                <div className="text-[11px] text-emerald-300 font-bold">
+                  ※ 装備すると今の装備が +{equipCompare.tradeInRefund}G で下取りされます
+                </div>
+              )}
+            </div>
+          )}
+
           {!canAct ? (
             <div className="text-xs font-bold text-slate-300">
               {opener.name} が宝箱の中身を確認しています…
@@ -354,11 +413,10 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 }
                 className="py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white font-black text-xs shadow-lg"
               >
-                {item.kind === 'WEAPON' ||
-                item.kind === 'ARMOR' ||
-                item.kind === 'ATTACK_SPELL' ||
-                item.kind === 'DEFENSE_SPELL'
-                  ? '装備する！(旧装備は下取り)'
+                {equipCompare
+                  ? equipCompare.tradeInRefund > 0
+                    ? `装備！(下取+${equipCompare.tradeInRefund}G)`
+                    : '装備する！'
                   : '手に入れる！'}
               </button>
               <button

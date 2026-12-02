@@ -1144,6 +1144,8 @@ export function reduceGameState(
         prankTitle: action.prankTitle,
         targetItemId: action.targetItemId,
         targetTileId: action.targetTileId,
+        stealSlot: action.stealSlot,
+        equipStolen: action.equipStolen,
       },
       events,
     );

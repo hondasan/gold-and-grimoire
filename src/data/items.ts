@@ -5,6 +5,7 @@ import {
   EquipmentOrSpell,
   FieldItem,
   FieldSpell,
+  ItemRarity,
   WeaponItem,
 } from '../types/game';
 
@@ -960,4 +961,90 @@ export function getEquipmentSpecialBadge(item: EquipmentOrSpell): string | null 
     return null;
   }
   return null;
+}
+
+export function getItemRarity(item: EquipmentOrSpell): {
+  rarity: ItemRarity;
+  label: string;
+  badgeClass: string;
+  borderClass: string;
+} {
+  let rarity: ItemRarity = 'N';
+
+  if (
+    item.kind === 'WEAPON' ||
+    item.kind === 'ARMOR' ||
+    item.kind === 'ATTACK_SPELL' ||
+    item.kind === 'DEFENSE_SPELL'
+  ) {
+    if (
+      item.price >= 2450 ||
+      item.id === 'as_judgement_end' ||
+      item.id === 'ds_astral_veil'
+    ) {
+      rarity = 'UR';
+    } else if (item.tier === 3) {
+      rarity = 'SSR';
+    } else if (
+      item.tier === 2 &&
+      (item.price >= 1050 ||
+        ('effect' in item && Boolean(item.effect) && item.effect !== 'NONE') ||
+        ('absorbHealRatio' in item && Boolean(item.absorbHealRatio)) ||
+        ('reflectRatio' in item && item.reflectRatio >= 0.45) ||
+        ('ignoreBarrier' in item && Boolean(item.ignoreBarrier)))
+    ) {
+      rarity = 'SR';
+    } else if (item.tier === 2 || item.price >= 420) {
+      rarity = 'R';
+    } else {
+      rarity = 'N';
+    }
+  } else {
+    if (item.price >= 550) {
+      rarity = 'SR';
+    } else if (item.price >= 350) {
+      rarity = 'R';
+    } else {
+      rarity = 'N';
+    }
+  }
+
+  switch (rarity) {
+    case 'UR':
+      return {
+        rarity,
+        label: 'UR',
+        badgeClass:
+          'bg-gradient-to-r from-rose-500 via-amber-300 to-yellow-400 text-slate-950 border border-white/80 shadow',
+        borderClass: 'border-amber-300',
+      };
+    case 'SSR':
+      return {
+        rarity,
+        label: 'SSR',
+        badgeClass: 'bg-amber-400 text-slate-950 border border-amber-200 shadow-sm',
+        borderClass: 'border-amber-400/80',
+      };
+    case 'SR':
+      return {
+        rarity,
+        label: 'SR',
+        badgeClass: 'bg-purple-600 text-white border border-purple-300/70',
+        borderClass: 'border-purple-400/70',
+      };
+    case 'R':
+      return {
+        rarity,
+        label: 'R',
+        badgeClass: 'bg-sky-600 text-white border border-sky-300/70',
+        borderClass: 'border-sky-400/60',
+      };
+    default:
+      return {
+        rarity: 'N',
+        label: 'N',
+        badgeClass: 'bg-slate-600 text-slate-100 border border-slate-400/50',
+        borderClass: 'border-slate-600',
+      };
+  }
 }

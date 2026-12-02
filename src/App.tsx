@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Dices, Gauge, HelpCircle, LogOut, Trophy } from 'lucide-react';
+import { Dices, Gauge, HelpCircle, Lightbulb, LogOut, Trophy } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { ActionDock } from './components/ActionDock';
 import { BoardView, FloatingPopup } from './components/BoardView';
@@ -13,6 +13,7 @@ import { StockTicker } from './components/StockTicker';
 import { BattleModal } from './components/modals/BattleModal';
 import { EconomyModals } from './components/modals/EconomyModals';
 import { SpecialModals } from './components/modals/SpecialModals';
+import { getActionHint } from './engine/hints';
 import { getBattleEra } from './engine/rpg';
 import { LocalTransport } from './network/localTransport';
 import {
@@ -69,6 +70,7 @@ export function App() {
   const [levelUpBannerInfo, setLevelUpBannerInfo] = useState<LevelUpBannerInfo | null>(null);
   const [hoveredAreaId, setHoveredAreaId] = useState<string | null>(null);
   const [pinnedAreaId, setPinnedAreaId] = useState<string | null>(null);
+  const [showHints, setShowHints] = useState(true);
   const prevTurnKeyRef = useRef<string>('');
   const [tileSelectPrompt, setTileSelectPrompt] = useState<{
     prompt: string;
@@ -168,6 +170,15 @@ export function App() {
     transportRef.current = tr;
   };
 
+  const startQuickLocal = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
+    cleanupTransport();
+    setRoomStatus(null);
+    setSpeedMult(2);
+    const tr = new LocalTransport(settings, slots, callbacks);
+    tr.setSpeed(2);
+    transportRef.current = tr;
+  };
+
   const createOnlineRoom = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
     cleanupTransport();
     const tr = new PeerHostTransport(settings, slots, callbacks);
@@ -198,10 +209,10 @@ export function App() {
     const tokenKey = `itadaki_token_${roomId}`;
     let token = '';
     try {
-      token = localStorage.getItem(tokenKey) ?? '';
+      token = sessionStorage.getItem(tokenKey) ?? '';
       if (!token) {
         token = `tok_${Math.random().toString(36).slice(2, 12)}`;
-        localStorage.setItem(tokenKey, token);
+        sessionStorage.setItem(tokenKey, token);
       }
     } catch {
       token = `tok_${Math.random().toString(36).slice(2, 12)}`;
@@ -337,6 +348,7 @@ export function App() {
         savedSnapshot={savedSnapshot}
         roomStatus={roomStatus}
         onStartLocal={startLocal}
+        onQuickStart={startQuickLocal}
         onCreateOnlineRoom={createOnlineRoom}
         onUpdateOnlineRoom={updateOnlineRoom}
         onStartOnlineGame={startOnlineGame}
@@ -357,6 +369,7 @@ export function App() {
   const highlightedAreaId = hoveredAreaId ?? pinnedAreaId;
   const battleEra = getBattleEra(gameState.turn);
   const viewerPlayerId = roomStatus?.myPlayerId ?? controlledPlayerIds[0] ?? null;
+  const actionHint = showHints ? getActionHint(gameState, viewerPlayerId) : null;
 
   return (
     <div
@@ -393,6 +406,20 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowHints((v) => !v)}
+            className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
+              showHints
+                ? 'bg-emerald-500/30 border border-emerald-400/50 text-emerald-200'
+                : 'bg-white/10 text-slate-400 hover:bg-white/20'
+            }`}
+            title="おすすめ一言ヒント ON/OFF"
+          >
+            <Lightbulb className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{showHints ? 'ヒントON' : 'ヒントOFF'}</span>
+          </button>
+
           <button
             type="button"
             onClick={toggleSpeed}
@@ -478,15 +505,22 @@ export function App() {
           floatingPopups={floatingPopups}
         />
 
-        {/* 上部中央の大型状況テロップバナー */}
-        <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92vw]">
-          <div className="bg-slate-950/90 backdrop-blur-md text-white px-4 py-1.5 rounded-full shadow-xl border-2 border-amber-400/70 text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2">
+        {/* 上部中央の大型状況テロップバナー ＋ 一言おすすめヒント */}
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92vw] flex flex-col items-center gap-1">
+          <div className="bg-slate-950/90 backdrop-blur-md text-white px-4 py-1.5 rounded-full shadow-xl border-2 border-amber-400/70 text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2 max-w-full">
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0"
               style={{ backgroundColor: currentPlayer?.color }}
             />
             <span className="truncate">{gameState.lastBannerText}</span>
           </div>
+          {actionHint &&
+            !anySubModalOpen &&
+            (gameState.phase === 'PRE_ROLL' || gameState.phase === 'MOVING') && (
+              <div className="bg-indigo-950/90 backdrop-blur border border-sky-400/60 text-sky-100 px-3 py-0.5 rounded-full text-[11px] font-bold shadow-lg truncate max-w-[88vw]">
+                {actionHint}
+              </div>
+            )}
         </div>
 
         {/* 盤面中央下の大型フローティングサイコロボタン（カーソル移動不要＋Spaceキー対応） */}
@@ -616,6 +650,7 @@ export function App() {
       <EconomyModals
         state={gameState}
         controlledPlayerIds={controlledPlayerIds}
+        actionHint={actionHint}
         showStockBoard={showStockBoard}
         showStockSellModal={showStockSellModal}
         showMagicItemModal={showMagicItemModal}

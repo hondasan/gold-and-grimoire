@@ -5,11 +5,18 @@ import {
   getArmor,
   getAttackSpell,
   getDefenseSpell,
+  getEquipmentSpecialBadge,
+  getItemRarity,
   getWeapon,
   ITEM_BY_ID,
 } from '../../data/items';
 import { getActiveBattleActorIds } from '../../engine/battle';
-import { calculateCombatPower, getEffectiveStats, getPowerRank } from '../../engine/rpg';
+import {
+  calculateCombatPower,
+  getEffectiveStats,
+  getPowerRank,
+  previewEquipmentPurchase,
+} from '../../engine/rpg';
 import {
   BattleAttackCommand,
   BattleDefenseCommand,
@@ -156,59 +163,190 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     const loser = state.players.find((p) => p.id === state.pvpRewardLoserId)!;
     const canAct = controlledPlayerIds.includes(winner.id);
     const loserShops = state.tileOrder.filter((id) => state.tiles[id].ownerId === loser.id);
+    const cashRatio = winner.jobId === 'THIEF' || winner.jobId === 'NINJA' ? 0.35 : 0.25;
+    const estCash = Math.min(800, Math.floor(loser.cash * cashRatio));
+    const loserWeapon = loser.weaponId ? ITEM_BY_ID[loser.weaponId] : null;
+    const loserArmor = loser.armorId ? ITEM_BY_ID[loser.armorId] : null;
+    const loserFirstItem = loser.items[0] ? ITEM_BY_ID[loser.items[0]] : null;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-4 border-amber-400 space-y-4">
-          <div className="text-center">
-            <div className="text-xs font-black text-amber-600 uppercase tracking-widest">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-slate-900 text-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-amber-400 space-y-3.5 max-h-[90vh] overflow-y-auto">
+          <div className="text-center border-b border-slate-800 pb-2.5">
+            <div className="text-xs font-black text-amber-400 uppercase tracking-widest">
               VICTORY REWARD
             </div>
-            <h2 className="text-xl font-black text-slate-900 mt-1">
-              {winner.name} の勝利！戦利品を選ぼう
+            <h2 className="text-xl font-black text-white mt-0.5">
+              🏆 {winner.name} の勝利！戦利品を選ぼう
             </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              敗者：{loser.name}（現金 {loser.cash.toLocaleString()}G）
+            <p className="text-xs text-slate-300 mt-0.5">
+              敗者：{loser.name}（所持金 {loser.cash.toLocaleString()}G）
             </p>
           </div>
 
           {!canAct ? (
-            <div className="text-center py-6 text-sm font-bold text-slate-500">
+            <div className="text-center py-6 text-sm font-bold text-slate-300">
               {winner.name} が戦利品を選んでいます…
             </div>
           ) : (
             <div className="space-y-2.5">
+              {/* 1. 資金強奪 */}
               <button
                 type="button"
                 onClick={() =>
                   onDispatch({ type: 'PVP_REWARD_CHOICE', playerId: winner.id, choice: 'CASH' })
                 }
-                className="w-full text-left p-3 rounded-2xl border-2 border-amber-300 bg-amber-50 hover:bg-amber-100 transition"
+                className="w-full text-left p-3 rounded-2xl border border-amber-400/60 bg-amber-950/35 hover:bg-amber-950/60 transition"
               >
-                <div className="font-black text-sm text-amber-950">💰 資金を奪う（所持金の30〜40%）</div>
-                <div className="text-xs text-amber-800">
-                  約 {Math.floor(loser.cash * 0.3)}G を即座に獲得
+                <div className="font-black text-sm text-amber-300">
+                  💰 資金を奪う（{Math.round(cashRatio * 100)}%・上限800G）
+                </div>
+                <div className="text-xs text-slate-200 mt-0.5">
+                  約 <span className="font-black text-amber-200">{estCash.toLocaleString()}G</span> を即座に獲得
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() =>
-                  onDispatch({ type: 'PVP_REWARD_CHOICE', playerId: winner.id, choice: 'ITEM' })
-                }
-                className="w-full text-left p-3 rounded-2xl border-2 border-sky-300 bg-sky-50 hover:bg-sky-100 transition"
-              >
-                <div className="font-black text-sm text-sky-950">🎒 装備・アイテムを1つ奪う</div>
-                <div className="text-xs text-sky-800">
-                  {loser.weaponId
-                    ? `武器: ${ITEM_BY_ID[loser.weaponId]?.name}`
-                    : loser.armorId
-                      ? `防具: ${ITEM_BY_ID[loser.armorId]?.name}`
-                      : loser.items[0]
-                        ? `道具: ${ITEM_BY_ID[loser.items[0]]?.name}`
-                        : '装備なし時は現金20%を奪う'}
+              {/* 2. 装備・アイテム強奪（今の装備と比較＆装備／換金選択） */}
+              {(loserWeapon || loserArmor) && (
+                <div className="p-3 rounded-2xl border border-sky-400/60 bg-slate-800/90 space-y-2.5">
+                  <div className="font-black text-xs text-sky-300">
+                    ⚔️ 相手の装備を奪う（現在の自分の装備と比較）
+                  </div>
+                  {(
+                    [
+                      ['WEAPON', '🗡 武器', loserWeapon],
+                      ['ARMOR', '🛡 防具', loserArmor],
+                    ] as const
+                  ).map(([slotKey, slotLabel, eq]) => {
+                    if (!eq) return null;
+                    const rarity = getItemRarity(eq);
+                    const pv = previewEquipmentPurchase(winner, eq.id);
+                    const spBadge = getEquipmentSpecialBadge(eq);
+                    const sellG = Math.floor(eq.price * 0.5);
+                    const statPairs: [string, number][] = [
+                      ['AT', pv.dAt],
+                      ['DF', pv.dDf],
+                      ['MG', pv.dMg],
+                      ['SP', pv.dSp],
+                      ['HP', pv.dHp],
+                    ];
+                    return (
+                      <div
+                        key={slotKey}
+                        className={`p-2.5 rounded-xl bg-slate-950/75 border ${rarity.borderClass} space-y-1.5`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[10px] text-slate-400 font-bold">{slotLabel}</span>
+                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-black ${rarity.badgeClass}`}>
+                              {rarity.label}
+                            </span>
+                            <span className="font-black text-xs text-amber-200 truncate">{eq.name}</span>
+                          </div>
+                          {pv.isAlreadyEquipped ? (
+                            <span className="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400 text-sky-200 text-[10px] font-black">
+                              同一装備中
+                            </span>
+                          ) : (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                                pv.powerDelta > 0
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                                  : pv.powerDelta < 0
+                                    ? 'bg-rose-500/20 border-rose-400 text-rose-300'
+                                    : 'bg-slate-700 border-slate-500 text-slate-200'
+                              }`}
+                            >
+                              戦闘力 {pv.powerDelta >= 0 ? `+${pv.powerDelta}▲` : `${pv.powerDelta}▼`}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-[10px] text-slate-300 flex flex-wrap items-center gap-1.5">
+                          <span>現在: <strong className="text-white">{pv.currentEquippedName ?? 'なし'}</strong></span>
+                          {spBadge && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-200 font-black">
+                              ★{spBadge}
+                            </span>
+                          )}
+                        </div>
+
+                        {statPairs.some(([, v]) => v !== 0) && (
+                          <div className="flex flex-wrap gap-1">
+                            {statPairs
+                              .filter(([, v]) => v !== 0)
+                              .map(([lbl, v]) => (
+                                <span
+                                  key={lbl}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                    v > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
+                                  }`}
+                                >
+                                  {lbl}{v > 0 ? `+${v}▲` : `${v}▼`}
+                                </span>
+                              ))}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            disabled={pv.isAlreadyEquipped}
+                            onClick={() =>
+                              onDispatch({
+                                type: 'PVP_REWARD_CHOICE',
+                                playerId: winner.id,
+                                choice: 'ITEM',
+                                stealSlot: slotKey,
+                                equipStolen: true,
+                              })
+                            }
+                            className="py-1.5 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 text-slate-950 font-black text-[11px]"
+                          >
+                            {pv.tradeInRefund > 0 ? `奪って装備 (下取+${pv.tradeInRefund}G)` : '奪って装備する'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDispatch({
+                                type: 'PVP_REWARD_CHOICE',
+                                playerId: winner.id,
+                                choice: 'ITEM',
+                                stealSlot: slotKey,
+                                equipStolen: false,
+                              })
+                            }
+                            className="py-1.5 px-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px]"
+                          >
+                            奪って即換金 (+{sellG}G)
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </button>
+              )}
+
+              {loserFirstItem && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onDispatch({
+                      type: 'PVP_REWARD_CHOICE',
+                      playerId: winner.id,
+                      choice: 'ITEM',
+                      stealSlot: 'ITEM',
+                      targetItemId: loserFirstItem.id,
+                    })
+                  }
+                  className="w-full text-left p-3 rounded-2xl border border-sky-400/50 bg-sky-950/35 hover:bg-sky-950/60 transition"
+                >
+                  <div className="font-black text-xs text-sky-300">
+                    🎒 持ち物「{loserFirstItem.name}」を奪う
+                  </div>
+                  <div className="text-[11px] text-slate-300 mt-0.5">{loserFirstItem.flavor}</div>
+                </button>
+              )}
 
               {loserShops.length > 0 && (
                 <button
@@ -221,26 +359,26 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                       targetTileId: loserShops[0],
                     })
                   }
-                  className="w-full text-left p-3 rounded-2xl border-2 border-rose-300 bg-rose-50 hover:bg-rose-100 transition"
+                  className="w-full text-left p-3 rounded-2xl border border-rose-400/60 bg-rose-950/35 hover:bg-rose-950/60 transition"
                 >
-                  <div className="font-black text-sm text-rose-950">
+                  <div className="font-black text-sm text-rose-300">
                     🏠 店舗を強襲（「{state.tiles[loserShops[0]].name}」）
                   </div>
-                  <div className="text-xs text-rose-800">
+                  <div className="text-xs text-slate-200">
                     半額({Math.floor((state.tiles[loserShops[0]].shopValue ?? 250) * 0.5)}G)で強制買収（資金不足時は3ターン呪い付与）
                   </div>
                 </button>
               )}
 
-              <div className="p-3 rounded-2xl border-2 border-pink-300 bg-pink-50 space-y-2">
-                <div className="font-black text-sm text-pink-950">
+              <div className="p-3 rounded-2xl border border-pink-400/50 bg-pink-950/30 space-y-2">
+                <div className="font-black text-xs text-pink-300">
                   🏷 恥ずかしい二つ名に変更する（5ターン継続・AT-5%）
                 </div>
                 <div className="flex gap-2">
                   <select
                     value={selectedTitle}
                     onChange={(e) => setSelectedTitle(e.target.value)}
-                    className="flex-1 rounded-xl border border-pink-300 bg-white px-2.5 py-1.5 text-xs font-bold"
+                    className="flex-1 rounded-xl border border-pink-400/40 bg-slate-950 text-white px-2.5 py-1.5 text-xs font-bold"
                   >
                     {PRANK_TITLES.map((t) => (
                       <option key={t} value={t}>
@@ -258,7 +396,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                         prankTitle: selectedTitle,
                       })
                     }
-                    className="px-4 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-700 text-white font-black text-xs"
+                    className="px-4 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-black text-xs"
                   >
                     決定！
                   </button>
@@ -350,8 +488,15 @@ export const BattleModal: React.FC<BattleModalProps> = ({
               AT:{statsA.at} DF:{statsA.df} MG:{statsA.mg} SP:{statsA.sp}
             </div>
             {(atkWeapon || atkArmor) && (
-              <div className="text-[10px] text-amber-300 font-bold truncate max-w-full">
-                {atkWeapon ? `🗡${atkWeapon.name}` : ''}
+              <div className="text-[10px] text-amber-300 font-bold truncate max-w-full flex items-center gap-1 justify-center">
+                {atkWeapon && (
+                  <>
+                    <span className={`px-1 rounded text-[8px] font-black ${getItemRarity(atkWeapon).badgeClass}`}>
+                      {getItemRarity(atkWeapon).label}
+                    </span>
+                    <span className="truncate">🗡{atkWeapon.name}</span>
+                  </>
+                )}
               </div>
             )}
           </div>

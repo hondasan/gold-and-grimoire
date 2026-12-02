@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { getItemRarity, ITEM_BY_ID } from '../../data/items';
 import { isJobUnlocked } from '../../data/jobs';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
+import { getActionHint } from '../hints';
 import { createInitialGameState, reduceGameState } from '../reducer';
 import {
   acceptDarkLordContract,
@@ -156,5 +158,43 @@ describe('RPG & Battle Mechanics', () => {
     const cashAfter1 = pwr1.state.players[0].cash;
     const pwr2 = reduceGameState(pwr1.state, { type: 'USE_DARK_LORD_POWER', playerId: 'p1', power: 'ABYSS_DRAIN' });
     expect(pwr2.state.players[0].cash).toBe(cashAfter1); // blocked second use
+  });
+
+  it('classifies item rarities, steals & equips with 50% trade-in, and generates action hints', () => {
+    expect(getItemRarity(ITEM_BY_ID.w_iron_blade).rarity).toBe('N');
+    expect(getItemRarity(ITEM_BY_ID.w_midas_sword).rarity).toBe('SR');
+    expect(getItemRarity(ITEM_BY_ID.w_balmung).rarity).toBe('SSR');
+    expect(getItemRarity(ITEM_BY_ID.w_ragnarok_star).rarity).toBe('UR');
+
+    let state = makeTestState();
+    state.players[0] = { ...state.players[0], cash: 1000, weaponId: 'w_iron_blade' };
+    state.players[1] = { ...state.players[1], weaponId: 'w_balmung' };
+    state.pvpRewardWinnerId = 'p1';
+    state.pvpRewardLoserId = 'p2';
+
+    const equipRes = applyPvpRewardChoice(
+      state,
+      'p1',
+      'ITEM',
+      { stealSlot: 'WEAPON', equipStolen: true },
+      [],
+    );
+    expect(equipRes.players[0].weaponId).toBe('w_balmung');
+    expect(equipRes.players[0].cash).toBe(1175); // 50% trade-in of 350G w_iron_blade
+    expect(equipRes.players[1].weaponId).toBeNull();
+
+    const sellRes = applyPvpRewardChoice(
+      state,
+      'p1',
+      'ITEM',
+      { stealSlot: 'WEAPON', equipStolen: false },
+      [],
+    );
+    expect(sellRes.players[0].weaponId).toBe('w_iron_blade');
+    expect(sellRes.players[0].cash).toBe(2050); // +1050G instant sell of 2100G w_balmung
+
+    state.players[0] = { ...state.players[0], marks: ['SPADE', 'HEART', 'DIAMOND', 'CLUB'] };
+    const hint = getActionHint(state, 'p1');
+    expect(hint).toContain('全4マーク達成');
   });
 });

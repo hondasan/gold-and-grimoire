@@ -8,6 +8,7 @@ import {
   getEquipmentSpecialBadge,
   getFieldItem,
   getFieldSpell,
+  getItemRarity,
   ITEM_BY_ID,
   WEAPONS,
 } from '../../data/items';
@@ -37,6 +38,7 @@ import {
 interface EconomyModalsProps {
   state: GameState;
   controlledPlayerIds: string[];
+  actionHint?: string | null;
   showStockBoard: boolean;
   showStockSellModal: boolean;
   showMagicItemModal: boolean;
@@ -89,6 +91,7 @@ function renderEquipCompareCard(
 ) {
   const preview = previewEquipmentPurchase(player, item.id);
   const specialBadge = getEquipmentSpecialBadge(item);
+  const rarity = getItemRarity(item);
   const canAfford = !preview.isAlreadyEquipped && player.cash >= preview.netCost;
 
   let statText = '';
@@ -136,15 +139,20 @@ function renderEquipCompareCard(
   return (
     <div
       key={item.id}
-      className={`p-3 rounded-2xl border flex flex-col justify-between gap-2 transition ${
+      className={`p-3 rounded-2xl border-2 flex flex-col justify-between gap-2 transition ${
         preview.isAlreadyEquipped
-          ? 'bg-sky-950/40 border-sky-400/60'
-          : 'bg-slate-800/90 border-slate-700 hover:border-amber-400/50'
+          ? 'bg-sky-950/40 border-sky-400/70'
+          : `bg-slate-800/90 ${rarity.borderClass} hover:brightness-110`
       }`}
     >
       <div className="space-y-1">
         <div className="flex items-start justify-between gap-2">
-          <div className="font-black text-xs text-amber-200 leading-snug">{item.name}</div>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-black ${rarity.badgeClass}`}>
+              {rarity.label}
+            </span>
+            <span className="font-black text-xs text-amber-200 leading-snug truncate">{item.name}</span>
+          </div>
           {badgeEl}
         </div>
 
@@ -226,6 +234,7 @@ function renderEquipCompareCard(
 export const EconomyModals: React.FC<EconomyModalsProps> = ({
   state,
   controlledPlayerIds,
+  actionHint = null,
   showStockBoard,
   showStockSellModal,
   showMagicItemModal,
@@ -374,22 +383,33 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             <span className="text-slate-200 ml-1">{JOBS[p.jobId].passiveDesc}</span>
           </div>
           <div className="space-y-1.5 text-xs">
-            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
-              <span className="font-bold text-slate-400">🗡 武器</span>
-              <span className="font-black text-amber-200">{w?.name ?? 'なし'}</span>
-            </div>
-            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
-              <span className="font-bold text-slate-400">🛡 防具</span>
-              <span className="font-black text-amber-200">{a?.name ?? 'なし'}</span>
-            </div>
-            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
-              <span className="font-bold text-slate-400">🔥 攻撃魔法</span>
-              <span className="font-black text-sky-200">{as?.name ?? '魔力弾(標準)'}</span>
-            </div>
-            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex justify-between">
-              <span className="font-bold text-slate-400">🔮 防御魔法</span>
-              <span className="font-black text-sky-200">{ds?.name ?? '基本障壁(標準)'}</span>
-            </div>
+            {[
+              ['🗡 武器', w, 'なし'],
+              ['🛡 防具', a, 'なし'],
+              ['🔥 攻撃魔法', as, '魔力弾(標準)'],
+              ['🔮 防御魔法', ds, '基本障壁(標準)'],
+            ].map(([label, eq, fallback]) => {
+              const eqObj = eq && typeof eq !== 'string' ? eq : null;
+              const r = eqObj ? getItemRarity(eqObj) : null;
+              return (
+                <div
+                  key={String(label)}
+                  className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-2"
+                >
+                  <span className="font-bold text-slate-400 shrink-0">{String(label)}</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {r && (
+                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-black shrink-0 ${r.badgeClass}`}>
+                        {r.label}
+                      </span>
+                    )}
+                    <span className="font-black text-amber-200 truncate">
+                      {eqObj ? eqObj.name : String(fallback)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -798,6 +818,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             </div>
           ) : (
             <>
+              {actionHint && (
+                <div className="shrink-0 text-[11px] font-bold bg-indigo-950/70 border border-sky-400/50 text-sky-200 px-3 py-1.5 rounded-xl">
+                  {actionHint}
+                </div>
+              )}
               <div className="shrink-0 flex gap-1.5 overflow-x-auto pb-1">
                 {bp.canBuyStock && (
                   <button
@@ -1202,6 +1227,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             </div>
           ) : (
             <>
+              {actionHint && (
+                <div className="text-[11px] font-bold bg-indigo-950/70 border border-sky-400/50 text-sky-200 px-3 py-1.5 rounded-xl">
+                  {actionHint}
+                </div>
+              )}
               {ctx.mode === 'BUY_EMPTY' && (
                 <div className="space-y-3">
                   <div className="p-3.5 rounded-2xl bg-slate-800/90 border border-slate-700 text-center space-y-1">
@@ -1541,6 +1571,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             </div>
           ) : (
             <>
+              {actionHint && (
+                <div className="shrink-0 text-[11px] font-bold bg-indigo-950/70 border border-sky-400/50 text-sky-200 px-3 py-1.5 rounded-xl">
+                  {actionHint}
+                </div>
+              )}
               <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                 {isArmory
                   ? (

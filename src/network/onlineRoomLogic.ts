@@ -1,0 +1,242 @@
+import { CHARACTERS } from '../data/characters';
+import { GameState, JobId, LobbyPlayerSlot } from '../types/game';
+
+export interface JoinRequestPayload {
+  name: string;
+  characterId: string;
+  jobId: JobId;
+  reconnectToken: string;
+}
+
+function pickUniqueCharId(preferredId: string, usedIds: Set<string>): string {
+  if (!usedIds.has(preferredId) && CHARACTERS.some((c) => c.id === preferredId)) {
+    return preferredId;
+  }
+  return CHARACTERS.find((c) => !usedIds.has(c.id))?.id ?? preferredId;
+}
+
+/**
+ * 新規オンライン部屋作成時、ローカルのホットシート設定(isCpu=false)が
+ * ゲスト参加枠(slot 1..3)へ漏れないように正規化する。
+ */
+export function sanitizeHostInitialMembers(members: LobbyPlayerSlot[]): LobbyPlayerSlot[] {
+  const usedChars = new Set<string>();
+  return members.map((m, idx) => {
+    const uniqueCharId = pickUniqueCharId(m.characterId, usedChars);
+    usedChars.add(uniqueCharId);
+    const charName = CHARACTERS.find((c) => c.id === uniqueCharId)?.name ?? 'CPU';
+    if (idx === 0) {
+      return {
+        ...m,
+        slotIndex: 0,
+        isCpu: false,
+        peerId: undefined,
+        characterId: uniqueCharId,
+      };
+    }
+    return {
+      ...m,
+      slotIndex: idx,
+      isCpu: true,
+      peerId: undefined,
+      characterId: uniqueCharId,
+      name: m.isCpu ? m.name : `${charName}(CPU)`,
+    };
+  });
+}
+
+/**
+ * ホストがロビーで設定やキャラを変更した際、
+ * すでにオンライン参加済みのゲスト枠(peerIdあり & !isCpu)を絶対にCPUへ戻さず保持する。
+ */
+export function mergeHostSettingsMembers(
+  currentMembers: LobbyPlayerSlot[],
+  incomingMembers: LobbyPlayerSlot[],
+): LobbyPlayerSlot[] {
+  const merged = currentMembers.map((cur, idx) => {
+    const isConnectedGuest = idx > 0 && !cur.isCpu && Boolean(cur.peerId);
+    if (isConnectedGuest) {
+      return { ...cur };
+    }
+    const inc = incomingMembers[idx];
+    if (!inc) return { ...cur };
+    if (idx === 0) {
+      return {
+        ...inc,
+        slotIndex: 0,
+        isCpu: false,
+        peerId: cur.peerId,
+      };
+    }
+    return {
+      ...inc,
+      slotIndex: idx,
+      isCpu: true,
+      peerId: undefined,
+    };
+  });
+
+  // 接続済みゲストおよびホスト(slot 0)のキャラを優先しつつ重複を解消
+  const lockedCharIds = new Set<string>();
+  merged.forEach((m, idx) => {
+    if (idx === 0 || (!m.isCpu && Boolean(m.peerId))) {
+      lockedCharIds.add(m.characterId);
+    }
+  });
+
+  return merged.map((m, idx) => {
+    if (idx === 0 || (!m.isCpu && Boolean(m.peerId))) {
+      return m;
+    }
+    if (!lockedCharIds.has(m.characterId)) {
+      lockedCharIds.add(m.characterId);
+      return m;
+    }
+    const altCharId = pickUniqueCharId(m.characterId, lockedCharIds);
+    lockedCharIds.add(altCharId);
+    const altName = CHARACTERS.find((c) => c.id === altCharId)?.name;
+    const isDefaultCpuName = m.name.endsWith('(CPU)');
+    return {
+      ...m,
+      characterId: altCharId,
+      name: isDefaultCpuName && altName ? `${altName}(CPU)` : m.name,
+    };
+  });
+}
+
+/**
+ * ロビー待機中の JOIN_REQUEST を処理し、空きCPU枠(slot 1..3)へ割り当てる。
+ */
+export function assignGuestToLobbyMembers(
+  members: LobbyPlayerSlot[],
+  peerId: string,
+  req: JoinRequestPayload,
+): { nextMembers: LobbyPlayerSlot[]; assignedPlayerId: string | null } {
+  const existingSlot = members.find(
+    (m) =>
+      m.slotIndex > 0 &&
+      (m.reconnectToken === req.reconnectToken || m.peerId === peerId),
+  );
+  const targetSlot =
+    existingSlot ?? members.find((m) => m.slotIndex > 0 && m.isCpu && !m.peerId);
+
+  if (!targetSlot) {
+    return { nextMembers: members, assignedPlayerId: null };
+  }
+
+  const assignedPlayerId = `p${targetSlot.slotIndex + 1}`;
+  const usedCharIds = new Set(
+    members
+      .filter((m) => m.slotIndex !== targetSlot.slotIndex)
+      .map((m) => m.characterId),
+  );
+  const uniqueCharId = pickUniqueCharId(req.characterId, usedCharIds);
+  const cleanName = req.name.trim() || `プレイヤー${targetSlot.slotIndex + 1}`;
+
+  const nextMembers = members.map((m) =>
+    m.slotIndex === targetSlot.slotIndex
+      ? {
+          ...m,
+          name: cleanName,
+          characterId: uniqueCharId,
+          jobId: req.jobId,
+          isCpu: false,
+          peerId,
+          reconnectToken: req.reconnectToken,
+        }
+      : m,
+  );
+
+  return { nextMembers, assignedPlayerId };
+}
+
+/**
+ * 試合開始後(this.stateが存在する状態)の JOIN_REQUEST を処理する。
+ * 1) reconnectToken または切断中同名の復帰
+ * 2) 開始直後レース/途中合流救済として空きCPU枠の引き継ぎ
+ */
+export function assignGuestToRunningGame(
+  state: GameState,
+  members: LobbyPlayerSlot[],
+  peerId: string,
+  req: JoinRequestPayload,
+): {
+  nextState: GameState;
+  nextMembers: LobbyPlayerSlot[];
+  assignedPlayerId: string | null;
+} {
+  const cleanName = req.name.trim();
+  const reconnectIdx = state.players.findIndex(
+    (p, i) =>
+      i > 0 &&
+      (p.reconnectToken === req.reconnectToken ||
+        (p.isDisconnected && cleanName.length > 0 && p.name === cleanName)),
+  );
+
+  if (reconnectIdx >= 0) {
+    const matchedPlayer = state.players[reconnectIdx];
+    const nextState: GameState = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === matchedPlayer.id
+          ? {
+              ...p,
+              isCpu: false,
+              isDisconnected: false,
+              reconnectToken: req.reconnectToken,
+            }
+          : p,
+      ),
+      logs: [...state.logs, `${matchedPlayer.name}がオンラインに復帰した！`],
+    };
+    const nextMembers = members.map((m, idx) =>
+      idx === reconnectIdx
+        ? {
+            ...m,
+            isCpu: false,
+            peerId,
+            reconnectToken: req.reconnectToken,
+          }
+        : m,
+    );
+    return { nextState, nextMembers, assignedPlayerId: matchedPlayer.id };
+  }
+
+  // 試合開始とJOIN_REQUESTが前後した場合や途中合流: 空きCPU枠を人間プレイヤーへ引き継ぐ
+  const openCpuIdx = state.players.findIndex(
+    (p, i) => i > 0 && p.isCpu && !p.isEliminated,
+  );
+  if (openCpuIdx >= 0) {
+    const cpuPlayer = state.players[openCpuIdx];
+    const joinedName = cleanName || `プレイヤー${openCpuIdx + 1}`;
+    const nextState: GameState = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === cpuPlayer.id
+          ? {
+              ...p,
+              name: joinedName,
+              isCpu: false,
+              isDisconnected: false,
+              reconnectToken: req.reconnectToken,
+            }
+          : p,
+      ),
+      logs: [...state.logs, `【オンライン参戦】${joinedName}がルームに合流した！`],
+    };
+    const nextMembers = members.map((m, idx) =>
+      idx === openCpuIdx
+        ? {
+            ...m,
+            name: joinedName,
+            isCpu: false,
+            peerId,
+            reconnectToken: req.reconnectToken,
+          }
+        : m,
+    );
+    return { nextState, nextMembers, assignedPlayerId: cpuPlayer.id };
+  }
+
+  return { nextState: state, nextMembers: members, assignedPlayerId: null };
+}

@@ -177,6 +177,8 @@ export interface JobDefinition {
   unlockDesc: string;
 }
 
+export type ItemRarity = 'N' | 'R' | 'SR' | 'SSR' | 'UR';
+
 export type WeaponSpecialEffect =
   | 'NONE'
   | 'CRIT_BOOST'
@@ -701,7 +703,7 @@ export type GameAction =
   | { type: 'BATTLE_ATTACK_CMD'; playerId: string; command: BattleAttackCommand }
   | { type: 'BATTLE_DEFENSE_CMD'; playerId: string; command: BattleDefenseCommand }
   | { type: 'ACK_BATTLE_RESULT'; playerId: string }
-  | { type: 'PVP_REWARD_CHOICE'; playerId: string; choice: 'CASH' | 'ITEM' | 'SHOP' | 'PRANK_TITLE'; prankTitle?: string; targetItemId?: string; targetTileId?: string }
+  | { type: 'PVP_REWARD_CHOICE'; playerId: string; choice: 'CASH' | 'ITEM' | 'SHOP' | 'PRANK_TITLE'; prankTitle?: string; targetItemId?: string; targetTileId?: string; stealSlot?: 'WEAPON' | 'ARMOR' | 'ITEM'; equipStolen?: boolean }
   | { type: 'ACK_PVP_REWARD_RESULT'; playerId: string }
   | { type: 'PROPOSE_NEGOTIATION'; playerId: string; offer: NegotiationOffer }
   | { type: 'RESPOND_NEGOTIATION'; playerId: string; accept: boolean }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, Play, RotateCcw, Users, Wifi } from 'lucide-react';
+import { Copy, Play, RotateCcw, Users, Wifi, Zap } from 'lucide-react';
 import { CHARACTERS } from '../data/characters';
 import { BASIC_JOBS, JOBS } from '../data/jobs';
 import { MAPS, MAP_BY_ID } from '../data/maps';
@@ -19,6 +19,7 @@ interface LobbyScreenProps {
   savedSnapshot: GameState | null;
   roomStatus: RoomStatus | null;
   onStartLocal: (settings: LobbySettings, slots: LobbyPlayerSlot[]) => void;
+  onQuickStart?: (settings: LobbySettings, slots: LobbyPlayerSlot[]) => void;
   onCreateOnlineRoom: (settings: LobbySettings, slots: LobbyPlayerSlot[]) => void;
   onUpdateOnlineRoom: (settings: LobbySettings, slots: LobbyPlayerSlot[]) => void;
   onStartOnlineGame: () => void;
@@ -52,6 +53,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   savedSnapshot,
   roomStatus,
   onStartLocal,
+  onQuickStart,
   onCreateOnlineRoom,
   onUpdateOnlineRoom,
   onStartOnlineGame,
@@ -118,7 +120,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     },
   ]);
 
-  const currentMap = MAP_BY_ID[settings.mapId] ?? MAPS[0];
+  const displayedMembers =
+    roomStatus && roomStatus.members.length > 0 ? roomStatus.members : slots;
+
+  const displayedSettings =
+    roomStatus?.mode === 'CLIENT' ? roomStatus.settings : settings;
+
+  const currentMap = MAP_BY_ID[displayedSettings.mapId] ?? MAPS[0];
 
   const handleMapChange = (mapId: string) => {
     const m = MAP_BY_ID[mapId] ?? MAPS[0];
@@ -128,19 +136,34 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       targetNetWorth: m.recommendedTargetWorth.STANDARD,
     };
     setSettings(nextSettings);
-    if (roomStatus?.mode === 'HOST') onUpdateOnlineRoom(nextSettings, slots);
+    if (roomStatus?.mode === 'HOST') {
+      onUpdateOnlineRoom(nextSettings, displayedMembers);
+    }
   };
 
   const updateSettings = (patch: Partial<LobbySettings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
-    if (roomStatus?.mode === 'HOST') onUpdateOnlineRoom(next, slots);
+    if (roomStatus?.mode === 'HOST') {
+      onUpdateOnlineRoom(next, displayedMembers);
+    }
   };
 
   const updateSlot = (idx: number, patch: Partial<LobbyPlayerSlot>) => {
-    const next = slots.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    const base = roomStatus?.mode === 'HOST' ? displayedMembers : slots;
+    if (
+      roomStatus?.mode === 'HOST' &&
+      idx > 0 &&
+      !base[idx]?.isCpu &&
+      Boolean(base[idx]?.peerId)
+    ) {
+      return;
+    }
+    const next = base.map((s, i) => (i === idx ? { ...s, ...patch } : s));
     setSlots(next);
-    if (roomStatus?.mode === 'HOST') onUpdateOnlineRoom(settings, next);
+    if (roomStatus?.mode === 'HOST') {
+      onUpdateOnlineRoom(settings, next);
+    }
   };
 
   const inviteUrl = roomStatus?.roomId
@@ -154,9 +177,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       setTimeout(() => setCopied(false), 2000);
     });
   };
-
-  const displayedMembers =
-    roomStatus && roomStatus.members.length > 0 ? roomStatus.members : slots;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-sky-100 via-indigo-50 to-amber-50 p-3 sm:p-6">
@@ -200,6 +220,39 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             ))}
           </div>
         </div>
+
+        {/* ⚡ 1タップ 10分サクッと遊ぶクイック開始バナー */}
+        {!roomStatus && tab === 'LOCAL' && (
+          <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-4 shadow-lg border-2 border-amber-400/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-black text-amber-300">
+                <Zap className="w-4 h-4 fill-amber-300" />
+                迷ったらこれ！ 気軽に1プレイ
+              </div>
+              <div className="text-sm sm:text-base font-black">
+                入門「シンプル・リング」× 目標8,000G × 2倍速テンポで即対戦！
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const quickSettings: LobbySettings = {
+                  ...settings,
+                  mapId: 'simple_ring',
+                  victoryMode: 'TARGET_NET_WORTH',
+                  targetNetWorth: 8000,
+                  bankruptcyMode: 'REVIVE',
+                };
+                if (onQuickStart) onQuickStart(quickSettings, slots);
+                else onStartLocal(quickSettings, slots);
+              }}
+              className="shrink-0 px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-1.5 transition active:scale-95"
+            >
+              <Zap className="w-4 h-4 fill-slate-950" />
+              サクッと10分で今すぐ遊ぶ！
+            </button>
+          </div>
+        )}
 
         {/* 前回ホストスナップショット復旧バナー */}
         {savedSnapshot && !roomStatus && (
@@ -267,10 +320,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 ⚠️ {roomStatus.errorMessage}
               </div>
             )}
+            {roomStatus.mode === 'HOST' && !roomStatus.errorMessage && (
+              <div className="text-xs text-sky-100 font-bold flex flex-wrap items-center gap-2">
+                <span>
+                  参加中の人間プレイヤー:{' '}
+                  {displayedMembers.filter((m, idx) => idx === 0 || (!m.isCpu && Boolean(m.peerId))).length} / 4人（残りCPU自動補完）
+                </span>
+                {roomStatus.connectionState === 'CONNECTING' && (
+                  <span className="text-amber-300">・サーバー接続中…</span>
+                )}
+              </div>
+            )}
             {roomStatus.mode === 'CLIENT' && !roomStatus.errorMessage && (
-              <div className="text-xs text-sky-200">
-                ホストがゲームを開始するまでお待ちください。（あなたの枠:{' '}
-                {roomStatus.myPlayerId ?? '割り当て待ち…'}）
+              <div className="text-xs text-sky-100 font-bold">
+                {roomStatus.myPlayerId
+                  ? `✅ 接続完了！あなたの枠: ${roomStatus.myPlayerId.toUpperCase()}（ホストの開始待ち）`
+                  : '⏳ 部屋へ参加リクエスト送信中…'}
               </div>
             )}
           </div>
@@ -336,9 +401,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
                 {CHARACTERS.map((c) => {
                   const selected = slots[0].characterId === c.id;
-                  const usedByIdx = displayedMembers.findIndex(
-                    (m, idx) => idx !== 0 && m.characterId === c.id,
-                  );
+                  const usedByIdx =
+                    tab === 'JOIN' && !roomStatus
+                      ? -1
+                      : displayedMembers.findIndex(
+                          (m, idx) => idx !== 0 && m.characterId === c.id,
+                        );
                   const taken = usedByIdx >= 0;
                   return (
                     <button
@@ -384,7 +452,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
 
             {/* 参加メンバー4枠（CPUキャラ自由選択＆重複不可） */}
-            {tab !== 'JOIN' && (
+            {(tab !== 'JOIN' || roomStatus?.mode === 'CLIENT') && (
               <div>
                 <div className="text-xs font-bold text-slate-600 mb-1.5">
                   対戦メンバー（4人・CPUキャラも変更可能）
@@ -452,6 +520,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         {m.isCpu && (
                           <div className="grid grid-cols-2 gap-1">
                             <select
+                              disabled={Boolean(roomStatus?.mode === 'CLIENT')}
                               value={m.cpuDifficulty}
                               onChange={(e) =>
                                 updateSlot(idx, {
@@ -467,6 +536,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                               ))}
                             </select>
                             <select
+                              disabled={Boolean(roomStatus?.mode === 'CLIENT')}
                               value={m.cpuPersonality}
                               onChange={(e) =>
                                 updateSlot(idx, {
@@ -555,7 +625,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                       onClick={() => handleMapChange(m.id)}
                       className={`w-full text-left p-2.5 rounded-2xl border-2 transition ${
-                        settings.mapId === m.id
+                        displayedSettings.mapId === m.id
                           ? 'border-indigo-600 bg-indigo-50'
                           : 'border-slate-200 hover:border-sky-300'
                       }`}
@@ -584,10 +654,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={tab === 'JOIN'}
+                  disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                   onClick={() => updateSettings({ victoryMode: 'TARGET_NET_WORTH' })}
                   className={`p-2 rounded-xl border text-xs font-bold ${
-                    settings.victoryMode === 'TARGET_NET_WORTH'
+                    displayedSettings.victoryMode === 'TARGET_NET_WORTH'
                       ? 'bg-amber-50 border-amber-500 text-amber-900'
                       : 'border-slate-200 text-slate-600'
                   }`}
@@ -596,10 +666,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={tab === 'JOIN'}
+                  disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                   onClick={() => updateSettings({ victoryMode: 'TURN_LIMIT' })}
                   className={`p-2 rounded-xl border text-xs font-bold ${
-                    settings.victoryMode === 'TURN_LIMIT'
+                    displayedSettings.victoryMode === 'TURN_LIMIT'
                       ? 'bg-amber-50 border-amber-500 text-amber-900'
                       : 'border-slate-200 text-slate-600'
                   }`}
@@ -608,44 +678,42 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </button>
               </div>
 
-              {settings.victoryMode === 'TARGET_NET_WORTH' ? (
-                <div className="grid grid-cols-3 gap-1.5">
+              {displayedSettings.victoryMode === 'TARGET_NET_WORTH' ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {(
                     [
-                      ['SHORT', 'ショート'],
-                      ['STANDARD', '標準'],
-                      ['LONG', 'ロング'],
+                      ['QUICK', '超短期', 8000],
+                      ['SHORT', 'ショート', currentMap.recommendedTargetWorth.SHORT],
+                      ['STANDARD', '標準', currentMap.recommendedTargetWorth.STANDARD],
+                      ['LONG', 'ロング', currentMap.recommendedTargetWorth.LONG],
                     ] as const
-                  ).map(([k, label]) => {
-                    const val = currentMap.recommendedTargetWorth[k];
-                    return (
-                      <button
-                        key={k}
-                        type="button"
-                        disabled={tab === 'JOIN'}
-                        onClick={() => updateSettings({ targetNetWorth: val })}
-                        className={`p-1.5 rounded-xl border text-xs font-bold ${
-                          settings.targetNetWorth === val
-                            ? 'bg-indigo-600 text-white border-indigo-700'
-                            : 'bg-slate-50 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        <div>{label}</div>
-                        <div className="text-[10px]">{val.toLocaleString()}G</div>
-                      </button>
-                    );
-                  })}
+                  ).map(([k, label, val]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                      onClick={() => updateSettings({ targetNetWorth: val })}
+                      className={`p-1.5 rounded-xl border text-xs font-bold ${
+                        displayedSettings.targetNetWorth === val
+                          ? 'bg-indigo-600 text-white border-indigo-700'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <div>{label}</div>
+                      <div className="text-[10px]">{val.toLocaleString()}G</div>
+                    </button>
+                  ))}
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[30, 50, 80].map((t) => (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[15, 30, 50, 80].map((t) => (
                     <button
                       key={t}
                       type="button"
-                      disabled={tab === 'JOIN'}
+                      disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                       onClick={() => updateSettings({ turnLimit: t })}
                       className={`p-1.5 rounded-xl border text-xs font-bold ${
-                        settings.turnLimit === t
+                        displayedSettings.turnLimit === t
                           ? 'bg-indigo-600 text-white border-indigo-700'
                           : 'bg-slate-50 border-slate-200 text-slate-700'
                       }`}
@@ -661,8 +729,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <label className="block">
                   <span className="font-bold text-slate-600">破産時の扱い</span>
                   <select
-                    disabled={tab === 'JOIN'}
-                    value={settings.bankruptcyMode}
+                    disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                    value={displayedSettings.bankruptcyMode}
                     onChange={(e) =>
                       updateSettings({
                         bankruptcyMode: e.target.value as LobbySettings['bankruptcyMode'],
@@ -677,8 +745,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <label className="block">
                   <span className="font-bold text-slate-600">ターン制限時間</span>
                   <select
-                    disabled={tab === 'JOIN'}
-                    value={settings.turnTimerSeconds}
+                    disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                    value={displayedSettings.turnTimerSeconds}
                     onChange={(e) =>
                       updateSettings({
                         turnTimerSeconds: Number(e.target.value) as 0 | 30 | 60,
