@@ -1,4 +1,5 @@
 import {
+  ALL_CATALOG_ITEMS,
   getArmor,
   getFieldItem,
   getFieldSpell,
@@ -12,6 +13,7 @@ import {
   JobId,
   PlayerState,
   PlayerStats,
+  TreasureRewardState,
 } from '../types/game';
 import {
   calculatePlayerNetWorth,
@@ -39,6 +41,74 @@ export function getEffectiveStats(player: PlayerState): PlayerStats {
 
 export function expForNextLevel(level: number): number {
   return Math.floor(45 + level * 28 + level * level * 4);
+}
+
+export function calculateCombatPower(player: PlayerState): number {
+  const eff = getEffectiveStats(player);
+  return Math.round(
+    eff.maxHp * 0.45 + eff.at * 2.4 + eff.df * 1.8 + eff.mg * 2.2 + eff.sp * 1.4,
+  );
+}
+
+export function getPowerRank(power: number): {
+  rank: 'D' | 'C' | 'B' | 'A' | 'S' | 'SS';
+  badgeClass: string;
+} {
+  if (power >= 240) return { rank: 'SS', badgeClass: 'bg-gradient-to-r from-amber-400 to-rose-500 text-white' };
+  if (power >= 185) return { rank: 'S', badgeClass: 'bg-amber-500 text-slate-950' };
+  if (power >= 140) return { rank: 'A', badgeClass: 'bg-rose-500 text-white' };
+  if (power >= 105) return { rank: 'B', badgeClass: 'bg-sky-500 text-white' };
+  if (power >= 75) return { rank: 'C', badgeClass: 'bg-emerald-500 text-white' };
+  return { rank: 'D', badgeClass: 'bg-slate-500 text-white' };
+}
+
+export function rollRandomTreasure(
+  state: GameState,
+  playerId: string,
+): { treasure: TreasureRewardState; nextRng: number } {
+  const player = state.players.find((p) => p.id === playerId)!;
+  let rng = state.rngState;
+  const typeRoll = randInt(rng, 1, 100);
+  rng = typeRoll.nextState;
+
+  if (typeRoll.value <= 20) {
+    const goldRoll = randInt(rng, 4, 9);
+    rng = goldRoll.nextState;
+    const gold = goldRoll.value * 100;
+    return {
+      nextRng: rng,
+      treasure: {
+        playerId,
+        itemId: null,
+        goldAmount: gold,
+        sellValue: gold,
+        headline: `黄金の財宝 ${gold}G！`,
+        description: `宝箱の中にはキラキラ輝く金貨 ${gold}G がぎっしり詰まっていた！`,
+      },
+    };
+  }
+
+  const maxTier = player.level >= 5 ? 3 : player.level >= 2 ? 2 : 1;
+  const candidates = ALL_CATALOG_ITEMS.filter((item) => {
+    if ('tier' in item) return item.tier <= maxTier;
+    return true;
+  });
+  const picked = pickOne(rng, candidates);
+  rng = picked.nextState;
+  const item = picked.value;
+  const sellVal = Math.floor(item.price * 0.6);
+
+  return {
+    nextRng: rng,
+    treasure: {
+      playerId,
+      itemId: item.id,
+      goldAmount: 0,
+      sellValue: sellVal,
+      headline: item.name,
+      description: item.flavor,
+    },
+  };
 }
 
 export function grantExpAndLevelUp(

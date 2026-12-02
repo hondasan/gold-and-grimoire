@@ -53,6 +53,7 @@ import {
   expForNextLevel,
   getEffectiveStats,
   grantExpAndLevelUp,
+  rollRandomTreasure,
   shouldOfferDarkLord,
   useFieldItem,
   useFieldSpell,
@@ -120,6 +121,8 @@ export function createInitialGameState(
       name: a.name,
       color: a.color,
       tileIds: [...a.tileIds],
+      labelX: a.labelX,
+      labelY: a.labelY,
       tradeDelta: 0,
       turnTradeDelta: 0,
       eventDelta: 0,
@@ -174,12 +177,14 @@ export function createInitialGameState(
   });
 
   const initial: GameState = {
-    version: 2,
+    version: 3,
     seq: 1,
     rngState: seed | 0 || 1234567,
     settings,
     mapId: mapDef.id,
     mapName: mapDef.name,
+    canvasWidth: mapDef.canvasWidth,
+    canvasHeight: mapDef.canvasHeight,
     diceMax: mapDef.diceMax,
     baseSalary: mapDef.baseSalary,
     turn: 1,
@@ -199,10 +204,13 @@ export function createInitialGameState(
     pendingVacantTileId: null,
     pendingEquipShopType: null,
     pendingChanceCard: null,
+    treasure: null,
     casino: null,
     battle: null,
+    battleResult: null,
     pvpRewardWinnerId: null,
     pvpRewardLoserId: null,
+    pvpRewardSummary: null,
     negotiation: null,
     liquidation: null,
     auction: null,
@@ -475,10 +483,13 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     pendingVacantTileId: null,
     pendingEquipShopType: null,
     pendingChanceCard: null,
+    treasure: null,
     casino: null,
     battle: null,
+    battleResult: null,
     pvpRewardWinnerId: null,
     pvpRewardLoserId: null,
+    pvpRewardSummary: null,
     negotiation: null,
     liquidation: null,
     auction: null,
@@ -813,8 +824,33 @@ function resolveLandingTile(
       const battled = initMonsterBattle(state, playerId, tile.monsterTier ?? 1, events);
       return {
         ...battled,
-        lastBannerText: `⚔️ ${player.name} がモンスターと遭遇！`,
+        lastBannerText:
+          battled.phase === 'BATTLE'
+            ? `⚔️ ${player.name} がモンスターと遭遇！`
+            : battled.lastBannerText,
       };
+    }
+
+    case 'TREASURE': {
+      const rolled = rollRandomTreasure(state, playerId);
+      const nextState: GameState = {
+        ...state,
+        rngState: rolled.nextRng,
+        phase: 'TREASURE_EVENT',
+        treasure: rolled.treasure,
+        lastBannerText: `🎁 ${player.name} が宝箱を見つけた！`,
+        logs: [...state.logs, `${player.name}は宝箱を見つけた！（${rolled.treasure.headline}）`],
+      };
+      events.push({
+        id: `evt_${state.seq}_treasure`,
+        type: 'INFO',
+        title: '宝箱発見！',
+        detail: `${player.name}: ${rolled.treasure.headline}`,
+        actorId: playerId,
+        floatingText: '🎁 宝箱!',
+        tileId: tile.id,
+      });
+      return nextState;
     }
 
     case 'ARMORY':
@@ -1047,6 +1083,29 @@ export function reduceGameState(
     };
   }
 
+  if (action.type === 'ACK_BATTLE_RESULT') {
+    if (state.phase !== 'BATTLE_RESULT' || !state.battleResult) return { state, events };
+    if (action.playerId !== state.battleResult.ackPlayerId) return { state, events };
+
+    const res = state.battleResult;
+    const base: GameState = { ...state, battleResult: null };
+    if (res.isPvp && !res.endedByFlee && res.winnerId && res.loserId) {
+      return {
+        state: {
+          ...base,
+          seq: state.seq + 1,
+          phase: 'PVP_REWARD',
+          pvpRewardWinnerId: res.winnerId,
+          pvpRewardLoserId: res.loserId,
+          lastBannerText: `🏆 ${res.winnerName} が戦利品を選択中…`,
+        },
+        events,
+      };
+    }
+    const done = advanceTurn(base, events);
+    return { state: { ...done, seq: state.seq + 1 }, events };
+  }
+
   if (action.type === 'PVP_REWARD_CHOICE') {
     if (state.phase !== 'PVP_REWARD' || action.playerId !== state.pvpRewardWinnerId) {
       return { state, events };
@@ -1062,8 +1121,19 @@ export function reduceGameState(
       },
       events,
     );
-    nextState = advanceTurn(nextState, events);
+    if (nextState.phase === 'TURN_END') {
+      nextState = advanceTurn(nextState, events);
+    }
     return { state: { ...nextState, seq: state.seq + 1 }, events };
+  }
+
+  if (action.type === 'ACK_PVP_REWARD_RESULT') {
+    if (state.phase !== 'PVP_REWARD_RESULT' || !state.pvpRewardSummary) {
+      return { state, events };
+    }
+    if (action.playerId !== state.pvpRewardSummary.ackPlayerId) return { state, events };
+    const done = advanceTurn({ ...state, pvpRewardSummary: null }, events);
+    return { state: { ...done, seq: state.seq + 1 }, events };
   }
 
   if (action.playerId !== currentPlayer.id) {
@@ -2110,9 +2180,78 @@ export function reduceGameState(
           }
           break;
         }
+        case 'OPEN_TREASURE': {
+          const rolled = rollRandomTreasure({ ...nextState, rngState: rng }, currentPlayer.id);
+          return {
+            state: {
+              ...nextState,
+              seq: state.seq + 1,
+              rngState: rolled.nextRng,
+              logs,
+              phase: 'TREASURE_EVENT',
+              treasure: rolled.treasure,
+              lastBannerText: `🎁 ${currentPlayer.name} が宝箱を開けた！`,
+            },
+            events,
+          };
+        }
       }
 
       nextState = { ...nextState, rngState: rng, logs };
+      const done = advanceTurn(nextState, events);
+      return { state: { ...done, seq: state.seq + 1 }, events };
+    }
+
+    case 'RESOLVE_TREASURE': {
+      if (state.phase !== 'TREASURE_EVENT' || !state.treasure) return { state, events };
+      const tr = state.treasure;
+      if (tr.playerId !== action.playerId) return { state, events };
+
+      let nextState: GameState = { ...state, treasure: null };
+      const logs = [...nextState.logs];
+      let banner = '';
+
+      if (!tr.itemId || action.mode === 'SELL') {
+        const gain = tr.itemId ? tr.sellValue : tr.goldAmount;
+        nextState.players = nextState.players.map((p) =>
+          p.id === currentPlayer.id ? { ...p, cash: p.cash + gain } : p,
+        );
+        banner = `🎁 ${currentPlayer.name} は宝箱から ${gain}G を獲得！`;
+        logs.push(`${currentPlayer.name}は宝箱を換金し、${gain}G を手に入れた！`);
+      } else {
+        const item = ITEM_BY_ID[tr.itemId];
+        if (item) {
+          let refund = 0;
+          const updated = { ...currentPlayer };
+          if (item.kind === 'WEAPON') {
+            if (updated.weaponId) refund = Math.floor((ITEM_BY_ID[updated.weaponId]?.price ?? 0) * 0.5);
+            updated.weaponId = item.id;
+          } else if (item.kind === 'ARMOR') {
+            if (updated.armorId) refund = Math.floor((ITEM_BY_ID[updated.armorId]?.price ?? 0) * 0.5);
+            updated.armorId = item.id;
+          } else if (item.kind === 'ATTACK_SPELL') {
+            updated.attackSpellId = item.id;
+          } else if (item.kind === 'DEFENSE_SPELL') {
+            updated.defenseSpellId = item.id;
+          } else if (item.kind === 'FIELD_SPELL' && updated.fieldSpells.length < 6) {
+            updated.fieldSpells = [...updated.fieldSpells, item.id];
+          } else if (item.kind === 'FIELD_ITEM' && updated.items.length < 8) {
+            updated.items = [...updated.items, item.id];
+          } else {
+            refund = tr.sellValue;
+          }
+          updated.cash += refund;
+          nextState.players = nextState.players.map((p) => (p.id === updated.id ? updated : p));
+          banner = `🎁 ${currentPlayer.name} が「${item.name}」を獲得！`;
+          logs.push(
+            `${currentPlayer.name}は宝箱から「${item.name}」を手に入れた！${
+              refund > 0 ? ` (+${refund}G)` : ''
+            }`,
+          );
+        }
+      }
+
+      nextState = { ...nextState, logs, lastBannerText: banner };
       const done = advanceTurn(nextState, events);
       return { state: { ...done, seq: state.seq + 1 }, events };
     }

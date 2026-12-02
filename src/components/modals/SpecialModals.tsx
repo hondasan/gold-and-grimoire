@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Crown, Flame, Gavel, Handshake, Sparkles } from 'lucide-react';
+import { Crown, Flame, Gavel, Gift, Handshake, Sparkles } from 'lucide-react';
 import { ITEM_BY_ID } from '../../data/items';
 import { calculatePlayerAssetBreakdown } from '../../engine/economy';
 import { GameAction, GameState, NegotiationOffer } from '../../types/game';
@@ -275,6 +275,78 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 className="py-3 rounded-2xl bg-slate-700 hover:bg-slate-600 font-bold text-sm"
               >
                 断る
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 4-B. ランダム宝箱オープンモーダル
+  if (state.phase === 'TREASURE_EVENT' && state.treasure) {
+    const tr = state.treasure;
+    const opener = state.players.find((p) => p.id === tr.playerId)!;
+    const canAct = controlledPlayerIds.includes(opener.id);
+    const item = tr.itemId ? ITEM_BY_ID[tr.itemId] : null;
+    let statBadge = '💰 財宝';
+    if (item?.kind === 'WEAPON') statBadge = `🗡 武器 / AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
+    if (item?.kind === 'ARMOR') statBadge = `🛡 防具 / DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
+    if (item?.kind === 'ATTACK_SPELL') statBadge = `🔥 攻撃魔法 / 威力${item.power}`;
+    if (item?.kind === 'DEFENSE_SPELL') statBadge = `🔮 防御魔法 / 軽減${Math.round(item.reductionRatio * 100)}%`;
+    if (item?.kind === 'FIELD_SPELL') statBadge = '✨ フィールド魔法';
+    if (item?.kind === 'FIELD_ITEM') statBadge = '🎒 アイテム';
+
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-gradient-to-b from-amber-950 via-slate-900 to-indigo-950 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 border-amber-400 text-center space-y-4">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-300 text-xs font-black">
+            <Gift className="w-4 h-4" /> TREASURE CHEST!
+          </div>
+          <div className="text-4xl animate-bounce">🎁</div>
+          <div>
+            <div className="text-[11px] font-bold text-sky-300">{statBadge}</div>
+            <h2 className="text-xl font-black text-amber-200 mt-1">{tr.headline}</h2>
+            <p className="text-xs text-slate-200 mt-1.5">{tr.description}</p>
+          </div>
+          {!canAct ? (
+            <div className="text-xs font-bold text-slate-300">
+              {opener.name} が宝箱の中身を確認しています…
+            </div>
+          ) : !item ? (
+            <button
+              type="button"
+              onClick={() =>
+                onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'EQUIP_OR_KEEP' })
+              }
+              className="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg"
+            >
+              受け取る（+{tr.goldAmount}G）
+            </button>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'EQUIP_OR_KEEP' })
+                }
+                className="py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white font-black text-xs shadow-lg"
+              >
+                {item.kind === 'WEAPON' ||
+                item.kind === 'ARMOR' ||
+                item.kind === 'ATTACK_SPELL' ||
+                item.kind === 'DEFENSE_SPELL'
+                  ? '装備する！(旧装備は下取り)'
+                  : '手に入れる！'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'SELL' })
+                }
+                className="py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg"
+              >
+                売却して換金 (+{tr.sellValue}G)
               </button>
             </div>
           )}

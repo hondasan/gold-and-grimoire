@@ -24,10 +24,10 @@ export const CHANCE_CARDS: ChanceCardDef[] = [
   },
   {
     id: 'cc_04',
-    title: '特別資産課税',
-    description: '資産に応じて税金が発生！ 400G を支払う。',
-    effect: 'LOSE_CASH',
-    value: 400,
+    title: '伝説の宝箱発見！',
+    description: '道端の隠し部屋から輝く宝箱を見つけた！武器や防具が手に入るかも！',
+    effect: 'OPEN_TREASURE',
+    value: 1,
   },
   {
     id: 'cc_05',
@@ -129,9 +129,9 @@ export const CHANCE_CARDS: ChanceCardDef[] = [
   },
   {
     id: 'cc_19',
-    title: '強敵の乱入！',
-    description: '手強いモンスターが現れた！勝てば高額報酬！',
-    effect: 'FORCE_MONSTER',
+    title: '隠された武具庫',
+    description: '古いギルドの宝箱を開けた！ランダムな装備・魔法を獲得！',
+    effect: 'OPEN_TREASURE',
     value: 2,
   },
   {
@@ -192,10 +192,10 @@ export const CHANCE_CARDS: ChanceCardDef[] = [
   },
   {
     id: 'cc_28',
-    title: '魔導書の発掘',
-    description: 'フィールド魔法を1つ拾った！',
-    effect: 'GAIN_FIELD_SPELL',
-    value: 1,
+    title: '古の魔導宝箱',
+    description: '封印された宝箱が開いた！貴重な装備やアイテムを手に入れよう！',
+    effect: 'OPEN_TREASURE',
+    value: 2,
   },
   {
     id: 'cc_29',

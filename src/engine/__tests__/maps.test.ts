@@ -17,6 +17,23 @@ describe('Map Definitions Integrity', () => {
       const marks = new Set(map.tiles.filter((t) => t.type === 'MARK').map((t) => t.mark));
       expect(marks.size).toBe(4);
 
+      // 宝箱マスが2個以上ある
+      const treasures = map.tiles.filter((t) => t.type === 'TREASURE');
+      expect(treasures.length).toBeGreaterThanOrEqual(2);
+
+      // 全タイルの中心間距離が 92px 以上（重なりゼロ保証）
+      for (let i = 0; i < map.tiles.length; i++) {
+        for (let j = i + 1; j < map.tiles.length; j++) {
+          const a = map.tiles[i];
+          const b = map.tiles[j];
+          const dist = Math.hypot(a.x - b.x, a.y - b.y);
+          expect(
+            dist,
+            `Tiles ${a.id} and ${b.id} in ${map.id} too close (${dist.toFixed(1)}px)`,
+          ).toBeGreaterThanOrEqual(92);
+        }
+      }
+
       // 双方向＆存在ノードチェック
       for (const tile of map.tiles) {
         expect(tile.neighbors.length).toBeGreaterThan(0);

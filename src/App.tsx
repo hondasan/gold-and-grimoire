@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Gauge, HelpCircle, LogOut, Trophy } from 'lucide-react';
+import { Dices, Gauge, HelpCircle, LogOut, Trophy } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { ActionDock } from './components/ActionDock';
 import { BoardView, FloatingPopup } from './components/BoardView';
@@ -62,6 +62,8 @@ export function App() {
   const [showHelpGuide, setShowHelpGuide] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState(false);
+  const [showYourTurnBanner, setShowYourTurnBanner] = useState(false);
+  const prevTurnKeyRef = useRef<string>('');
   const [tileSelectPrompt, setTileSelectPrompt] = useState<{
     prompt: string;
     callback: (tileId: string) => void;
@@ -257,7 +259,57 @@ export function App() {
     transportRef.current?.setSpeed?.(next);
   };
 
-  if (!gameState) {
+  const controlledPlayerIds = !gameState
+    ? []
+    : roomStatus?.mode === 'CLIENT'
+      ? roomStatus.myPlayerId
+        ? [roomStatus.myPlayerId]
+        : []
+      : roomStatus?.mode === 'HOST'
+        ? ['p1']
+        : gameState.players.filter((p) => !p.isCpu).map((p) => p.id);
+
+  const currentPlayer = gameState ? gameState.players[gameState.currentPlayerIndex] : undefined;
+  const isMyTurn = Boolean(currentPlayer && controlledPlayerIds.includes(currentPlayer.id));
+  const isMyPreRoll = Boolean(gameState && isMyTurn && gameState.phase === 'PRE_ROLL');
+  const anySubModalOpen =
+    showStockBoard ||
+    showStockSellModal ||
+    showMagicItemModal ||
+    showNegotiationBuilder ||
+    showHelpGuide ||
+    Boolean(inspectedPlayerId);
+
+  // 「YOUR TURN!」開始演出トリガー
+  useEffect(() => {
+    if (!gameState) return;
+    const key = `${gameState.turn}_${currentPlayer?.id}_${gameState.phase}`;
+    if (isMyPreRoll && prevTurnKeyRef.current !== key) {
+      prevTurnKeyRef.current = key;
+      setShowYourTurnBanner(true);
+      const t = window.setTimeout(() => setShowYourTurnBanner(false), 950);
+      return () => window.clearTimeout(t);
+    }
+    if (!isMyPreRoll) {
+      prevTurnKeyRef.current = key;
+    }
+  }, [gameState, currentPlayer?.id, isMyPreRoll]);
+
+  // Spaceキーで一発サイコロ振り
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && isMyPreRoll && !anySubModalOpen && currentPlayer) {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        e.preventDefault();
+        dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMyPreRoll, anySubModalOpen, currentPlayer?.id]);
+
+  if (!gameState || !currentPlayer) {
     return (
       <LobbyScreen
         initialRoomCodeFromUrl={initialRoomCode}
@@ -281,22 +333,14 @@ export function App() {
     );
   }
 
-  const controlledPlayerIds =
-    roomStatus?.mode === 'CLIENT'
-      ? roomStatus.myPlayerId
-        ? [roomStatus.myPlayerId]
-        : []
-      : roomStatus?.mode === 'HOST'
-        ? ['p1']
-        : gameState.players.filter((p) => !p.isCpu).map((p) => p.id);
-
-  const currentPlayer = gameState.players[gameState.currentPlayerIndex];
-  const isMyTurn = controlledPlayerIds.includes(currentPlayer?.id);
-
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-sky-100">
-      {/* スリム上部ヘッダー */}
-      <header className="bg-gradient-to-r from-indigo-800 via-sky-700 to-indigo-900 text-white px-2.5 py-1 flex items-center justify-between gap-2 text-xs shrink-0 shadow">
+    <div
+      className={`h-screen w-screen flex flex-col overflow-hidden bg-slate-950 ${
+        isMyTurn ? 'ring-inset ring-4 ring-amber-400/70' : ''
+      }`}
+    >
+      {/* 濃紺×ゴールドRPGヘッダー */}
+      <header className="bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-950 text-white border-b border-amber-500/40 px-2.5 py-1 flex items-center justify-between gap-2 text-xs shrink-0 shadow">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-black text-xs sm:text-sm truncate">🎲 {gameState.mapName}</span>
           <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 font-bold text-[11px]">
@@ -364,6 +408,10 @@ export function App() {
       <main className="relative flex-1 min-h-0">
         <BoardView
           state={gameState}
+          isMyPreRoll={isMyPreRoll}
+          onRollDice={() =>
+            dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
+          }
           canChooseBranch={
             isMyTurn &&
             gameState.phase === 'MOVING' &&
@@ -388,7 +436,7 @@ export function App() {
 
         {/* 上部中央の大型状況テロップバナー */}
         <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92vw]">
-          <div className="bg-slate-900/85 backdrop-blur-md text-white px-4 py-1.5 rounded-full shadow-lg border border-white/25 text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2">
+          <div className="bg-slate-950/90 backdrop-blur-md text-white px-4 py-1.5 rounded-full shadow-xl border-2 border-amber-400/70 text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2">
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0"
               style={{ backgroundColor: currentPlayer?.color }}
@@ -396,6 +444,39 @@ export function App() {
             <span className="truncate">{gameState.lastBannerText}</span>
           </div>
         </div>
+
+        {/* 盤面中央下の大型フローティングサイコロボタン（カーソル移動不要＋Spaceキー対応） */}
+        {isMyPreRoll && !anySubModalOpen && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30">
+            <button
+              type="button"
+              onClick={() =>
+                dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
+              }
+              className="px-7 py-3.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-slate-950 font-black text-base sm:text-lg shadow-[0_8px_28px_rgba(251,191,36,0.65)] border-2 border-white flex items-center gap-2.5 transition transform hover:scale-105 active:scale-95 animate-pop-bounce"
+            >
+              <Dices className="w-6 h-6" />
+              <span>サイコロを振る！</span>
+              <span className="hidden sm:inline text-xs font-black px-2 py-0.5 rounded-full bg-slate-950/15">
+                Space
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* YOUR TURN! 開始フラッシュ */}
+        {showYourTurnBanner && (
+          <div className="fixed inset-x-0 top-1/2 -translate-y-1/2 z-50 pointer-events-none flex justify-center">
+            <div className="animate-pop-bounce bg-gradient-to-r from-slate-950/95 via-indigo-950/95 to-slate-950/95 border-y-4 border-amber-400 px-10 py-4 rounded-2xl shadow-2xl text-center">
+              <div className="font-display font-black text-2xl sm:text-3xl tracking-widest text-amber-300">
+                YOUR TURN!
+              </div>
+              <div className="text-xs sm:text-sm font-bold text-white mt-0.5">
+                {currentPlayer?.name} のターンです
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* マス選択プロンプト */}
         {tileSelectPrompt && (

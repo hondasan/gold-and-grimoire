@@ -9,7 +9,7 @@ import {
   ITEM_BY_ID,
 } from '../../data/items';
 import { getActiveBattleActorIds } from '../../engine/battle';
-import { getEffectiveStats } from '../../engine/rpg';
+import { calculateCombatPower, getEffectiveStats, getPowerRank } from '../../engine/rpg';
 import {
   BattleAttackCommand,
   BattleDefenseCommand,
@@ -30,6 +30,126 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   onDispatch,
 }) => {
   const [selectedTitle, setSelectedTitle] = useState(PRANK_TITLES[0]);
+
+  // 0-A. バトル決着リザルト画面（急に終わらないための確認画面）
+  if (state.phase === 'BATTLE_RESULT' && state.battleResult) {
+    const res = state.battleResult;
+    const canAck = controlledPlayerIds.includes(res.ackPlayerId);
+    const ackPlayer = state.players.find((p) => p.id === res.ackPlayerId);
+    const isAckWinner = res.winnerId === res.ackPlayerId;
+    const winnerPlayer = res.winnerId
+      ? state.players.find((p) => p.id === res.winnerId)
+      : null;
+
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div
+          className={`rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 text-center space-y-4 ${
+            res.endedByFlee
+              ? 'bg-slate-900 border-slate-400 text-white'
+              : isAckWinner
+                ? 'bg-gradient-to-b from-indigo-950 via-slate-900 to-amber-950/80 border-amber-400 text-white'
+                : 'bg-gradient-to-b from-slate-900 to-rose-950/90 border-rose-500 text-white'
+          }`}
+        >
+          <div className="text-xs font-black tracking-widest uppercase text-amber-300">
+            {res.endedByFlee ? 'ESCAPE' : isAckWinner ? 'VICTORY!' : 'DEFEAT...'}
+          </div>
+          <h2 className="text-2xl font-black">
+            {res.endedByFlee
+              ? '💨 戦場から離脱した'
+              : isAckWinner
+                ? `🏆 ${res.winnerName} の勝利！`
+                : `💀 ${res.loserName} は敗北した…`}
+          </h2>
+
+          {winnerPlayer && (
+            <div className="flex justify-center">
+              <CharPortrait characterId={winnerPlayer.characterId} size="lg" />
+            </div>
+          )}
+
+          <div className="bg-slate-950/70 rounded-2xl p-3 border border-white/15 text-xs space-y-1.5">
+            <div className="font-bold text-sky-200">{res.lastLogNote}</div>
+            <div className="text-amber-300 font-black">{res.damageSummary}</div>
+            {(res.rewardGold > 0 || res.bountyGold > 0 || res.rewardExp > 0) && (
+              <div className="pt-1 border-t border-white/10 text-emerald-300 font-black">
+                {res.rewardGold > 0 && `獲得: +${res.rewardGold}G `}
+                {res.bountyGold > 0 && `懸賞金: +${res.bountyGold}G `}
+                {res.rewardExp > 0 && `EXP: +${res.rewardExp}`}
+              </div>
+            )}
+            {res.droppedItemName && (
+              <div className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black">
+                🎁 ドロップ獲得: {res.droppedItemName}
+              </div>
+            )}
+            {!isAckWinner && !res.endedByFlee && (
+              <div className="text-rose-300 font-bold">
+                {res.isPvp ? 'このあと勝者による戦利品選択へ進みます…' : 'HPが0になった場合は銀行で1ターン休みになります。'}
+              </div>
+            )}
+          </div>
+
+          {canAck ? (
+            <button
+              type="button"
+              onClick={() =>
+                onDispatch({ type: 'ACK_BATTLE_RESULT', playerId: res.ackPlayerId })
+              }
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg"
+            >
+              {res.isPvp && !res.endedByFlee ? '次へ（戦利品フェーズ）' : 'OK（次へ進む）'}
+            </button>
+          ) : (
+            <div className="text-xs font-bold text-slate-300">
+              {ackPlayer?.name ?? ''} が確認しています…
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 0-B. PvP略奪レポート画面（負けたあと何を取られたか明確に確認）
+  if (state.phase === 'PVP_REWARD_RESULT' && state.pvpRewardSummary) {
+    const sum = state.pvpRewardSummary;
+    const canAck = controlledPlayerIds.includes(sum.ackPlayerId);
+    const isLoserViewing = sum.ackPlayerId === sum.loserId;
+
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div
+          className={`rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 text-center space-y-4 ${
+            isLoserViewing
+              ? 'bg-gradient-to-b from-slate-900 to-rose-950 border-rose-400 text-white'
+              : 'bg-gradient-to-b from-slate-900 to-indigo-950 border-amber-400 text-white'
+          }`}
+        >
+          <div className="text-xs font-black tracking-widest text-rose-300">
+            {isLoserViewing ? '戦利品を奪われた…' : '戦利品を獲得！'}
+          </div>
+          <h2 className="text-xl font-black">{sum.title}</h2>
+          <p className="text-sm text-sky-100 bg-slate-950/60 p-3 rounded-2xl border border-white/15">
+            {sum.detail}
+          </p>
+          {canAck ? (
+            <button
+              type="button"
+              onClick={() =>
+                onDispatch({ type: 'ACK_PVP_REWARD_RESULT', playerId: sum.ackPlayerId })
+              }
+              className="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg"
+            >
+              確認した
+            </button>
+          ) : (
+            <div className="text-xs font-bold text-slate-300">確認待ち…</div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (state.phase === 'PVP_REWARD' && state.pvpRewardWinnerId && state.pvpRewardLoserId) {
     const winner = state.players.find((p) => p.id === state.pvpRewardWinnerId)!;
@@ -174,6 +294,12 @@ export const BattleModal: React.FC<BattleModalProps> = ({
 
   const atkWeapon = getWeapon(playerA.weaponId);
   const atkArmor = getArmor(playerA.armorId);
+  const powA = calculateCombatPower(playerA);
+  const rankA = getPowerRank(powA);
+  const powB = playerB
+    ? calculateCombatPower(playerB)
+    : Math.round(statsB.maxHp * 0.45 + statsB.at * 2.4 + statsB.df * 1.8 + statsB.mg * 2.2 + statsB.sp * 1.4);
+  const rankB = getPowerRank(powB);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
@@ -200,7 +326,12 @@ export const BattleModal: React.FC<BattleModalProps> = ({
               size="lg"
               isDarkLord={playerA.darkLordTurns > 0}
             />
-            <div className="font-black text-sm">{playerA.name}</div>
+            <div className="font-black text-sm flex items-center gap-1.5">
+              <span>{playerA.name}</span>
+              <span className={`px-1.5 rounded text-[10px] font-black ${rankA.badgeClass}`}>
+                ⚔{powA}({rankA.rank})
+              </span>
+            </div>
             <div className="w-full max-w-[160px] space-y-0.5">
               <div className="flex justify-between text-[11px] font-bold text-emerald-300">
                 <span>HP</span>
@@ -239,8 +370,11 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                 <span className="text-[10px] font-black text-rose-300 mt-1">MONSTER</span>
               </div>
             )}
-            <div className="font-black text-sm">
-              {playerB ? playerB.name : b.monster?.name}
+            <div className="font-black text-sm flex items-center gap-1.5">
+              <span>{playerB ? playerB.name : b.monster?.name}</span>
+              <span className={`px-1.5 rounded text-[10px] font-black ${rankB.badgeClass}`}>
+                ⚔{powB}({rankB.rank})
+              </span>
             </div>
             <div className="w-full max-w-[160px] space-y-0.5">
               <div className="flex justify-between text-[11px] font-bold text-rose-300">

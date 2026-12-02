@@ -9,82 +9,89 @@ function t(
   neighbors: string[],
   extra: Partial<TileState> = {},
 ): TileState {
-  return {
-    id,
-    type,
-    name,
-    x,
-    y,
-    neighbors,
-    ...extra,
-  };
+  return { id, type, name, x, y, neighbors, ...extra };
 }
 
-// 初級マップ: サンライト・リング (36マス)
-// 外周26マス (s0..s25) + 中央クロス10マス (c0..c9)
+// 初級マップ: クローバー・タウン (47マス・1200x780直交グリッド)
+// いたスト定番「中央銀行＋4ブロック十字ループ型」
 export const SUNLIGHT_RING_MAP: MapDefinition = {
   id: 'sunlight_ring',
-  name: 'サンライト・リング',
+  name: 'クローバー・タウン',
   difficulty: '初級',
-  description: '見通しの良い8の字リング型マップ。初めてでも株とバトルの基本が掴みやすい構成。',
+  description: '4つの街区が中央銀行を取り囲む王道四つ葉マップ。4方面のマークを巡って着実に稼ごう。',
   diceMax: 6,
-  baseSalary: 600,
+  baseSalary: 650,
+  canvasWidth: 1200,
+  canvasHeight: 780,
   recommendedTargetWorth: {
     SHORT: 12000,
     STANDARD: 18000,
     LONG: 28000,
   },
   areas: [
-    { id: 'area_dawn', name: '夜明け通り', color: '#f59e0b', tileIds: ['s1', 's2', 's3'] },
-    { id: 'area_emerald', name: '翠玉広場', color: '#10b981', tileIds: ['s5', 's6', 's8'] },
-    { id: 'area_azure', name: '蒼海ポート', color: '#0ea5e9', tileIds: ['s10', 's11', 's12'] },
-    { id: 'area_ruby', name: '紅蓮バザール', color: '#ef4444', tileIds: ['s15', 's16', 's17'] },
-    { id: 'area_violet', name: '星影アーケード', color: '#8b5cf6', tileIds: ['s20', 's21', 's22'] },
-    { id: 'area_crown', name: '王都プロムナード', color: '#ec4899', tileIds: ['c1', 'c2', 'c7', 'c8'] },
+    { id: 'area_dawn', name: '北西・夜明け街', color: '#f59e0b', tileIds: ['nw_se', 'nw_s2', 'nw_n1', 'nw_n2'], labelX: 280, labelY: 190 },
+    { id: 'area_emerald', name: '北東・翠玉街', color: '#10b981', tileIds: ['ne_sw', 'ne_s1', 'ne_n1', 'ne_n2'], labelX: 920, labelY: 190 },
+    { id: 'area_azure', name: '南東・蒼海街', color: '#0ea5e9', tileIds: ['se_nw', 'se_n1', 'se_s1', 'se_s2'], labelX: 920, labelY: 590 },
+    { id: 'area_ruby', name: '南西・紅蓮街', color: '#ef4444', tileIds: ['sw_ne', 'sw_n2', 'sw_s1', 'sw_s2'], labelX: 280, labelY: 590 },
+    { id: 'area_violet', name: '中央北・星影通り', color: '#8b5cf6', tileIds: ['nw_e', 'ne_w'], labelX: 600, labelY: 190 },
+    { id: 'area_crown', name: '中央南・王都通り', color: '#ec4899', tileIds: ['sw_e', 'se_w'], labelX: 600, labelY: 590 },
   ],
   tiles: [
-    // 上辺左→右 (y=80)
-    t('s0', 'BANK', '中央銀行', 500, 80, ['s25', 's1', 'c0']),
-    t('s1', 'SHOP', 'サンライズカフェ', 605, 80, ['s0', 's2'], { areaId: 'area_dawn', basePrice: 220, shopValue: 220 }),
-    t('s2', 'SHOP', '朝露ベーカリー', 710, 80, ['s1', 's3'], { areaId: 'area_dawn', basePrice: 240, shopValue: 240 }),
-    t('s3', 'SHOP', '黄金時計店', 815, 80, ['s2', 's4'], { areaId: 'area_dawn', basePrice: 260, shopValue: 260 }),
-    t('s4', 'MARK', 'スペードの碑', 915, 115, ['s3', 's5'], { mark: 'SPADE' }),
-    // 右辺上→下 (x=920)
-    t('s5', 'SHOP', '緑陰の宿屋', 920, 210, ['s4', 's6'], { areaId: 'area_emerald', basePrice: 280, shopValue: 280 }),
-    t('s6', 'SHOP', '森の薬草店', 920, 305, ['s5', 's7'], { areaId: 'area_emerald', basePrice: 300, shopValue: 300 }),
-    t('s7', 'MONSTER', '東の荒野', 920, 395, ['s6', 's8', 'c9'], { monsterTier: 1 }),
-    t('s8', 'SHOP', 'エメラルド商会', 920, 485, ['s7', 's9'], { areaId: 'area_emerald', basePrice: 320, shopValue: 320 }),
-    t('s9', 'CHANCE', 'チャンス広場', 915, 575, ['s8', 's10']),
-    // 下辺右→左 (y=600)
-    t('s10', 'SHOP', '潮風の酒場', 815, 600, ['s9', 's11'], { areaId: 'area_azure', basePrice: 340, shopValue: 340 }),
-    t('s11', 'SHOP', '蒼海造船所', 710, 600, ['s10', 's12'], { areaId: 'area_azure', basePrice: 360, shopValue: 360 }),
-    t('s12', 'SHOP', '真珠ギャラリー', 605, 600, ['s11', 's13'], { areaId: 'area_azure', basePrice: 380, shopValue: 380 }),
-    t('s13', 'MARK', 'ハートの碑', 500, 600, ['s12', 's14', 'c4'], { mark: 'HEART' }),
-    t('s14', 'CASINO', '太陽のカジノ', 395, 600, ['s13', 's15']),
-    t('s15', 'SHOP', 'スパイス市場', 290, 600, ['s14', 's16'], { areaId: 'area_ruby', basePrice: 400, shopValue: 400 }),
-    t('s16', 'SHOP', '紅蓮鍛冶工房', 185, 600, ['s15', 's17'], { areaId: 'area_ruby', basePrice: 420, shopValue: 420 }),
-    t('s17', 'SHOP', 'ルビー宝石堂', 85, 575, ['s16', 's18'], { areaId: 'area_ruby', basePrice: 440, shopValue: 440 }),
-    // 左辺下→上 (x=80)
-    t('s18', 'ARMORY', '黒鉄の武具店', 80, 485, ['s17', 's19']),
-    t('s19', 'MARK', 'ダイヤの碑', 80, 395, ['s18', 's20', 'c5'], { mark: 'DIAMOND' }),
-    t('s20', 'SHOP', '星影書店', 80, 305, ['s19', 's21'], { areaId: 'area_violet', basePrice: 460, shopValue: 460 }),
-    t('s21', 'SHOP', '夢見の雑貨屋', 80, 210, ['s20', 's22'], { areaId: 'area_violet', basePrice: 480, shopValue: 480 }),
-    t('s22', 'SHOP', '紫水晶の館', 85, 115, ['s21', 's23'], { areaId: 'area_violet', basePrice: 500, shopValue: 500 }),
-    // 上辺左→中央
-    t('s23', 'STOCK', '王都証券取引所', 185, 80, ['s22', 's24']),
-    t('s24', 'MONSTER', '北西の関門', 290, 80, ['s23', 's25'], { monsterTier: 1 }),
-    t('s25', 'VACANT', '北の空き地', 395, 80, ['s24', 's0']),
-    // 中央縦ライン (x=500)
-    t('c0', 'CHANCE', '王都チャンス', 500, 175, ['s0', 'c1']),
-    t('c1', 'SHOP', '大通りブティック', 500, 260, ['c0', 'c2'], { areaId: 'area_crown', basePrice: 520, shopValue: 520 }),
-    t('c2', 'SHOP', '王立劇場', 500, 340, ['c1', 'c6', 'c7', 'c3'], { areaId: 'area_crown', basePrice: 560, shopValue: 560 }),
-    t('c3', 'VACANT', '南の空き地', 500, 430, ['c2', 'c4']),
-    t('c4', 'ARCANE_SHOP', '星詠みの魔導書屋', 500, 515, ['c3', 's13']),
-    // 中央横ライン (y=340)
-    t('c5', 'MONSTER', '西の迷宮', 210, 365, ['s19', 'c6'], { monsterTier: 2 }),
-    t('c6', 'MARK', 'クラブの碑', 355, 340, ['c5', 'c2'], { mark: 'CLUB' }),
-    t('c7', 'SHOP', '星天レストラン', 645, 340, ['c2', 'c8'], { areaId: 'area_crown', basePrice: 540, shopValue: 540 }),
-    t('c8', 'SHOP', '黄金百貨店', 775, 340, ['c7', 'c9'], { areaId: 'area_crown', basePrice: 600, shopValue: 600 }),
-    t('c9', 'CHANCE', '東の分岐広場', 835, 395, ['c8', 's7']),
+    // 中央銀行＆十字ハブ・外周ブリッジ (7マス)
+    t('bank', 'BANK', '中央銀行', 600, 390, ['hub_n', 'hub_s']),
+    t('hub_n', 'CHANCE', '北の中央広場', 600, 290, ['bank', 'nw_se', 'ne_sw']),
+    t('hub_s', 'CHANCE', '南の中央広場', 600, 490, ['bank', 'sw_ne', 'se_nw']),
+    t('br_n', 'STOCK', '王都証券取引所', 600, 90, ['nw_ne', 'ne_nw']),
+    t('br_s', 'CASINO', '太陽のカジノ', 600, 690, ['sw_se', 'se_sw']),
+    t('br_w', 'ARMORY', '名匠の武具屋', 100, 390, ['nw_sw', 'sw_nw']),
+    t('br_e', 'ARCANE_SHOP', '星詠み魔導書屋', 1100, 390, ['ne_se', 'se_ne']),
+
+    // 北西ブロック (10マス) - 最奥に SPADE
+    t('nw_se', 'SHOP', 'サンライズカフェ', 460, 290, ['hub_n', 'nw_s2', 'nw_e'], { areaId: 'area_dawn', basePrice: 220, shopValue: 220 }),
+    t('nw_s2', 'SHOP', '朝露ベーカリー', 340, 290, ['nw_se', 'nw_s1'], { areaId: 'area_dawn', basePrice: 240, shopValue: 240 }),
+    t('nw_s1', 'MONSTER', '北西の関門', 220, 290, ['nw_s2', 'nw_sw'], { monsterTier: 1 }),
+    t('nw_sw', 'VACANT', '西の空き地', 100, 290, ['nw_s1', 'nw_w', 'br_w']),
+    t('nw_w', 'TREASURE', '夜明けの宝箱', 100, 190, ['nw_sw', 'nw_nw']),
+    t('nw_nw', 'MARK', 'スペードの碑', 100, 90, ['nw_w', 'nw_n1'], { mark: 'SPADE' }),
+    t('nw_n1', 'SHOP', '黄金時計店', 220, 90, ['nw_nw', 'nw_n2'], { areaId: 'area_dawn', basePrice: 260, shopValue: 260 }),
+    t('nw_n2', 'SHOP', 'ひだまり書店', 340, 90, ['nw_n1', 'nw_ne'], { areaId: 'area_dawn', basePrice: 280, shopValue: 280 }),
+    t('nw_ne', 'HOLIDAY', '木漏れ日の休憩所', 460, 90, ['nw_n2', 'nw_e', 'br_n']),
+    t('nw_e', 'SHOP', '星影ブティック', 460, 190, ['nw_ne', 'nw_se'], { areaId: 'area_violet', basePrice: 460, shopValue: 460 }),
+
+    // 北東ブロック (10マス) - 最奥に HEART
+    t('ne_sw', 'SHOP', '緑陰の宿屋', 740, 290, ['hub_n', 'ne_s1', 'ne_w'], { areaId: 'area_emerald', basePrice: 280, shopValue: 280 }),
+    t('ne_s1', 'SHOP', '森の薬草店', 860, 290, ['ne_sw', 'ne_s2'], { areaId: 'area_emerald', basePrice: 300, shopValue: 300 }),
+    t('ne_s2', 'TREASURE', '翠玉の宝箱', 980, 290, ['ne_s1', 'ne_se'], {}),
+    t('ne_se', 'CHANCE', '東風の広場', 1100, 290, ['ne_s2', 'ne_e', 'br_e']),
+    t('ne_e', 'MONSTER', '東の荒野', 1100, 190, ['ne_se', 'ne_ne'], { monsterTier: 1 }),
+    t('ne_ne', 'MARK', 'ハートの碑', 1100, 90, ['ne_e', 'ne_n2'], { mark: 'HEART' }),
+    t('ne_n2', 'SHOP', 'エメラルド商会', 980, 90, ['ne_ne', 'ne_n1'], { areaId: 'area_emerald', basePrice: 320, shopValue: 320 }),
+    t('ne_n1', 'SHOP', '翠風ベーカリー', 860, 90, ['ne_n2', 'ne_nw'], { areaId: 'area_emerald', basePrice: 340, shopValue: 340 }),
+    t('ne_nw', 'VACANT', '北東の空き地', 740, 90, ['ne_n1', 'ne_w', 'br_n']),
+    t('ne_w', 'SHOP', '王立劇場', 740, 190, ['ne_nw', 'ne_sw'], { areaId: 'area_violet', basePrice: 500, shopValue: 500 }),
+
+    // 南東ブロック (10マス) - 最奥に DIAMOND
+    t('se_nw', 'SHOP', '潮風の酒場', 740, 490, ['hub_s', 'se_n1', 'se_w'], { areaId: 'area_azure', basePrice: 340, shopValue: 340 }),
+    t('se_n1', 'SHOP', '蒼海造船所', 860, 490, ['se_nw', 'se_n2'], { areaId: 'area_azure', basePrice: 360, shopValue: 360 }),
+    t('se_n2', 'MONSTER', '湾岸の魔窟', 980, 490, ['se_n1', 'se_ne'], { monsterTier: 2 }),
+    t('se_ne', 'VACANT', '東港の空き地', 1100, 490, ['se_n2', 'se_e', 'br_e']),
+    t('se_e', 'TREASURE', '蒼海の宝箱', 1100, 590, ['se_ne', 'se_se']),
+    t('se_se', 'MARK', 'ダイヤの碑', 1100, 690, ['se_e', 'se_s2'], { mark: 'DIAMOND' }),
+    t('se_s2', 'SHOP', '真珠ギャラリー', 980, 690, ['se_se', 'se_s1'], { areaId: 'area_azure', basePrice: 380, shopValue: 380 }),
+    t('se_s1', 'SHOP', 'サファイアホテル', 860, 690, ['se_s2', 'se_sw'], { areaId: 'area_azure', basePrice: 400, shopValue: 400 }),
+    t('se_sw', 'CHANCE', '南東チャンス', 740, 690, ['se_s1', 'se_w', 'br_s']),
+    t('se_w', 'SHOP', '星天レストラン', 740, 590, ['se_sw', 'se_nw'], { areaId: 'area_crown', basePrice: 520, shopValue: 520 }),
+
+    // 南西ブロック (10マス) - 最奥に CLUB
+    t('sw_ne', 'SHOP', 'スパイス市場', 460, 490, ['hub_s', 'sw_n2', 'sw_e'], { areaId: 'area_ruby', basePrice: 400, shopValue: 400 }),
+    t('sw_n2', 'SHOP', '紅蓮鍛冶工房', 340, 490, ['sw_ne', 'sw_n1'], { areaId: 'area_ruby', basePrice: 420, shopValue: 420 }),
+    t('sw_n1', 'TREASURE', '紅蓮の宝箱', 220, 490, ['sw_n2', 'sw_nw']),
+    t('sw_nw', 'CHANCE', '西風の広場', 100, 490, ['sw_n1', 'sw_w', 'br_w']),
+    t('sw_w', 'MONSTER', '西の迷宮', 100, 590, ['sw_nw', 'sw_sw'], { monsterTier: 2 }),
+    t('sw_sw', 'MARK', 'クラブの碑', 100, 690, ['sw_w', 'sw_s1'], { mark: 'CLUB' }),
+    t('sw_s1', 'SHOP', 'ルビー宝石堂', 220, 690, ['sw_sw', 'sw_s2'], { areaId: 'area_ruby', basePrice: 440, shopValue: 440 }),
+    t('sw_s2', 'SHOP', 'ガーネット亭', 340, 690, ['sw_s1', 'sw_se'], { areaId: 'area_ruby', basePrice: 460, shopValue: 460 }),
+    t('sw_se', 'VACANT', '南西の空き地', 460, 690, ['sw_s2', 'sw_e', 'br_s']),
+    t('sw_e', 'SHOP', '黄金百貨店', 460, 590, ['sw_se', 'sw_ne'], { areaId: 'area_crown', basePrice: 560, shopValue: 560 }),
   ],
 };

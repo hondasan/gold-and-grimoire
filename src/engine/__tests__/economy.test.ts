@@ -70,13 +70,13 @@ function makeTestState() {
 describe('Economy & Stock System', () => {
   it('increases shop fee with chain multiplier and distributes 20% dividends to shareholders', () => {
     let state = makeTestState();
-    // P1 owns s1, s2 in area_dawn
-    state.tiles.s1 = { ...state.tiles.s1, ownerId: 'p1', shopValue: 300 };
+    // P1 owns nw_se, nw_s2 in area_dawn
+    state.tiles.nw_se = { ...state.tiles.nw_se, ownerId: 'p1', shopValue: 300 };
     expect(getChainMultiplier(1)).toBe(1.0);
-    const fee1 = getShopFee(state, state.tiles.s1, 1500);
+    const fee1 = getShopFee(state, state.tiles.nw_se, 1500);
 
-    state.tiles.s2 = { ...state.tiles.s2, ownerId: 'p1', shopValue: 300 };
-    const fee2 = getShopFee(state, state.tiles.s1, 1500);
+    state.tiles.nw_s2 = { ...state.tiles.nw_s2, ownerId: 'p1', shopValue: 300 };
+    const fee2 = getShopFee(state, state.tiles.nw_se, 1500);
     expect(fee2).toBeGreaterThan(fee1);
 
     // P2 holds 10 shares of area_dawn
@@ -100,35 +100,35 @@ describe('Economy & Stock System', () => {
     expect(state.areas[areaId].stockPrice).toBeLessThan(peakedPrice);
 
     // Curse shop in area_dawn using field spell
-    state.tiles.s1 = { ...state.tiles.s1, ownerId: 'p2' };
+    state.tiles.nw_se = { ...state.tiles.nw_se, ownerId: 'p2' };
     state.players[0] = { ...state.players[0], fieldSpells: ['fs_abyss_curse'] };
     const beforeCurse = state.areas[areaId].stockPrice;
-    state = useFieldSpell(state, 'p1', 'fs_abyss_curse', undefined, 's1', undefined, []);
-    expect(state.tiles.s1.cursedTurns).toBe(3);
+    state = useFieldSpell(state, 'p1', 'fs_abyss_curse', undefined, 'nw_se', undefined, []);
+    expect(state.tiles.nw_se.cursedTurns).toBe(3);
     expect(state.areas[areaId].stockPrice).toBeLessThan(beforeCurse);
 
     // Cleanse curse restores stock price
-    state.tiles.s1 = { ...state.tiles.s1, cursedTurns: 0 };
+    state.tiles.nw_se = { ...state.tiles.nw_se, cursedTurns: 0 };
     state = { ...state, areas: recalculateAllAreas(state) };
     expect(state.areas[areaId].stockPrice).toBe(beforeCurse);
   });
 
   it('executes player negotiation swap properly', () => {
     let state = makeTestState();
-    state.tiles.s1 = { ...state.tiles.s1, ownerId: 'p1' };
-    state.tiles.s2 = { ...state.tiles.s2, ownerId: 'p2' };
+    state.tiles.nw_se = { ...state.tiles.nw_se, ownerId: 'p1' };
+    state.tiles.nw_s2 = { ...state.tiles.nw_s2, ownerId: 'p2' };
     const next = applyNegotiationOffer(state, {
       fromPlayerId: 'p1',
       toPlayerId: 'p2',
       offerCash: 200,
-      offerTileIds: ['s1'],
+      offerTileIds: ['nw_se'],
       offerItemIds: [],
       requestCash: 0,
-      requestTileIds: ['s2'],
+      requestTileIds: ['nw_s2'],
       requestItemIds: [],
     });
-    expect(next.tiles.s1.ownerId).toBe('p2');
-    expect(next.tiles.s2.ownerId).toBe('p1');
+    expect(next.tiles.nw_se.ownerId).toBe('p2');
+    expect(next.tiles.nw_s2.ownerId).toBe('p1');
     expect(next.players[0].cash).toBe(1300);
     expect(next.players[1].cash).toBe(1700);
   });
@@ -137,14 +137,15 @@ describe('Economy & Stock System', () => {
     let state = makeTestState();
     state.players[0] = { ...state.players[0], stocks: { area_dawn: 10 } };
     const beforeMonopoly = state.areas.area_dawn.stockPrice;
-    // Own all 3 shops in area_dawn -> monopoly bonus
-    state.tiles.s1 = { ...state.tiles.s1, ownerId: 'p1' };
-    state.tiles.s2 = { ...state.tiles.s2, ownerId: 'p1' };
-    state.tiles.s3 = { ...state.tiles.s3, ownerId: 'p1' };
+    // Own all 4 shops in area_dawn -> monopoly bonus
+    state.tiles.nw_se = { ...state.tiles.nw_se, ownerId: 'p1' };
+    state.tiles.nw_s2 = { ...state.tiles.nw_s2, ownerId: 'p1' };
+    state.tiles.nw_n1 = { ...state.tiles.nw_n1, ownerId: 'p1' };
+    state.tiles.nw_n2 = { ...state.tiles.nw_n2, ownerId: 'p1' };
     state = { ...state, areas: recalculateAllAreas(state) };
     expect(state.areas.area_dawn.stockPrice).toBeGreaterThan(beforeMonopoly);
 
-    const preview = previewInvestImpact(state, 's1', 200, 'p1');
+    const preview = previewInvestImpact(state, 'nw_se', 200, 'p1');
     expect(preview.newFee).toBeGreaterThan(preview.oldFee);
     expect(preview.newStockPrice).toBeGreaterThanOrEqual(preview.oldStockPrice);
   });

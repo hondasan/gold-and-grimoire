@@ -389,6 +389,31 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       return { type: 'ACK_CHANCE_CARD', playerId };
     }
 
+    case 'TREASURE_EVENT': {
+      const tr = state.treasure;
+      if (!tr) return { type: 'RESOLVE_TREASURE', playerId, mode: 'SELL' };
+      if (!tr.itemId) return { type: 'RESOLVE_TREASURE', playerId, mode: 'EQUIP_OR_KEEP' };
+      const item = ITEM_BY_ID[tr.itemId];
+      if (!item) return { type: 'RESOLVE_TREASURE', playerId, mode: 'SELL' };
+      if (item.kind === 'WEAPON') {
+        const cur = player.weaponId ? ITEM_BY_ID[player.weaponId]?.price ?? 0 : 0;
+        return { type: 'RESOLVE_TREASURE', playerId, mode: item.price > cur ? 'EQUIP_OR_KEEP' : 'SELL' };
+      }
+      if (item.kind === 'ARMOR') {
+        const cur = player.armorId ? ITEM_BY_ID[player.armorId]?.price ?? 0 : 0;
+        return { type: 'RESOLVE_TREASURE', playerId, mode: item.price > cur ? 'EQUIP_OR_KEEP' : 'SELL' };
+      }
+      return { type: 'RESOLVE_TREASURE', playerId, mode: 'EQUIP_OR_KEEP' };
+    }
+
+    case 'BATTLE_RESULT': {
+      return { type: 'ACK_BATTLE_RESULT', playerId };
+    }
+
+    case 'PVP_REWARD_RESULT': {
+      return { type: 'ACK_PVP_REWARD_RESULT', playerId };
+    }
+
     case 'CASINO': {
       const c = state.casino;
       if (!c) return { type: 'CASINO_SKIP', playerId };

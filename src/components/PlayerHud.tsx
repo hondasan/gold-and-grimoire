@@ -1,7 +1,7 @@
 import React from 'react';
 import { JOBS } from '../data/jobs';
 import { calculatePlayerAssetBreakdown } from '../engine/economy';
-import { getEffectiveStats } from '../engine/rpg';
+import { calculateCombatPower, getEffectiveStats, getPowerRank } from '../engine/rpg';
 import { GameState, SuitMark } from '../types/game';
 import { CharPortrait } from './CharPortrait';
 
@@ -12,11 +12,13 @@ interface PlayerHudProps {
 }
 
 const MARK_BADGES: { mark: SuitMark; symbol: string; color: string }[] = [
-  { mark: 'SPADE', symbol: '♠', color: 'text-slate-800' },
-  { mark: 'HEART', symbol: '♥', color: 'text-rose-500' },
-  { mark: 'DIAMOND', symbol: '♦', color: 'text-sky-500' },
-  { mark: 'CLUB', symbol: '♣', color: 'text-emerald-600' },
+  { mark: 'SPADE', symbol: '♠', color: 'text-slate-100' },
+  { mark: 'HEART', symbol: '♥', color: 'text-rose-400' },
+  { mark: 'DIAMOND', symbol: '♦', color: 'text-sky-400' },
+  { mark: 'CLUB', symbol: '♣', color: 'text-emerald-400' },
 ];
+
+const RANK_MEDAL = ['🥇1位', '🥈2位', '🥉3位', '4位'];
 
 export const PlayerHud: React.FC<PlayerHudProps> = ({
   state,
@@ -24,61 +26,106 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
   onInspectPlayer,
 }) => {
   const currentPlayer = state.players[state.currentPlayerIndex];
+  const refPlayerId = myPlayerId ?? state.players[0]?.id;
+
+  // 総資産ランキングと戦闘力を算出
+  const netWorths = Object.fromEntries(
+    state.players.map((p) => [p.id, calculatePlayerAssetBreakdown(state, p.id).total]),
+  );
+  const sortedIds = [...state.players]
+    .sort((a, b) => netWorths[b.id] - netWorths[a.id])
+    .map((p) => p.id);
+  const topWorth = netWorths[sortedIds[0]] ?? 0;
+
+  const myPlayer = state.players.find((p) => p.id === refPlayerId);
+  const myPower = myPlayer ? calculateCombatPower(myPlayer) : 0;
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 px-2 py-1 bg-sky-100/70 backdrop-blur border-b border-sky-200/80 shrink-0">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 px-2 py-1.5 bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-950 border-b-2 border-amber-500/40 shrink-0">
       {state.players.map((p) => {
         const isCurrent = p.id === currentPlayer?.id;
         const isMe = p.id === myPlayerId;
-        const breakdown = calculatePlayerAssetBreakdown(state, p.id);
+        const worth = netWorths[p.id] ?? 0;
+        const rankIdx = sortedIds.indexOf(p.id);
+        const diffFromTop = worth - topWorth;
         const eff = getEffectiveStats(p);
         const hpPct = Math.max(0, Math.min(100, (eff.hp / Math.max(1, eff.maxHp)) * 100));
+        const power = calculateCombatPower(p);
+        const { rank: pRank, badgeClass } = getPowerRank(power);
+
+        let matchupBadge: { label: string; cls: string } | null = null;
+        if (p.id !== refPlayerId && !p.isEliminated) {
+          if (myPower >= power * 1.15) {
+            matchupBadge = { label: '有利', cls: 'bg-emerald-500/25 text-emerald-300 border-emerald-400/50' };
+          } else if (power >= myPower * 1.15) {
+            matchupBadge = { label: '強敵', cls: 'bg-rose-500/25 text-rose-300 border-rose-400/50' };
+          } else {
+            matchupBadge = { label: '互角', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40' };
+          }
+        }
 
         return (
           <button
             key={p.id}
             type="button"
             onClick={() => onInspectPlayer(p.id)}
-            className={`text-left rounded-xl px-2 py-1.5 transition-all border-2 bg-white/95 shadow-sm hover:shadow ${
+            className={`text-left rounded-xl px-2 py-1.5 transition-all border-2 bg-gradient-to-br from-slate-900/95 via-slate-900 to-indigo-950/90 text-white shadow-md hover:brightness-110 ${
               p.isEliminated
-                ? 'opacity-45 grayscale border-slate-300'
+                ? 'opacity-45 grayscale border-slate-700'
                 : isCurrent
-                  ? 'border-amber-400 ring-2 ring-amber-300/60 shadow-md'
-                  : 'border-white hover:border-sky-300'
-            } ${p.darkLordTurns > 0 ? 'bg-gradient-to-r from-purple-950 to-rose-950 text-white border-purple-400' : ''}`}
+                  ? 'border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                  : 'border-slate-700/80 hover:border-amber-400/50'
+            } ${p.darkLordTurns > 0 ? 'from-purple-950 via-slate-900 to-rose-950 border-purple-400' : ''}`}
           >
-            <div className="flex items-center gap-1.5">
-              <CharPortrait
-                characterId={p.characterId}
-                size="xs"
-                isDarkLord={p.darkLordTurns > 0}
-                className="rounded-lg"
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative shrink-0">
+                <CharPortrait
+                  characterId={p.characterId}
+                  size="sm"
+                  isDarkLord={p.darkLordTurns > 0}
+                  className="rounded-lg border-2"
+                />
+                <span
+                  className={`absolute -top-1.5 -left-1.5 px-1.5 py-0.2 rounded-md text-[10px] font-black shadow border ${
+                    rankIdx === 0
+                      ? 'bg-amber-400 text-slate-950 border-amber-200'
+                      : 'bg-slate-800 text-slate-100 border-slate-600'
+                  }`}
+                >
+                  {RANK_MEDAL[rankIdx] ?? '4位'}
+                </span>
+              </div>
+
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex items-center gap-1 min-w-0">
                     <span
-                      className="w-2 h-2 rounded-full shrink-0"
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/60"
                       style={{ backgroundColor: p.color }}
                     />
                     <span className="font-black text-[11px] sm:text-xs truncate">{p.name}</span>
                     {isMe && (
-                      <span className="text-[9px] px-1 rounded bg-indigo-600 text-white font-bold">
+                      <span className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black shrink-0">
                         YOU
                       </span>
                     )}
+                    {isCurrent && (
+                      <span className="text-[9px] px-1 rounded bg-emerald-500 text-slate-950 font-black shrink-0 animate-pulse">
+                        手番
+                      </span>
+                    )}
                     {p.downTurns > 0 && (
-                      <span className="text-[9px] px-1 rounded bg-rose-100 text-rose-700 font-bold">
+                      <span className="text-[9px] px-1 rounded bg-rose-600 text-white font-bold shrink-0">
                         休
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-0.5 shrink-0">
+                  <div className="flex items-center gap-0.5 shrink-0 bg-slate-950/70 px-1 py-0.5 rounded">
                     {MARK_BADGES.map((mb) => (
                       <span
                         key={mb.mark}
                         className={`text-[10px] leading-none ${
-                          p.marks.includes(mb.mark) ? mb.color + ' font-black' : 'text-slate-300'
+                          p.marks.includes(mb.mark) ? mb.color + ' font-black' : 'text-slate-700'
                         }`}
                       >
                         {mb.symbol}
@@ -87,31 +134,45 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                   </div>
                 </div>
 
-                {/* HPバーと職業 */}
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[10px] font-bold opacity-75 shrink-0">
+                {/* HP・職業・戦闘力ランク */}
+                <div className="flex items-center gap-1.5 mt-1">
+                  <span className="text-[10px] font-bold text-sky-200 shrink-0">
                     {JOBS[p.jobId].name}Lv{p.level}
                   </span>
-                  <div className="h-1.5 flex-1 rounded-full bg-slate-200 overflow-hidden">
+                  <span
+                    className={`px-1 py-0.2 rounded text-[9px] font-black shrink-0 ${badgeClass}`}
+                    title={`戦闘力スコア: ${power}`}
+                  >
+                    ⚔{power}({pRank})
+                  </span>
+                  {matchupBadge && (
+                    <span
+                      className={`px-1 rounded text-[9px] font-black border shrink-0 ${matchupBadge.cls}`}
+                    >
+                      {matchupBadge.label}
+                    </span>
+                  )}
+                  <div className="h-1.5 flex-1 rounded-full bg-slate-800 overflow-hidden hidden sm:block">
                     <div
                       className={`h-full rounded-full ${
-                        hpPct > 50 ? 'bg-emerald-500' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500'
+                        hpPct > 50 ? 'bg-emerald-400' : hpPct > 25 ? 'bg-amber-400' : 'bg-rose-500'
                       }`}
                       style={{ width: `${hpPct}%` }}
                     />
                   </div>
                 </div>
 
-                {/* 現金・総資産 */}
-                <div className="flex items-baseline justify-between text-[10px] mt-0.5 leading-none">
-                  <span className="opacity-80">現金 {p.cash.toLocaleString()}G</span>
-                  <span
-                    className={`font-black ${
-                      p.darkLordTurns > 0 ? 'text-amber-300' : 'text-indigo-700'
-                    }`}
-                  >
-                    総 {breakdown.total.toLocaleString()}G
-                  </span>
+                {/* 現金・総資産・1位差額 */}
+                <div className="flex items-baseline justify-between text-[10px] mt-1 leading-none">
+                  <span className="text-slate-300">現金 {p.cash.toLocaleString()}G</span>
+                  <div className="flex items-baseline gap-1">
+                    <span className="font-black text-amber-300">
+                      総 {worth.toLocaleString()}G
+                    </span>
+                    <span className="text-[9px] text-slate-400 hidden sm:inline">
+                      {rankIdx === 0 ? '(TOP)' : `(${diffFromTop.toLocaleString()})`}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>

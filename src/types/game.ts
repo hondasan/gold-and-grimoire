@@ -35,7 +35,8 @@ export type TileType =
   | 'ARMORY'
   | 'ARCANE_SHOP'
   | 'WARP'
-  | 'HOLIDAY';
+  | 'HOLIDAY'
+  | 'TREASURE';
 
 export type GamePhase =
   | 'TURN_START'
@@ -48,9 +49,12 @@ export type GamePhase =
   | 'VACANT_BUILD'
   | 'EQUIPMENT_SHOP'
   | 'CHANCE_EVENT'
+  | 'TREASURE_EVENT'
   | 'CASINO'
   | 'BATTLE'
+  | 'BATTLE_RESULT'
   | 'PVP_REWARD'
+  | 'PVP_REWARD_RESULT'
   | 'NEGOTIATION'
   | 'LIQUIDATION'
   | 'AUCTION'
@@ -135,6 +139,8 @@ export interface AreaState {
   name: string;
   color: string;
   tileIds: string[];
+  labelX: number;
+  labelY: number;
   tradeDelta: number;
   turnTradeDelta: number;
   eventDelta: number;
@@ -317,7 +323,46 @@ export type ChanceCardEffect =
   | 'TAX_RICH'
   | 'SWAP_RANDOM_POS'
   | 'GAIN_EXP'
-  | 'GAIN_FIELD_SPELL';
+  | 'GAIN_FIELD_SPELL'
+  | 'OPEN_TREASURE';
+
+export interface TreasureRewardState {
+  playerId: string;
+  itemId: string | null;
+  goldAmount: number;
+  sellValue: number;
+  headline: string;
+  description: string;
+}
+
+export interface BattleResultSummary {
+  isPvp: boolean;
+  attackerId: string;
+  defenderId: string;
+  winnerId: string | null;
+  loserId: string | null;
+  winnerName: string;
+  loserName: string;
+  lastLogNote: string;
+  damageSummary: string;
+  rewardGold: number;
+  rewardExp: number;
+  droppedItemName: string | null;
+  bountyGold: number;
+  endedByFlee: boolean;
+  ackPlayerId: string;
+}
+
+export interface PvpRewardSummary {
+  winnerId: string;
+  loserId: string;
+  winnerName: string;
+  loserName: string;
+  title: string;
+  detail: string;
+  accentColor: string;
+  ackPlayerId: string;
+}
 
 export interface ChanceCardDef {
   id: string;
@@ -451,12 +496,16 @@ export interface MapDefinition {
   description: string;
   diceMax: 6 | 8;
   baseSalary: number;
+  canvasWidth: number;
+  canvasHeight: number;
   recommendedTargetWorth: Record<'SHORT' | 'STANDARD' | 'LONG', number>;
   areas: {
     id: string;
     name: string;
     color: string;
     tileIds: string[];
+    labelX: number;
+    labelY: number;
   }[];
   tiles: TileState[];
 }
@@ -540,6 +589,8 @@ export interface GameState {
   settings: LobbySettings;
   mapId: string;
   mapName: string;
+  canvasWidth: number;
+  canvasHeight: number;
   diceMax: 6 | 8;
   baseSalary: number;
   turn: number;
@@ -560,10 +611,13 @@ export interface GameState {
   pendingVacantTileId: string | null;
   pendingEquipShopType: 'ARMORY' | 'ARCANE_SHOP' | null;
   pendingChanceCard: ChanceCardDef | null;
+  treasure: TreasureRewardState | null;
   casino: CasinoState | null;
   battle: BattleState | null;
+  battleResult: BattleResultSummary | null;
   pvpRewardWinnerId: string | null;
   pvpRewardLoserId: string | null;
+  pvpRewardSummary: PvpRewardSummary | null;
   negotiation: NegotiationOffer | null;
   liquidation: PendingLiquidationContext | null;
   auction: AuctionState | null;
@@ -592,13 +646,16 @@ export type GameAction =
   | { type: 'BUY_EQUIPMENT'; playerId: string; itemId: string }
   | { type: 'CLOSE_EQUIPMENT_SHOP'; playerId: string }
   | { type: 'ACK_CHANCE_CARD'; playerId: string }
+  | { type: 'RESOLVE_TREASURE'; playerId: string; mode: 'EQUIP_OR_KEEP' | 'SELL' }
   | { type: 'CASINO_SELECT_GAME'; playerId: string; gameType: CasinoGameType; wager: number }
   | { type: 'CASINO_PLAY_STEP'; playerId: string; choice: string }
   | { type: 'CASINO_CASH_OUT'; playerId: string }
   | { type: 'CASINO_SKIP'; playerId: string }
   | { type: 'BATTLE_ATTACK_CMD'; playerId: string; command: BattleAttackCommand }
   | { type: 'BATTLE_DEFENSE_CMD'; playerId: string; command: BattleDefenseCommand }
+  | { type: 'ACK_BATTLE_RESULT'; playerId: string }
   | { type: 'PVP_REWARD_CHOICE'; playerId: string; choice: 'CASH' | 'ITEM' | 'SHOP' | 'PRANK_TITLE'; prankTitle?: string; targetItemId?: string; targetTileId?: string }
+  | { type: 'ACK_PVP_REWARD_RESULT'; playerId: string }
   | { type: 'PROPOSE_NEGOTIATION'; playerId: string; offer: NegotiationOffer }
   | { type: 'RESPOND_NEGOTIATION'; playerId: string; accept: boolean }
   | { type: 'LIQUIDATE_SELL_STOCK'; playerId: string; areaId: string; shares: number }

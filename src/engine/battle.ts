@@ -1,3 +1,4 @@
+import { PRANK_TITLES } from '../data/characters';
 import {
   getArmor,
   getAttackSpell,
@@ -15,12 +16,12 @@ import {
   PlayerState,
   PlayerStats,
 } from '../types/game';
+import { recalculateAllAreas } from './economy';
+import { pickOne, randInt } from './rng';
 import {
   getEffectiveStats,
   grantExpAndLevelUp,
 } from './rpg';
-import { recalculateAllAreas } from './economy';
-import { pickOne, randInt } from './rng';
 
 function getCombatantStats(state: GameState, combatantId: string, battle: BattleState): PlayerStats {
   if (!battle.isPvp && battle.monster && combatantId === battle.monster.defId) {
@@ -35,6 +36,71 @@ function getCombatantName(state: GameState, combatantId: string, battle: BattleS
     return battle.monster.name;
   }
   return state.players.find((pl) => pl.id === combatantId)?.name ?? '不明';
+}
+
+function isHumanInvolvedInBattle(state: GameState, battle: BattleState): boolean {
+  const a = state.players.find((p) => p.id === battle.attackerId);
+  const d = battle.isPvp ? state.players.find((p) => p.id === battle.defenderId) : null;
+  return Boolean((a && !a.isCpu) || (d && !d.isCpu));
+}
+
+function autoResolveCpuBattleLoop(
+  initialState: GameState,
+  events: GameEvent[],
+): GameState {
+  let s = initialState;
+  let guard = 0;
+
+  while (s.phase === 'BATTLE' && s.battle && guard < 12) {
+    guard += 1;
+    const b = s.battle;
+    const { atkActorId } = getActiveBattleActorIds(b);
+
+    let atkCmd = b.pendingAtkCmd;
+    if (!atkCmd) {
+      const atkP = s.players.find((p) => p.id === atkActorId);
+      const eff = atkP ? getEffectiveStats(atkP) : null;
+      const pool: BattleAttackCommand[] =
+        eff && eff.mg > eff.at ? ['MAGIC', 'ATTACK', 'SPECIAL'] : ['ATTACK', 'SPECIAL', 'MAGIC'];
+      const pickedAtk = pickOne(s.rngState, pool);
+      s = { ...s, rngState: pickedAtk.nextState };
+      atkCmd = pickedAtk.value;
+    }
+
+    let defCmd: BattleDefenseCommand = 'DEFEND';
+    if (b.isPvp) {
+      const pickedDef = pickOne(s.rngState, ['DEFEND', 'COUNTER', 'BARRIER'] as const);
+      s = { ...s, rngState: pickedDef.nextState };
+      defCmd = pickedDef.value;
+    } else {
+      const pickedDef = pickOne(s.rngState, ['DEFEND', 'COUNTER', 'BARRIER', 'DEFEND'] as const);
+      s = { ...s, rngState: pickedDef.nextState };
+      defCmd = pickedDef.value;
+    }
+
+    s = resolveBattleExchange(s, atkCmd, defCmd, events);
+  }
+
+  // CPU同士のPvP報酬も自動で即時適用してTURN_ENDへ
+  if (s.phase === 'PVP_REWARD' && s.pvpRewardWinnerId && s.pvpRewardLoserId) {
+    const winner = s.players.find((p) => p.id === s.pvpRewardWinnerId);
+    const loser = s.players.find((p) => p.id === s.pvpRewardLoserId);
+    if (winner && loser && winner.isCpu && loser.isCpu) {
+      const choicePick = pickOne(s.rngState, ['CASH', 'ITEM', 'PRANK_TITLE'] as const);
+      s = { ...s, rngState: choicePick.nextState };
+      const titlePick = pickOne(s.rngState, PRANK_TITLES);
+      s = { ...s, rngState: titlePick.nextState };
+      s = applyPvpRewardChoice(
+        s,
+        winner.id,
+        loser.cash >= 250 ? choicePick.value : 'PRANK_TITLE',
+        { prankTitle: titlePick.value },
+        events,
+      );
+    }
+  }
+
+  return s;
 }
 
 export function initPvpBattle(
@@ -66,6 +132,7 @@ export function initPvpBattle(
     endedBySurrender: false,
   };
 
+  const humanInvolved = !a.isCpu || !d.isCpu;
   events.push({
     id: `evt_${state.seq}_pvp_start`,
     type: 'BATTLE_START',
@@ -74,15 +141,20 @@ export function initPvpBattle(
     actorId: attackerId,
     targetId: defenderId,
     accentColor: '#dc2626',
-    isCutin: true,
+    isCutin: humanInvolved,
   });
 
-  return {
+  const nextState: GameState = {
     ...state,
     phase: 'BATTLE',
     battle,
     logs: [...state.logs, `【直接対決】${a.name} と ${d.name} のバトルが始まった！`],
   };
+
+  if (!humanInvolved) {
+    return autoResolveCpuBattleLoop(nextState, events);
+  }
+  return nextState;
 }
 
 export function initMonsterBattle(
@@ -140,13 +212,18 @@ export function initMonsterBattle(
     accentColor: '#f97316',
   });
 
-  return {
+  const nextState: GameState = {
     ...state,
     rngState: rng,
     phase: 'BATTLE',
     battle,
     logs: [...state.logs, `${player.name}は「${monster.name}」と戦闘になった！`],
   };
+
+  if (player.isCpu) {
+    return autoResolveCpuBattleLoop(nextState, events);
+  }
+  return nextState;
 }
 
 export function getActiveBattleActorIds(battle: BattleState): {
@@ -166,7 +243,7 @@ export function resolveBattleExchange(
   events: GameEvent[],
 ): GameState {
   if (!state.battle) return state;
-  let battle = { ...state.battle, logs: [...state.battle.logs] };
+  const battle = { ...state.battle, logs: [...state.battle.logs] };
   let rng = state.rngState;
   const { atkActorId, defActorId } = getActiveBattleActorIds(battle);
 
@@ -189,12 +266,12 @@ export function resolveBattleExchange(
   let endedByFlee = false;
   let endedBySurrender = false;
 
-  // 降参
   if (defCmd === 'SURRENDER') {
     endedBySurrender = true;
     note = `${defName}は降参した！`;
   } else if (atkCmd === 'FLEE') {
-    const fleeBonus = atkPlayer && (atkPlayer.jobId === 'THIEF' || atkPlayer.jobId === 'NINJA') ? 20 : 0;
+    const fleeBonus =
+      atkPlayer && (atkPlayer.jobId === 'THIEF' || atkPlayer.jobId === 'NINJA') ? 20 : 0;
     const rate = Math.min(90, Math.max(25, 50 + (atkStats.sp - defStats.sp) * 2 + fleeBonus));
     const roll = randInt(rng, 1, 100);
     rng = roll.nextState;
@@ -209,7 +286,6 @@ export function resolveBattleExchange(
     rng = varRoll.nextState;
     const variance = varRoll.value / 100;
 
-    // 攻撃側の基本倍率・パッシブ
     let atkJobMult = 1.0;
     if (atkPlayer) {
       if (atkPlayer.jobId === 'WARRIOR' && atkCmd === 'SPECIAL') atkJobMult *= 1.15;
@@ -246,7 +322,10 @@ export function resolveBattleExchange(
         note = `${atkName}の通常攻撃がヒット！`;
       }
     } else if (atkCmd === 'SPECIAL') {
-      const baseSpecial = Math.max(10, (atkStats.at * 2.15 - effectiveDf * 0.55) * atkJobMult * variance);
+      const baseSpecial = Math.max(
+        10,
+        (atkStats.at * 2.15 - effectiveDf * 0.55) * atkJobMult * variance,
+      );
       if (defCmd === 'COUNTER') {
         const knightBoost = defPlayer?.jobId === 'KNIGHT' ? 1.25 : 1.0;
         dmgToAtk = Math.max(12, Math.floor(baseSpecial * 1.35 * knightBoost));
@@ -287,9 +366,10 @@ export function resolveBattleExchange(
     }
   }
 
-  // HP適用
   let nextPlayers = [...state.players];
-  let nextMonster = battle.monster ? { ...battle.monster, stats: { ...battle.monster.stats } } : undefined;
+  let nextMonster = battle.monster
+    ? { ...battle.monster, stats: { ...battle.monster.stats } }
+    : undefined;
 
   const applyHpDelta = (id: string, delta: number): number => {
     if (nextMonster && id === nextMonster.defId) {
@@ -321,18 +401,20 @@ export function resolveBattleExchange(
     note,
   });
 
-  events.push({
-    id: `evt_${state.seq}_clash_${battle.round}_${battle.currentAttackerSide}`,
-    type: 'BATTLE_CLASH',
-    title: atkCmd === 'MAGIC' && atkSpell ? `魔法発動【${atkSpell.name}】` : `${atkName} の攻撃！`,
-    detail: note,
-    actorId: atkActorId,
-    targetId: defActorId,
-    accentColor: dmgToAtk > dmgToDef ? '#f59e0b' : '#ef4444',
-    isCutin: atkCmd === 'SPECIAL' || atkCmd === 'MAGIC' || dmgToAtk >= 12,
-  });
+  const humanInvolved = isHumanInvolvedInBattle(state, battle);
+  if (humanInvolved) {
+    events.push({
+      id: `evt_${state.seq}_clash_${battle.round}_${battle.currentAttackerSide}`,
+      type: 'BATTLE_CLASH',
+      title: atkCmd === 'MAGIC' && atkSpell ? `魔法発動【${atkSpell.name}】` : `${atkName} の攻撃！`,
+      detail: note,
+      actorId: atkActorId,
+      targetId: defActorId,
+      accentColor: dmgToAtk > dmgToDef ? '#f59e0b' : '#ef4444',
+      isCutin: atkCmd === 'SPECIAL' || atkCmd === 'MAGIC' || dmgToAtk >= 12,
+    });
+  }
 
-  // 終了判定
   let winnerId: string | null = null;
   let loserId: string | null = null;
 
@@ -346,11 +428,9 @@ export function resolveBattleExchange(
     winnerId = defActorId;
     loserId = atkActorId;
   } else if (!endedByFlee) {
-    // 攻守交代または次ラウンド
     const firstActor = battle.turnOrder[0];
     const secondActor = battle.turnOrder[1];
     if (atkActorId === firstActor) {
-      // 同じラウンド内で後攻へ交代
       battle.currentAttackerSide = secondActor === battle.attackerId ? 'A' : 'B';
       battle.pendingAtkCmd = null;
       if (!battle.isPvp && nextMonster && secondActor === nextMonster.defId) {
@@ -365,7 +445,6 @@ export function resolveBattleExchange(
         battle: { ...battle, monster: nextMonster },
       };
     } else if (battle.round < battle.maxRounds) {
-      // 次ラウンドへ
       battle.round += 1;
       battle.currentAttackerSide = firstActor === battle.attackerId ? 'A' : 'B';
       battle.pendingAtkCmd = null;
@@ -381,7 +460,6 @@ export function resolveBattleExchange(
         battle: { ...battle, monster: nextMonster },
       };
     } else {
-      // 3ラウンド終了・残りHP割合判定
       const pAHp = getCombatantStats(
         { ...state, players: nextPlayers },
         battle.attackerId,
@@ -404,7 +482,6 @@ export function resolveBattleExchange(
     }
   }
 
-  // バトル決着処理
   let nextState: GameState = {
     ...state,
     rngState: rng,
@@ -419,22 +496,63 @@ export function resolveBattleExchange(
     },
   };
 
+  const dmgSummary =
+    dmgToDef > 0
+      ? `${defName}に ${dmgToDef} ダメージ！`
+      : dmgToAtk > 0
+        ? `${atkName}に ${dmgToAtk} の反撃ダメージ！`
+        : note;
+
   if (endedByFlee) {
-    nextState = {
+    const playerA = nextState.players.find((p) => p.id === battle.attackerId)!;
+    if (humanInvolved) {
+      const ackId = !playerA.isCpu ? playerA.id : battle.defenderId;
+      return {
+        ...nextState,
+        battle: null,
+        phase: 'BATTLE_RESULT',
+        battleResult: {
+          isPvp: battle.isPvp,
+          attackerId: battle.attackerId,
+          defenderId: battle.defenderId,
+          winnerId: null,
+          loserId: null,
+          winnerName: '',
+          loserName: '',
+          lastLogNote: note,
+          damageSummary: 'バトルから離脱した',
+          rewardGold: 0,
+          rewardExp: 0,
+          droppedItemName: null,
+          bountyGold: 0,
+          endedByFlee: true,
+          ackPlayerId: ackId,
+        },
+        lastBannerText: `💨 ${note}`,
+        logs: [...nextState.logs, `バトル終了：${note}`],
+      };
+    }
+    return {
       ...nextState,
       battle: null,
       phase: 'TURN_END',
+      lastBannerText: `💨 ${note}`,
       logs: [...nextState.logs, `バトル終了：${note}`],
     };
-    return nextState;
   }
 
   // PvE 決着
   if (!battle.isPvp && battle.monster) {
     const player = nextState.players.find((p) => p.id === battle.attackerId)!;
+    let rewardGold = 0;
+    let rewardExp = 0;
+    let droppedItemName: string | null = null;
+
     if (winnerId === player.id) {
+      rewardGold = battle.monster.rewardGold;
+      rewardExp = battle.monster.rewardExp;
       const mDef = MONSTERS.find((m) => m.id === battle.monster!.defId);
-      let bonusText = `${battle.monster.rewardGold}G / ${battle.monster.rewardExp}EXP`;
+      let bonusText = `${rewardGold}G / ${rewardExp}EXP`;
       let droppedId: string | null = null;
       const dropRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = dropRoll.nextState;
@@ -452,7 +570,7 @@ export function resolveBattleExchange(
         ...nextState,
         players: nextState.players.map((p) => {
           if (p.id !== player.id) return p;
-          let updated: PlayerState = { ...p, cash: p.cash + battle.monster!.rewardGold };
+          const updated: PlayerState = { ...p, cash: p.cash + rewardGold };
           if (p.jobId === 'BATTLEMASTER') {
             const maxHp = getEffectiveStats(updated).maxHp;
             updated.stats = {
@@ -464,16 +582,21 @@ export function resolveBattleExchange(
             const dropped = ITEM_BY_ID[droppedId];
             if (dropped?.kind === 'FIELD_ITEM') {
               updated.items = [...updated.items, droppedId];
+              droppedItemName = dropped.name;
               bonusText += ` ＋ ${dropped.name}`;
             } else if (dropped?.kind === 'WEAPON' && !updated.weaponId) {
               updated.weaponId = droppedId;
+              droppedItemName = `${dropped.name}(自動装備)`;
               bonusText += ` ＋ ${dropped.name}(装備)`;
             } else if (dropped?.kind === 'ARMOR' && !updated.armorId) {
               updated.armorId = droppedId;
+              droppedItemName = `${dropped.name}(自動装備)`;
               bonusText += ` ＋ ${dropped.name}(装備)`;
             } else if (dropped) {
-              updated.cash += Math.floor(dropped.price * 0.5);
-              bonusText += ` ＋ ${dropped.name}(売却+${Math.floor(dropped.price * 0.5)}G)`;
+              const sellG = Math.floor(dropped.price * 0.5);
+              updated.cash += sellG;
+              droppedItemName = `${dropped.name}(換金+${sellG}G)`;
+              bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
             }
           }
           return updated;
@@ -483,9 +606,9 @@ export function resolveBattleExchange(
           `${player.name}は「${battle.monster.name}」に勝利！ (${bonusText})`,
         ],
       };
-      nextState = grantExpAndLevelUp(nextState, player.id, battle.monster.rewardExp, events);
+      nextState = grantExpAndLevelUp(nextState, player.id, rewardExp, events);
     } else {
-      // 敗北：HP0なら2ターン休み
+      rewardExp = 30;
       const bankId =
         nextState.tileOrder.find((id) => nextState.tiles[id].type === 'BANK') ??
         nextState.tileOrder[0];
@@ -503,24 +626,56 @@ export function resolveBattleExchange(
         ),
         logs: [...nextState.logs, `${player.name}は「${battle.monster.name}」に敗北した…。`],
       };
-      nextState = grantExpAndLevelUp(nextState, player.id, 30, events);
+      nextState = grantExpAndLevelUp(nextState, player.id, rewardExp, events);
     }
 
+    const won = winnerId === player.id;
     events.push({
       id: `evt_${state.seq}_pve_end`,
       type: 'BATTLE_END',
-      title: winnerId === player.id ? `モンスター討伐成功！` : `モンスターに敗北…`,
+      title: won ? `モンスター討伐成功！` : `モンスターに敗北…`,
       detail: `${battle.monster.name}との戦いが決着！`,
       actorId: player.id,
-      accentColor: winnerId === player.id ? '#10b981' : '#64748b',
-      floatingText: winnerId === player.id ? `+${battle.monster.rewardGold}G!` : 'ダウン…',
+      accentColor: won ? '#10b981' : '#64748b',
+      floatingText: won ? `討伐 +${rewardGold}G!` : '敗北…',
       tileId: player.positionTileId,
     });
+
+    if (humanInvolved) {
+      return {
+        ...nextState,
+        battle: null,
+        phase: 'BATTLE_RESULT',
+        lastBannerText: won
+          ? `🏆 ${player.name} が ${battle.monster.name} を撃破！`
+          : `💀 ${player.name} は ${battle.monster.name} に敗北…`,
+        battleResult: {
+          isPvp: false,
+          attackerId: player.id,
+          defenderId: battle.monster.defId,
+          winnerId,
+          loserId,
+          winnerName: won ? player.name : battle.monster.name,
+          loserName: won ? battle.monster.name : player.name,
+          lastLogNote: note,
+          damageSummary: dmgSummary,
+          rewardGold,
+          rewardExp,
+          droppedItemName,
+          bountyGold: 0,
+          endedByFlee: false,
+          ackPlayerId: player.id,
+        },
+      };
+    }
 
     return {
       ...nextState,
       battle: null,
       phase: 'TURN_END',
+      lastBannerText: won
+        ? `⚔️ ${player.name} が ${battle.monster.name} に勝利！ (+${rewardGold}G)`
+        : `💀 ${player.name} は ${battle.monster.name} に敗北 (1ターン休み)`,
     };
   }
 
@@ -529,13 +684,11 @@ export function resolveBattleExchange(
     const winner = nextState.players.find((p) => p.id === winnerId)!;
     const loser = nextState.players.find((p) => p.id === loserId)!;
 
-    // 魔王撃破懸賞金
     let bountyText = '';
     let bountyCash = 0;
-    let bountyExp = 160;
+    const bountyExp = loser.darkLordTurns > 0 ? 350 : 160;
     if (loser.darkLordTurns > 0) {
       bountyCash = 2000;
-      bountyExp = 350;
       bountyText = '【勇者懸賞金 2,000G 獲得！】';
     }
 
@@ -577,7 +730,38 @@ export function resolveBattleExchange(
       actorId: winner.id,
       targetId: loser.id,
       accentColor: winner.color,
+      floatingText: `${winner.name} 勝利!`,
+      tileId: winner.positionTileId,
     });
+
+    if (humanInvolved) {
+      const ackId = !winner.isCpu ? winner.id : loser.id;
+      return {
+        ...nextState,
+        battle: null,
+        phase: 'BATTLE_RESULT',
+        pvpRewardWinnerId: winner.id,
+        pvpRewardLoserId: loser.id,
+        lastBannerText: `🏆 直接対決決着！ ${winner.name} が ${loser.name} に勝利！`,
+        battleResult: {
+          isPvp: true,
+          attackerId: battle.attackerId,
+          defenderId: battle.defenderId,
+          winnerId: winner.id,
+          loserId: loser.id,
+          winnerName: winner.name,
+          loserName: loser.name,
+          lastLogNote: note,
+          damageSummary: dmgSummary,
+          rewardGold: 0,
+          rewardExp: bountyExp,
+          droppedItemName: null,
+          bountyGold: bountyCash,
+          endedByFlee: false,
+          ackPlayerId: ackId,
+        },
+      };
+    }
 
     return {
       ...nextState,
@@ -585,6 +769,7 @@ export function resolveBattleExchange(
       phase: 'PVP_REWARD',
       pvpRewardWinnerId: winner.id,
       pvpRewardLoserId: loser.id,
+      lastBannerText: `⚔️ ${winner.name} が ${loser.name} に勝利！`,
     };
   }
 
@@ -616,6 +801,8 @@ export function applyPvpRewardChoice(
 
   let nextState = { ...state };
   const logs = [...nextState.logs];
+  let summaryTitle = '';
+  let summaryDetail = '';
 
   if (choice === 'CASH') {
     const ratio = winner.jobId === 'THIEF' || winner.jobId === 'NINJA' ? 0.4 : 0.3;
@@ -625,7 +812,9 @@ export function applyPvpRewardChoice(
       if (p.id === loser.id) return { ...p, cash: p.cash - stolen };
       return p;
     });
-    logs.push(`${winner.name}は${loser.name}から ${stolen}G を奪った！`);
+    summaryTitle = `資金強奪！ ${stolen.toLocaleString()}G`;
+    summaryDetail = `${winner.name} が ${loser.name} の所持金から ${stolen.toLocaleString()}G を奪い取った！`;
+    logs.push(summaryDetail);
   } else if (choice === 'ITEM') {
     let stolenName = '何もなかった';
     const nextPlayers = nextState.players.map((p) => ({ ...p }));
@@ -633,7 +822,9 @@ export function applyPvpRewardChoice(
     const lObj = nextPlayers.find((p) => p.id === loser.id)!;
 
     if (options.targetItemId && lObj.items.includes(options.targetItemId)) {
-      lObj.items = lObj.items.filter((i, idx, arr) => i !== options.targetItemId || idx !== arr.indexOf(options.targetItemId));
+      lObj.items = lObj.items.filter(
+        (i, idx, arr) => i !== options.targetItemId || idx !== arr.indexOf(options.targetItemId),
+      );
       wObj.items = [...wObj.items, options.targetItemId];
       stolenName = ITEM_BY_ID[options.targetItemId]?.name ?? 'アイテム';
     } else if (lObj.weaponId) {
@@ -664,7 +855,9 @@ export function applyPvpRewardChoice(
       stolenName = `${fallback}G`;
     }
     nextState.players = nextPlayers;
-    logs.push(`${winner.name}は${loser.name}から「${stolenName}」を奪った！`);
+    summaryTitle = `装備・アイテム強奪！`;
+    summaryDetail = `${winner.name} が ${loser.name} から「${stolenName}」を奪った！`;
+    logs.push(summaryDetail);
   } else if (choice === 'SHOP') {
     const ownedTiles = nextState.tileOrder.filter((id) => nextState.tiles[id].ownerId === loser.id);
     const chosenId =
@@ -685,15 +878,18 @@ export function applyPvpRewardChoice(
           [chosenId]: { ...tile, ownerId: winner.id, cursedTurns: 2 },
         };
         nextState.areas = recalculateAllAreas(nextState);
-        logs.push(`${winner.name}は「${tile.name}」を半額(${price}G)で強制買収した！`);
+        summaryTitle = `店舗強襲！ 「${tile.name}」`;
+        summaryDetail = `${winner.name} が ${loser.name} の「${tile.name}」を半額 (${price}G) で強制買収した！`;
       } else {
         nextState.tiles = {
           ...nextState.tiles,
           [chosenId]: { ...tile, cursedTurns: 3 },
         };
         nextState.areas = recalculateAllAreas(nextState);
-        logs.push(`${winner.name}は「${tile.name}」に3ターンの呪いをかけた！`);
+        summaryTitle = `店舗呪い！ 「${tile.name}」`;
+        summaryDetail = `${winner.name} が「${tile.name}」に3ターンの呪いをかけた！`;
       }
+      logs.push(summaryDetail);
     } else {
       const fallback = Math.floor(loser.cash * 0.25);
       nextState.players = nextState.players.map((p) => {
@@ -701,14 +897,18 @@ export function applyPvpRewardChoice(
         if (p.id === loser.id) return { ...p, cash: p.cash - fallback };
         return p;
       });
-      logs.push(`${loser.name}は店を持っていなかったため、${winner.name}は ${fallback}G を奪った！`);
+      summaryTitle = `資金奪取！ ${fallback}G`;
+      summaryDetail = `${loser.name}は店を持っていなかったため、${winner.name} が ${fallback}G を奪った！`;
+      logs.push(summaryDetail);
     }
   } else if (choice === 'PRANK_TITLE') {
     const title = options.prankTitle || 'おサイフ係';
     nextState.players = nextState.players.map((p) =>
       p.id === loser.id ? { ...p, customTitle: title, customTitleTurns: 5 } : p,
     );
-    logs.push(`${winner.name}は${loser.name}の二つ名を5ターンの間「${title}」に変更した！`);
+    summaryTitle = `新二つ名「${title}」付与！`;
+    summaryDetail = `${winner.name} が ${loser.name} の二つ名を5ターンの間「${title}」に変更した！（AT-5%）`;
+    logs.push(summaryDetail);
     events.push({
       id: `evt_${state.seq}_prank_${loser.id}`,
       type: 'PRANK_TITLE',
@@ -717,8 +917,31 @@ export function applyPvpRewardChoice(
       actorId: winner.id,
       targetId: loser.id,
       accentColor: '#ec4899',
-      isCutin: true,
+      isCutin: !winner.isCpu || !loser.isCpu,
     });
+  }
+
+  const humanInvolved = !winner.isCpu || !loser.isCpu;
+  if (humanInvolved) {
+    const ackId = !loser.isCpu ? loser.id : winner.id;
+    return {
+      ...nextState,
+      logs,
+      phase: 'PVP_REWARD_RESULT',
+      pvpRewardWinnerId: null,
+      pvpRewardLoserId: null,
+      lastBannerText: `📢 ${summaryDetail}`,
+      pvpRewardSummary: {
+        winnerId: winner.id,
+        loserId: loser.id,
+        winnerName: winner.name,
+        loserName: loser.name,
+        title: summaryTitle,
+        detail: summaryDetail,
+        accentColor: winner.color,
+        ackPlayerId: ackId,
+      },
+    };
   }
 
   return {
@@ -727,5 +950,6 @@ export function applyPvpRewardChoice(
     phase: 'TURN_END',
     pvpRewardWinnerId: null,
     pvpRewardLoserId: null,
+    lastBannerText: `⚔️ ${summaryDetail}`,
   };
 }

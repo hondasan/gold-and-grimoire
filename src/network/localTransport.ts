@@ -33,8 +33,17 @@ export function getExpectedActorIds(state: GameState): string[] {
         : state.battle.defenderId;
     return [atkId];
   }
+  if (state.phase === 'BATTLE_RESULT' && state.battleResult) {
+    return [state.battleResult.ackPlayerId];
+  }
   if (state.phase === 'PVP_REWARD' && state.pvpRewardWinnerId) {
     return [state.pvpRewardWinnerId];
+  }
+  if (state.phase === 'PVP_REWARD_RESULT' && state.pvpRewardSummary) {
+    return [state.pvpRewardSummary.ackPlayerId];
+  }
+  if (state.phase === 'TREASURE_EVENT' && state.treasure) {
+    return [state.treasure.playerId];
   }
   const cur = state.players[state.currentPlayerIndex];
   return cur ? [cur.id] : [];
