@@ -1,0 +1,152 @@
+import { PathOption, SuitMark, TileState } from '../types/game';
+
+interface SearchFrame {
+  tileId: string;
+  prevTileId: string | null;
+  remaining: number;
+  path: string[];
+  passedBank: boolean;
+  passedMarks: { tileId: string; mark: SuitMark }[];
+  passedCheckpoints: { tileId: string; ownerId: string; fee: number }[];
+  usedWarp: boolean;
+}
+
+export function getCheckpointToll(tile: TileState): number {
+  const base = tile.shopValue ?? tile.basePrice ?? 260;
+  return Math.max(40, Math.floor(base * 0.35));
+}
+
+export function getReachablePaths(
+  tiles: Record<string, TileState>,
+  startTileId: string,
+  prevTileId: string | null,
+  steps: number,
+  playerId: string,
+  playersHolidayMap: Record<string, boolean>,
+): PathOption[] {
+  if (steps <= 0) {
+    return [
+      {
+        targetTileId: startTileId,
+        path: [startTileId],
+        passedBank: false,
+        passedMarks: [],
+        passedCheckpoints: [],
+        usedWarp: false,
+      },
+    ];
+  }
+
+  const results: PathOption[] = [];
+  const stack: SearchFrame[] = [
+    {
+      tileId: startTileId,
+      prevTileId,
+      remaining: steps,
+      path: [startTileId],
+      passedBank: false,
+      passedMarks: [],
+      passedCheckpoints: [],
+      usedWarp: false,
+    },
+  ];
+
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    if (frame.remaining === 0) {
+      results.push({
+        targetTileId: frame.tileId,
+        path: frame.path,
+        passedBank: frame.passedBank,
+        passedMarks: frame.passedMarks,
+        passedCheckpoints: frame.passedCheckpoints,
+        usedWarp: frame.usedWarp,
+      });
+      continue;
+    }
+
+    const current = tiles[frame.tileId];
+    if (!current) continue;
+
+    const validNeighbors = current.neighbors.filter((n) => n !== frame.prevTileId);
+    const candidates = validNeighbors.length > 0 ? validNeighbors : current.neighbors;
+
+    for (const nextId of candidates) {
+      const nextTile = tiles[nextId];
+      if (!nextTile) continue;
+
+      const nextPath = [...frame.path, nextId];
+      let nextPassedBank = frame.passedBank || nextTile.type === 'BANK';
+      const nextMarks = [...frame.passedMarks];
+      if (nextTile.type === 'MARK' && nextTile.mark) {
+        if (!nextMarks.some((m) => m.tileId === nextTile.id)) {
+          nextMarks.push({ tileId: nextTile.id, mark: nextTile.mark });
+        }
+      }
+
+      const nextCheckpoints = [...frame.passedCheckpoints];
+      if (
+        nextTile.type === 'VACANT' &&
+        nextTile.facilityType === 'CHECKPOINT' &&
+        nextTile.ownerId &&
+        nextTile.ownerId !== playerId &&
+        !playersHolidayMap[nextTile.ownerId] &&
+        (nextTile.cursedTurns ?? 0) === 0
+      ) {
+        nextCheckpoints.push({
+          tileId: nextTile.id,
+          ownerId: nextTile.ownerId,
+          fee: getCheckpointToll(nextTile),
+        });
+      }
+
+      // ワープマスを踏んだら自動的に相方ワープマスへ転移し、残歩数はそこから続行
+      if (nextTile.type === 'WARP' && nextTile.warpTargetId && tiles[nextTile.warpTargetId]) {
+        const warpTarget = tiles[nextTile.warpTargetId];
+        const warpPath = [...nextPath, warpTarget.id];
+        if (warpTarget.type === 'BANK') {
+          nextPassedBank = true;
+        }
+        stack.push({
+          tileId: warpTarget.id,
+          prevTileId: null, // ワープ後はどの方向にも進める
+          remaining: frame.remaining - 1,
+          path: warpPath,
+          passedBank: nextPassedBank,
+          passedMarks: nextMarks,
+          passedCheckpoints: nextCheckpoints,
+          usedWarp: true,
+        });
+      } else {
+        stack.push({
+          tileId: nextId,
+          prevTileId: frame.tileId,
+          remaining: frame.remaining - 1,
+          path: nextPath,
+          passedBank: nextPassedBank,
+          passedMarks: nextMarks,
+          passedCheckpoints: nextCheckpoints,
+          usedWarp: frame.usedWarp,
+        });
+      }
+    }
+  }
+
+  // 同じ終点マスに対しては「マーク通過数＋銀行通過が多く、関所通過コストが少ない」代表ルートを残す
+  const bestByTarget = new Map<string, PathOption>();
+  const scoreOption = (opt: PathOption) => {
+    const markScore = opt.passedMarks.length * 1000;
+    const bankScore = opt.passedBank ? 500 : 0;
+    const tollCost = opt.passedCheckpoints.reduce((acc, c) => acc + c.fee, 0);
+    return markScore + bankScore - tollCost;
+  };
+
+  for (const opt of results) {
+    const prev = bestByTarget.get(opt.targetTileId);
+    if (!prev || scoreOption(opt) > scoreOption(prev)) {
+      bestByTarget.set(opt.targetTileId, opt);
+    }
+  }
+
+  return Array.from(bestByTarget.values());
+}

@@ -1,0 +1,428 @@
+import { ITEM_BY_ID } from '../data/items';
+import {
+  AreaState,
+  GameEvent,
+  GameState,
+  NegotiationOffer,
+  PlayerState,
+  TileState,
+  VacantFacilityType,
+} from '../types/game';
+
+export function recalculateAreaStockPrice(
+  area: AreaState,
+  tiles: Record<string, TileState>,
+): AreaState {
+  const areaTiles = area.tileIds.map((id) => tiles[id]).filter(Boolean);
+  const count = Math.max(1, areaTiles.length);
+  const sumValue = areaTiles.reduce((sum, t) => sum + (t.shopValue ?? t.basePrice ?? 250), 0);
+  const basePrice = Math.floor(sumValue / (15 * count));
+  const cursedCount = areaTiles.filter((t) => (t.cursedTurns ?? 0) > 0).length;
+  const cursePenalty = cursedCount * Math.max(5, Math.floor(basePrice * 0.15));
+  const stockPrice = Math.max(5, basePrice + area.tradeDelta + area.eventDelta - cursePenalty);
+  return {
+    ...area,
+    prevStockPrice: area.stockPrice,
+    stockPrice,
+  };
+}
+
+export function recalculateAllAreas(state: GameState): Record<string, AreaState> {
+  const next: Record<string, AreaState> = {};
+  for (const areaId of state.areaOrder) {
+    next[areaId] = recalculateAreaStockPrice(state.areas[areaId], state.tiles);
+  }
+  return next;
+}
+
+export function getAreaChainCount(
+  state: GameState,
+  areaId: string,
+  ownerId: string,
+): number {
+  const area = state.areas[areaId];
+  if (!area) return 0;
+  return area.tileIds.filter((id) => state.tiles[id]?.ownerId === ownerId).length;
+}
+
+export function getChainMultiplier(chainCount: number): number {
+  if (chainCount <= 1) return 1.0;
+  if (chainCount === 2) return 1.5;
+  if (chainCount === 3) return 2.2;
+  return 3.2;
+}
+
+export function getMaxShopTotalValue(
+  state: GameState,
+  tile: TileState,
+  ownerId: string,
+): number {
+  const base = tile.basePrice ?? 250;
+  if (tile.type === 'VACANT') {
+    return base * 3;
+  }
+  const chain = tile.areaId ? getAreaChainCount(state, tile.areaId, ownerId) : 1;
+  const capMult = chain <= 1 ? 2.0 : chain === 2 ? 3.0 : chain === 3 ? 4.5 : 6.5;
+  return Math.floor(base * capMult);
+}
+
+export function getMaxInvestAmount(
+  state: GameState,
+  tile: TileState,
+  ownerId: string,
+): number {
+  if ((tile.cursedTurns ?? 0) > 0) return 0;
+  const current = tile.shopValue ?? tile.basePrice ?? 250;
+  const maxVal = getMaxShopTotalValue(state, tile, ownerId);
+  return Math.max(0, maxVal - current);
+}
+
+export function getShopFee(
+  state: GameState,
+  tile: TileState,
+  visitorCash: number,
+): number {
+  if (!tile.ownerId) return 0;
+  const owner = state.players.find((p) => p.id === tile.ownerId);
+  if (!owner || owner.holidayTurns > 0) return 0;
+
+  if (tile.type === 'VACANT') {
+    if (tile.facilityType === 'CHECKPOINT') {
+      const base = tile.shopValue ?? 260;
+      const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
+      return Math.max(30, Math.floor(base * 0.35 * cursedMult));
+    }
+    if (tile.facilityType === 'TAX_OFFICE') {
+      return Math.max(50, Math.floor(visitorCash * 0.15));
+    }
+    return 0;
+  }
+
+  if (tile.type !== 'SHOP' || !tile.areaId) return 0;
+  const value = tile.shopValue ?? tile.basePrice ?? 250;
+  const chain = getAreaChainCount(state, tile.areaId, tile.ownerId);
+  const mult = getChainMultiplier(chain);
+  const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
+  return Math.max(20, Math.floor(value * 0.2 * mult * cursedMult));
+}
+
+export function getBuyout5xCost(tile: TileState): number {
+  const value = tile.shopValue ?? tile.basePrice ?? 250;
+  return value * 5;
+}
+
+export function calculatePlayerAssetBreakdown(state: GameState, playerId: string) {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) {
+    return { cash: 0, shops: 0, stocks: 0, equipment: 0, total: 0 };
+  }
+  const shops = Object.values(state.tiles)
+    .filter((t) => t.ownerId === playerId)
+    .reduce((sum, t) => sum + (t.shopValue ?? t.basePrice ?? 250), 0);
+
+  const stocks = Object.entries(player.stocks).reduce((sum, [areaId, count]) => {
+    const area = state.areas[areaId];
+    return sum + (area ? area.stockPrice * count : 0);
+  }, 0);
+
+  let equipSum = 0;
+  const equipIds = [
+    player.weaponId,
+    player.armorId,
+    player.attackSpellId,
+    player.defenseSpellId,
+    ...player.fieldSpells,
+    ...player.items,
+  ];
+  for (const id of equipIds) {
+    if (!id) continue;
+    const item = ITEM_BY_ID[id];
+    if (item) equipSum += Math.floor(item.price * 0.5);
+  }
+
+  const total = player.cash + shops + stocks + equipSum;
+  return {
+    cash: player.cash,
+    shops,
+    stocks,
+    equipment: equipSum,
+    total,
+  };
+}
+
+export function calculatePlayerNetWorth(state: GameState, playerId: string): number {
+  return calculatePlayerAssetBreakdown(state, playerId).total;
+}
+
+export function getStockBuyUnitPrice(area: AreaState, player: PlayerState): number {
+  const discount = player.jobId === 'SAGE' ? 0.95 : 1.0;
+  return Math.max(4, Math.floor(area.stockPrice * discount));
+}
+
+export function buyStockShares(
+  state: GameState,
+  playerId: string,
+  areaId: string,
+  shares: number,
+  events: GameEvent[],
+): GameState {
+  if (shares <= 0) return state;
+  const player = state.players.find((p) => p.id === playerId);
+  const area = state.areas[areaId];
+  if (!player || !area) return state;
+
+  const currentHold = player.stocks[areaId] ?? 0;
+  const actualShares = Math.min(shares, Math.max(0, 99 - currentHold));
+  if (actualShares <= 0) return state;
+
+  const unitPrice = getStockBuyUnitPrice(area, player);
+  const cost = unitPrice * actualShares;
+  if (player.cash < cost) return state;
+
+  const rawStep = Math.floor(actualShares / 10) * 2;
+  const clampedTurnDelta = Math.min(10, area.turnTradeDelta + rawStep);
+  const appliedDelta = clampedTurnDelta - area.turnTradeDelta;
+
+  const nextArea: AreaState = {
+    ...area,
+    tradeDelta: area.tradeDelta + appliedDelta,
+    turnTradeDelta: clampedTurnDelta,
+  };
+  const updatedArea = recalculateAreaStockPrice(nextArea, state.tiles);
+
+  const nextPlayers = state.players.map((p) =>
+    p.id === playerId
+      ? {
+          ...p,
+          cash: p.cash - cost,
+          stocks: { ...p.stocks, [areaId]: currentHold + actualShares },
+        }
+      : p,
+  );
+
+  if (appliedDelta > 0) {
+    events.push({
+      id: `evt_${state.seq}_stock_up`,
+      type: 'STOCK_MOVED',
+      title: `${area.name} 株価上昇！`,
+      detail: `${actualShares}株の大量購入で株価が ${area.stockPrice}G → ${updatedArea.stockPrice}G に上昇！`,
+      actorId: playerId,
+      accentColor: area.color,
+    });
+  }
+
+  return {
+    ...state,
+    players: nextPlayers,
+    areas: { ...state.areas, [areaId]: updatedArea },
+    logs: [
+      ...state.logs,
+      `${player.name}が「${area.name}」の株を${actualShares}株(${cost}G)購入した。`,
+    ],
+  };
+}
+
+export function sellStockShares(
+  state: GameState,
+  playerId: string,
+  areaId: string,
+  shares: number,
+  events: GameEvent[],
+): GameState {
+  if (shares <= 0) return state;
+  const player = state.players.find((p) => p.id === playerId);
+  const area = state.areas[areaId];
+  if (!player || !area) return state;
+
+  const currentHold = player.stocks[areaId] ?? 0;
+  const actualShares = Math.min(shares, currentHold);
+  if (actualShares <= 0) return state;
+
+  const proceeds = area.stockPrice * actualShares;
+  const rawStep = Math.floor(actualShares / 10) * 2;
+  const clampedTurnDelta = Math.max(-10, area.turnTradeDelta - rawStep);
+  const appliedDelta = clampedTurnDelta - area.turnTradeDelta;
+
+  const nextArea: AreaState = {
+    ...area,
+    tradeDelta: area.tradeDelta + appliedDelta,
+    turnTradeDelta: clampedTurnDelta,
+  };
+  const updatedArea = recalculateAreaStockPrice(nextArea, state.tiles);
+
+  const nextStocks = { ...player.stocks, [areaId]: currentHold - actualShares };
+  if (nextStocks[areaId] <= 0) {
+    delete nextStocks[areaId];
+  }
+
+  const nextPlayers = state.players.map((p) =>
+    p.id === playerId
+      ? {
+          ...p,
+          cash: p.cash + proceeds,
+          stocks: nextStocks,
+        }
+      : p,
+  );
+
+  if (appliedDelta < 0) {
+    events.push({
+      id: `evt_${state.seq}_stock_down`,
+      type: 'STOCK_MOVED',
+      title: `${area.name} 株価下落…`,
+      detail: `${actualShares}株の大量売却により株価が ${area.stockPrice}G → ${updatedArea.stockPrice}G に下落！`,
+      actorId: playerId,
+      accentColor: '#ef4444',
+    });
+  }
+
+  return {
+    ...state,
+    players: nextPlayers,
+    areas: { ...state.areas, [areaId]: updatedArea },
+    logs: [
+      ...state.logs,
+      `${player.name}が「${area.name}」の株を${actualShares}株(${proceeds}G)売却した。`,
+    ],
+  };
+}
+
+export function distributeDividends(
+  state: GameState,
+  areaId: string,
+  feePaid: number,
+  events: GameEvent[],
+): GameState {
+  if (feePaid < 20) return state;
+  const area = state.areas[areaId];
+  if (!area) return state;
+
+  const holders = state.players.filter((p) => !p.isEliminated && (p.stocks[areaId] ?? 0) > 0);
+  if (holders.length === 0) return state;
+
+  const totalShares = holders.reduce((s, p) => s + (p.stocks[areaId] ?? 0), 0);
+  const pool = Math.floor(feePaid * 0.2);
+  if (pool <= 0 && totalShares === 0) return state;
+
+  const payouts: Record<string, number> = {};
+  const details: string[] = [];
+
+  for (const h of holders) {
+    const cnt = h.stocks[areaId] ?? 0;
+    const div = Math.max(cnt, Math.floor((pool * cnt) / Math.max(10, totalShares)));
+    payouts[h.id] = div;
+    details.push(`${h.name}+${div}G`);
+  }
+
+  const nextPlayers = state.players.map((p) =>
+    payouts[p.id] ? { ...p, cash: p.cash + payouts[p.id] } : p,
+  );
+
+  events.push({
+    id: `evt_${state.seq}_div_${areaId}`,
+    type: 'DIVIDEND_PAID',
+    title: `${area.name} 相乗り配当！`,
+    detail: details.join(' / '),
+    accentColor: area.color,
+  });
+
+  return {
+    ...state,
+    players: nextPlayers,
+    logs: [...state.logs, `【相乗り配当】${area.name}: ${details.join(' / ')}`],
+  };
+}
+
+export function applyNegotiationOffer(
+  state: GameState,
+  offer: NegotiationOffer,
+): GameState {
+  const fromP = state.players.find((p) => p.id === offer.fromPlayerId);
+  const toP = state.players.find((p) => p.id === offer.toPlayerId);
+  if (!fromP || !toP) return state;
+  if (fromP.cash < offer.offerCash || toP.cash < offer.requestCash) return state;
+
+  const nextTiles = { ...state.tiles };
+  for (const tid of offer.offerTileIds) {
+    if (nextTiles[tid]?.ownerId === fromP.id) {
+      nextTiles[tid] = { ...nextTiles[tid], ownerId: toP.id };
+    }
+  }
+  for (const tid of offer.requestTileIds) {
+    if (nextTiles[tid]?.ownerId === toP.id) {
+      nextTiles[tid] = { ...nextTiles[tid], ownerId: fromP.id };
+    }
+  }
+
+  const nextFromItems = [...fromP.items];
+  const nextToItems = [...toP.items];
+
+  for (const itemId of offer.offerItemIds) {
+    const idx = nextFromItems.indexOf(itemId);
+    if (idx >= 0) {
+      nextFromItems.splice(idx, 1);
+      nextToItems.push(itemId);
+    }
+  }
+  for (const itemId of offer.requestItemIds) {
+    const idx = nextToItems.indexOf(itemId);
+    if (idx >= 0) {
+      nextToItems.splice(idx, 1);
+      nextFromItems.push(itemId);
+    }
+  }
+
+  const nextPlayers = state.players.map((p) => {
+    if (p.id === fromP.id) {
+      return {
+        ...p,
+        cash: p.cash - offer.offerCash + offer.requestCash,
+        items: nextFromItems,
+      };
+    }
+    if (p.id === toP.id) {
+      return {
+        ...p,
+        cash: p.cash - offer.requestCash + offer.offerCash,
+        items: nextToItems,
+      };
+    }
+    return p;
+  });
+
+  return {
+    ...state,
+    players: nextPlayers,
+    tiles: nextTiles,
+    logs: [
+      ...state.logs,
+      `【交渉成立】${fromP.name} と ${toP.name} の間でトレードが成立した！`,
+    ],
+  };
+}
+
+export function getVacantFacilityCost(facility: VacantFacilityType): number {
+  switch (facility) {
+    case 'CHECKPOINT':
+      return 260;
+    case 'TAX_OFFICE':
+      return 340;
+    case 'ARCANE_TOWER':
+      return 280;
+    case 'GUILD_BRANCH':
+      return 320;
+  }
+}
+
+export function getVacantFacilityName(facility: VacantFacilityType): string {
+  switch (facility) {
+    case 'CHECKPOINT':
+      return '関所（通過料徴収）';
+    case 'TAX_OFFICE':
+      return '税務署（現金15%徴収）';
+    case 'ARCANE_TOWER':
+      return '魔導塔（HP回復＆呪い浄化）';
+    case 'GUILD_BRANCH':
+      return 'ギルド支部（株購入＆無料転職）';
+  }
+}

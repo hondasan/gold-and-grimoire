@@ -1,0 +1,405 @@
+import React, { useState } from 'react';
+import { Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { PRANK_TITLES } from '../../data/characters';
+import {
+  getArmor,
+  getAttackSpell,
+  getDefenseSpell,
+  getWeapon,
+  ITEM_BY_ID,
+} from '../../data/items';
+import { getActiveBattleActorIds } from '../../engine/battle';
+import { getEffectiveStats } from '../../engine/rpg';
+import {
+  BattleAttackCommand,
+  BattleDefenseCommand,
+  GameAction,
+  GameState,
+} from '../../types/game';
+import { CharPortrait } from '../CharPortrait';
+
+interface BattleModalProps {
+  state: GameState;
+  controlledPlayerIds: string[];
+  onDispatch: (action: GameAction) => void;
+}
+
+export const BattleModal: React.FC<BattleModalProps> = ({
+  state,
+  controlledPlayerIds,
+  onDispatch,
+}) => {
+  const [selectedTitle, setSelectedTitle] = useState(PRANK_TITLES[0]);
+
+  if (state.phase === 'PVP_REWARD' && state.pvpRewardWinnerId && state.pvpRewardLoserId) {
+    const winner = state.players.find((p) => p.id === state.pvpRewardWinnerId)!;
+    const loser = state.players.find((p) => p.id === state.pvpRewardLoserId)!;
+    const canAct = controlledPlayerIds.includes(winner.id);
+    const loserShops = state.tileOrder.filter((id) => state.tiles[id].ownerId === loser.id);
+
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-4 border-amber-400 space-y-4">
+          <div className="text-center">
+            <div className="text-xs font-black text-amber-600 uppercase tracking-widest">
+              VICTORY REWARD
+            </div>
+            <h2 className="text-xl font-black text-slate-900 mt-1">
+              {winner.name} の勝利！戦利品を選ぼう
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              敗者：{loser.name}（現金 {loser.cash.toLocaleString()}G）
+            </p>
+          </div>
+
+          {!canAct ? (
+            <div className="text-center py-6 text-sm font-bold text-slate-500">
+              {winner.name} が戦利品を選んでいます…
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onDispatch({ type: 'PVP_REWARD_CHOICE', playerId: winner.id, choice: 'CASH' })
+                }
+                className="w-full text-left p-3 rounded-2xl border-2 border-amber-300 bg-amber-50 hover:bg-amber-100 transition"
+              >
+                <div className="font-black text-sm text-amber-950">💰 資金を奪う（所持金の30〜40%）</div>
+                <div className="text-xs text-amber-800">
+                  約 {Math.floor(loser.cash * 0.3)}G を即座に獲得
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onDispatch({ type: 'PVP_REWARD_CHOICE', playerId: winner.id, choice: 'ITEM' })
+                }
+                className="w-full text-left p-3 rounded-2xl border-2 border-sky-300 bg-sky-50 hover:bg-sky-100 transition"
+              >
+                <div className="font-black text-sm text-sky-950">🎒 装備・アイテムを1つ奪う</div>
+                <div className="text-xs text-sky-800">
+                  {loser.weaponId
+                    ? `武器: ${ITEM_BY_ID[loser.weaponId]?.name}`
+                    : loser.armorId
+                      ? `防具: ${ITEM_BY_ID[loser.armorId]?.name}`
+                      : loser.items[0]
+                        ? `道具: ${ITEM_BY_ID[loser.items[0]]?.name}`
+                        : '装備なし時は現金20%を奪う'}
+                </div>
+              </button>
+
+              {loserShops.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onDispatch({
+                      type: 'PVP_REWARD_CHOICE',
+                      playerId: winner.id,
+                      choice: 'SHOP',
+                      targetTileId: loserShops[0],
+                    })
+                  }
+                  className="w-full text-left p-3 rounded-2xl border-2 border-rose-300 bg-rose-50 hover:bg-rose-100 transition"
+                >
+                  <div className="font-black text-sm text-rose-950">
+                    🏠 店舗を強襲（「{state.tiles[loserShops[0]].name}」）
+                  </div>
+                  <div className="text-xs text-rose-800">
+                    半額({Math.floor((state.tiles[loserShops[0]].shopValue ?? 250) * 0.5)}G)で強制買収（資金不足時は3ターン呪い付与）
+                  </div>
+                </button>
+              )}
+
+              <div className="p-3 rounded-2xl border-2 border-pink-300 bg-pink-50 space-y-2">
+                <div className="font-black text-sm text-pink-950">
+                  🏷 恥ずかしい二つ名に変更する（5ターン継続・AT-5%）
+                </div>
+                <div className="flex gap-2">
+                  <select
+                    value={selectedTitle}
+                    onChange={(e) => setSelectedTitle(e.target.value)}
+                    className="flex-1 rounded-xl border border-pink-300 bg-white px-2.5 py-1.5 text-xs font-bold"
+                  >
+                    {PRANK_TITLES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDispatch({
+                        type: 'PVP_REWARD_CHOICE',
+                        playerId: winner.id,
+                        choice: 'PRANK_TITLE',
+                        prankTitle: selectedTitle,
+                      })
+                    }
+                    className="px-4 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-700 text-white font-black text-xs"
+                  >
+                    決定！
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (state.phase !== 'BATTLE' || !state.battle) return null;
+  const b = state.battle;
+  const { atkActorId, defActorId } = getActiveBattleActorIds(b);
+
+  const playerA = state.players.find((p) => p.id === b.attackerId)!;
+  const playerB = b.isPvp ? state.players.find((p) => p.id === b.defenderId)! : null;
+
+  const statsA = getEffectiveStats(playerA);
+  const statsB = playerB ? getEffectiveStats(playerB) : b.monster!.stats;
+
+  const isWaitingForDef = Boolean(b.pendingAtkCmd);
+  const expectedActorId = isWaitingForDef ? defActorId : atkActorId;
+  const canControl = controlledPlayerIds.includes(expectedActorId);
+  const expectedActorName =
+    state.players.find((p) => p.id === expectedActorId)?.name ?? b.monster?.name ?? '';
+
+  const atkPlayer = state.players.find((p) => p.id === atkActorId);
+  const defPlayer = state.players.find((p) => p.id === defActorId);
+  const atkSpell = atkPlayer ? getAttackSpell(atkPlayer.attackSpellId) : null;
+  const defSpell = defPlayer ? getDefenseSpell(defPlayer.defenseSpellId) : null;
+
+  const atkWeapon = getWeapon(playerA.weaponId);
+  const atkArmor = getArmor(playerA.armorId);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+      <div className="bg-gradient-to-b from-slate-900 via-slate-900 to-indigo-950 text-white rounded-3xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border-2 border-indigo-400/50 space-y-4">
+        {/* ヘッダー */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Swords className="w-5 h-5 text-rose-400" />
+            <span className="font-black text-base sm:text-lg">
+              {b.isPvp ? '直接対決バトル' : 'モンスターバトル'}
+            </span>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-indigo-800/80 border border-indigo-400/50 text-xs font-black">
+            ROUND {b.round} / {b.maxRounds}
+          </span>
+        </div>
+
+        {/* 対峙エリア */}
+        <div className="grid grid-cols-2 gap-3 items-center bg-slate-950/60 rounded-2xl p-3 border border-white/10">
+          {/* 左側 */}
+          <div className="flex flex-col items-center text-center space-y-1.5">
+            <CharPortrait
+              characterId={playerA.characterId}
+              size="lg"
+              isDarkLord={playerA.darkLordTurns > 0}
+            />
+            <div className="font-black text-sm">{playerA.name}</div>
+            <div className="w-full max-w-[160px] space-y-0.5">
+              <div className="flex justify-between text-[11px] font-bold text-emerald-300">
+                <span>HP</span>
+                <span>
+                  {statsA.hp} / {statsA.maxHp}
+                </span>
+              </div>
+              <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{ width: `${(statsA.hp / Math.max(1, statsA.maxHp)) * 100}%` }}
+                />
+              </div>
+            </div>
+            <div className="text-[10px] text-slate-300">
+              AT:{statsA.at} DF:{statsA.df} MG:{statsA.mg} SP:{statsA.sp}
+            </div>
+            {(atkWeapon || atkArmor) && (
+              <div className="text-[10px] text-amber-300 font-bold truncate max-w-full">
+                {atkWeapon ? `🗡${atkWeapon.name}` : ''}
+              </div>
+            )}
+          </div>
+
+          {/* 右側 */}
+          <div className="flex flex-col items-center text-center space-y-1.5">
+            {playerB ? (
+              <CharPortrait
+                characterId={playerB.characterId}
+                size="lg"
+                isDarkLord={playerB.darkLordTurns > 0}
+              />
+            ) : (
+              <div className="w-24 h-28 rounded-xl border-2 border-rose-500/70 bg-gradient-to-br from-rose-950 to-slate-900 flex flex-col items-center justify-center shadow-lg">
+                <span className="text-4xl">🐉</span>
+                <span className="text-[10px] font-black text-rose-300 mt-1">MONSTER</span>
+              </div>
+            )}
+            <div className="font-black text-sm">
+              {playerB ? playerB.name : b.monster?.name}
+            </div>
+            <div className="w-full max-w-[160px] space-y-0.5">
+              <div className="flex justify-between text-[11px] font-bold text-rose-300">
+                <span>HP</span>
+                <span>
+                  {statsB.hp} / {statsB.maxHp}
+                </span>
+              </div>
+              <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 transition-all"
+                  style={{ width: `${(statsB.hp / Math.max(1, statsB.maxHp)) * 100}%` }}
+                />
+              </div>
+            </div>
+            <div className="text-[10px] text-slate-300">
+              AT:{statsB.at} DF:{statsB.df} MG:{statsB.mg} SP:{statsB.sp}
+            </div>
+          </div>
+        </div>
+
+        {/* 直近ログ */}
+        {b.logs.length > 0 && (
+          <div className="bg-slate-800/80 rounded-xl p-2.5 text-xs space-y-1 max-h-24 overflow-y-auto border border-white/10">
+            {b.logs.slice(-3).map((l, idx) => (
+              <div key={idx} className="text-sky-100">
+                <span className="text-amber-400 font-bold">[R{l.round}]</span> {l.note}
+                {l.damageToDefender > 0 && (
+                  <span className="text-rose-300 font-bold ml-1">(-{l.damageToDefender}HP)</span>
+                )}
+                {l.damageToAttacker > 0 && (
+                  <span className="text-amber-300 font-bold ml-1">(反撃-{l.damageToAttacker}HP)</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* コマンド選択 */}
+        {!canControl ? (
+          <div className="text-center py-4 text-sm font-bold text-sky-200 animate-pulse">
+            {expectedActorName} がコマンドを選択しています…
+          </div>
+        ) : !isWaitingForDef ? (
+          <div className="space-y-2">
+            <div className="text-xs font-black text-amber-300 flex items-center gap-1">
+              <Zap className="w-4 h-4" />
+              {expectedActorName} の攻撃ターン！ コマンドを選択：
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  {
+                    cmd: 'ATTACK' as BattleAttackCommand,
+                    label: '⚔️ 通常攻撃',
+                    sub: '安定・相手のカウンターを潰す',
+                    cls: 'from-sky-600 to-blue-700 border-sky-400',
+                  },
+                  {
+                    cmd: 'SPECIAL' as BattleAttackCommand,
+                    label: '💥 必殺技',
+                    sub: '高威力・防御を砕く（カウンター注意）',
+                    cls: 'from-rose-600 to-red-700 border-rose-400',
+                  },
+                  {
+                    cmd: 'MAGIC' as BattleAttackCommand,
+                    label: `✨ ${atkSpell?.name ?? '魔力弾'}`,
+                    sub: 'MG依存・防御やカウンターを貫通',
+                    cls: 'from-purple-600 to-indigo-700 border-purple-400',
+                  },
+                  {
+                    cmd: 'FLEE' as BattleAttackCommand,
+                    label: '💨 逃走',
+                    sub: 'SP依存でバトルを離脱',
+                    cls: 'from-slate-600 to-slate-700 border-slate-400',
+                  },
+                ]
+              ).map((item) => (
+                <button
+                  key={item.cmd}
+                  type="button"
+                  onClick={() =>
+                    onDispatch({
+                      type: 'BATTLE_ATTACK_CMD',
+                      playerId: expectedActorId,
+                      command: item.cmd,
+                    })
+                  }
+                  className={`p-3 rounded-2xl bg-gradient-to-br ${item.cls} border text-left hover:brightness-110 transition active:scale-95`}
+                >
+                  <div className="font-black text-sm">{item.label}</div>
+                  <div className="text-[10px] text-white/80 mt-0.5">{item.sub}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <div className="text-xs font-black text-sky-300 flex items-center gap-1">
+              <Shield className="w-4 h-4" />
+              {expectedActorName} の防御ターン！
+              {!b.isPvp && (
+                <span className="ml-1 px-2 py-0.5 rounded bg-rose-600/80 text-white">
+                  敵の気配：{b.pendingAtkCmd === 'MAGIC' ? '魔法の気配…！' : b.pendingAtkCmd === 'SPECIAL' ? '大技の構え…！' : '通常攻撃の構え'}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  {
+                    cmd: 'DEFEND' as BattleDefenseCommand,
+                    label: '🛡 防御',
+                    sub: '通常攻撃を大幅軽減',
+                    cls: 'from-sky-600 to-cyan-700 border-sky-400',
+                  },
+                  {
+                    cmd: 'COUNTER' as BattleDefenseCommand,
+                    label: '⚡ カウンター',
+                    sub: '必殺技を倍返し！（通常攻撃に弱い）',
+                    cls: 'from-amber-600 to-orange-700 border-amber-400',
+                  },
+                  {
+                    cmd: 'BARRIER' as BattleDefenseCommand,
+                    label: `🔮 ${defSpell?.name ?? '魔法障壁'}`,
+                    sub: '攻撃魔法を軽減＆反射！',
+                    cls: 'from-purple-600 to-violet-700 border-purple-400',
+                  },
+                  {
+                    cmd: 'SURRENDER' as BattleDefenseCommand,
+                    label: '🏳 降参',
+                    sub: 'バトルを終了する',
+                    cls: 'from-slate-600 to-slate-700 border-slate-400',
+                  },
+                ]
+              ).map((item) => (
+                <button
+                  key={item.cmd}
+                  type="button"
+                  onClick={() =>
+                    onDispatch({
+                      type: 'BATTLE_DEFENSE_CMD',
+                      playerId: expectedActorId,
+                      command: item.cmd,
+                    })
+                  }
+                  className={`p-3 rounded-2xl bg-gradient-to-br ${item.cls} border text-left hover:brightness-110 transition active:scale-95`}
+                >
+                  <div className="font-black text-sm flex items-center gap-1">
+                    {item.cmd === 'BARRIER' && <Sparkles className="w-3.5 h-3.5" />}
+                    {item.label}
+                  </div>
+                  <div className="text-[10px] text-white/80 mt-0.5">{item.sub}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

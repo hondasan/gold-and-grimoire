@@ -1,0 +1,574 @@
+import Peer, { DataConnection } from 'peerjs';
+import { computeCpuAction } from '../ai/cpuDecision';
+import { createInitialGameState, reduceGameState } from '../engine/reducer';
+import {
+  GameAction,
+  GameEvent,
+  GameState,
+  JobId,
+  LobbyPlayerSlot,
+  LobbySettings,
+  StampMessage,
+} from '../types/game';
+import { getExpectedActorIds } from './localTransport';
+import { GameTransport, RoomStatus, TransportCallbacks } from './transport';
+
+export const HOST_SNAPSHOT_KEY = 'itadaki_host_snapshot_v1';
+
+type WirePacket =
+  | {
+      kind: 'JOIN_REQUEST';
+      name: string;
+      characterId: string;
+      jobId: JobId;
+      reconnectToken: string;
+    }
+  | {
+      kind: 'ROOM_STATE';
+      members: LobbyPlayerSlot[];
+      settings: LobbySettings;
+      assignedPlayerId: string | null;
+      gameStarted: boolean;
+    }
+  | {
+      kind: 'STATE_SYNC';
+      state: GameState;
+      events: GameEvent[];
+    }
+  | {
+      kind: 'ACTION_INTENT';
+      action: GameAction;
+    }
+  | {
+      kind: 'STAMP_BROADCAST';
+      stamp: StampMessage;
+    }
+  | {
+      kind: 'PING';
+    };
+
+function generateShortRoomId(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = 'ITK-';
+  for (let i = 0; i < 4; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+export function loadSavedHostSnapshot(): GameState | null {
+  try {
+    const raw = localStorage.getItem(HOST_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GameState;
+    if (!parsed || !parsed.players || !parsed.tiles) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSavedHostSnapshot() {
+  try {
+    localStorage.removeItem(HOST_SNAPSHOT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export class PeerHostTransport implements GameTransport {
+  private peer: Peer;
+  private connections = new Map<string, DataConnection>(); // peerId -> conn
+  private peerToPlayerId = new Map<string, string>(); // peerId -> p1..p4
+  private callbacks: TransportCallbacks;
+  private status: RoomStatus;
+  private state: GameState | null = null;
+  private cpuTimer: number | null = null;
+  private turnTimer: number | null = null;
+  private destroyed = false;
+
+  constructor(
+    settings: LobbySettings,
+    initialMembers: LobbyPlayerSlot[],
+    callbacks: TransportCallbacks,
+    resumedState?: GameState,
+  ) {
+    const roomId = generateShortRoomId();
+    this.callbacks = callbacks;
+    this.status = {
+      mode: 'HOST',
+      roomId,
+      connectionState: 'CONNECTING',
+      errorMessage: null,
+      myPlayerId: 'p1',
+      members: initialMembers.map((m) => ({ ...m })),
+      settings: { ...settings },
+    };
+
+    if (resumedState) {
+      this.state = {
+        ...resumedState,
+        players: resumedState.players.map((p, idx) =>
+          idx === 0 ? p : { ...p, isDisconnected: !p.isCpu },
+        ),
+      };
+    }
+
+    this.peer = new Peer(roomId, { debug: 1 });
+    this.setupPeer();
+    this.emitStatus();
+  }
+
+  private setupPeer() {
+    this.peer.on('open', (id) => {
+      if (this.destroyed) return;
+      this.status = {
+        ...this.status,
+        roomId: id,
+        connectionState: 'CONNECTED',
+        errorMessage: null,
+      };
+      this.emitStatus();
+      if (this.state) {
+        this.callbacks.onGameState(this.state, []);
+        this.scheduleAutomation();
+      }
+    });
+
+    this.peer.on('connection', (conn) => {
+      if (this.destroyed) return;
+      this.connections.set(conn.peer, conn);
+
+      conn.on('data', (raw) => {
+        if (this.destroyed) return;
+        const pkt = raw as WirePacket;
+        this.handleClientPacket(conn, pkt);
+      });
+
+      conn.on('close', () => {
+        this.handleClientDisconnect(conn.peer);
+      });
+
+      conn.on('error', () => {
+        this.handleClientDisconnect(conn.peer);
+      });
+    });
+
+    this.peer.on('error', (err) => {
+      if (this.destroyed) return;
+      this.status = {
+        ...this.status,
+        connectionState: 'ERROR',
+        errorMessage: `通信エラー: ${err.message || err.type}`,
+      };
+      this.emitStatus();
+    });
+  }
+
+  private handleClientPacket(conn: DataConnection, pkt: WirePacket) {
+    if (pkt.kind === 'JOIN_REQUEST') {
+      if (this.state) {
+        // 試合中の再接続確認
+        const matchIdx = this.state.players.findIndex(
+          (p, i) =>
+            i > 0 &&
+            (p.reconnectToken === pkt.reconnectToken ||
+              (p.isDisconnected && p.name === pkt.name)),
+        );
+        if (matchIdx >= 0) {
+          const matchedPlayer = this.state.players[matchIdx];
+          this.peerToPlayerId.set(conn.peer, matchedPlayer.id);
+          this.state = {
+            ...this.state,
+            players: this.state.players.map((p) =>
+              p.id === matchedPlayer.id
+                ? { ...p, isCpu: false, isDisconnected: false, reconnectToken: pkt.reconnectToken }
+                : p,
+            ),
+            logs: [...this.state.logs, `${matchedPlayer.name}がオンラインに復帰した！`],
+          };
+          conn.send({
+            kind: 'ROOM_STATE',
+            members: this.status.members,
+            settings: this.status.settings,
+            assignedPlayerId: matchedPlayer.id,
+            gameStarted: true,
+          } satisfies WirePacket);
+          this.broadcastGameState([]);
+          return;
+        }
+        return;
+      }
+
+      // ロビー参加：空きCPU枠（slot 1..3）へ割り当て
+      const existingSlot = this.status.members.find(
+        (m) => m.slotIndex > 0 && m.reconnectToken === pkt.reconnectToken,
+      );
+      const targetSlot =
+        existingSlot ??
+        this.status.members.find((m) => m.slotIndex > 0 && m.isCpu && !m.peerId);
+
+      if (!targetSlot) {
+        conn.send({
+          kind: 'ROOM_STATE',
+          members: this.status.members,
+          settings: this.status.settings,
+          assignedPlayerId: null,
+          gameStarted: false,
+        } satisfies WirePacket);
+        return;
+      }
+
+      const assignedId = `p${targetSlot.slotIndex + 1}`;
+      this.peerToPlayerId.set(conn.peer, assignedId);
+      this.status = {
+        ...this.status,
+        members: this.status.members.map((m) =>
+          m.slotIndex === targetSlot.slotIndex
+            ? {
+                ...m,
+                name: pkt.name,
+                characterId: pkt.characterId,
+                jobId: pkt.jobId,
+                isCpu: false,
+                peerId: conn.peer,
+                reconnectToken: pkt.reconnectToken,
+              }
+            : m,
+        ),
+      };
+      this.emitStatus();
+      this.broadcastRoomState();
+      return;
+    }
+
+    if (pkt.kind === 'ACTION_INTENT' && this.state) {
+      const senderPid = this.peerToPlayerId.get(conn.peer);
+      if (!senderPid || pkt.action.playerId !== senderPid) return;
+      this.applyValidatedAction(pkt.action);
+      return;
+    }
+
+    if (pkt.kind === 'STAMP_BROADCAST') {
+      this.callbacks.onStamp(pkt.stamp);
+      for (const c of this.connections.values()) {
+        if (c.open) c.send(pkt);
+      }
+    }
+  }
+
+  private handleClientDisconnect(peerId: string) {
+    this.connections.delete(peerId);
+    const pid = this.peerToPlayerId.get(peerId);
+    this.peerToPlayerId.delete(peerId);
+    if (!pid) return;
+
+    if (!this.state) {
+      this.status = {
+        ...this.status,
+        members: this.status.members.map((m) =>
+          m.peerId === peerId
+            ? { ...m, isCpu: true, peerId: undefined, name: `CPU ${m.slotIndex}` }
+            : m,
+        ),
+      };
+      this.emitStatus();
+      this.broadcastRoomState();
+      return;
+    }
+
+    // 試合中の切断はCPU自動代行に切り替え
+    const player = this.state.players.find((p) => p.id === pid);
+    if (player) {
+      this.state = {
+        ...this.state,
+        players: this.state.players.map((p) =>
+          p.id === pid ? { ...p, isDisconnected: true, isCpu: true } : p,
+        ),
+        logs: [
+          ...this.state.logs,
+          `【通信切断】${player.name}が切断したため、一時的にCPUが代行します。`,
+        ],
+      };
+      this.broadcastGameState([]);
+      this.scheduleAutomation();
+    }
+  }
+
+  updateSettings(settings: LobbySettings, members: LobbyPlayerSlot[]) {
+    this.status = {
+      ...this.status,
+      settings: { ...settings },
+      members: members.map((m) => ({ ...m })),
+    };
+    this.emitStatus();
+    this.broadcastRoomState();
+  }
+
+  startGame() {
+    this.state = createInitialGameState(
+      this.status.settings,
+      this.status.members,
+      Date.now(),
+    );
+    this.broadcastRoomState();
+    this.broadcastGameState([]);
+    this.scheduleAutomation();
+  }
+
+  private broadcastRoomState() {
+    for (const [peerId, conn] of this.connections.entries()) {
+      if (!conn.open) continue;
+      const pid = this.peerToPlayerId.get(peerId) ?? null;
+      conn.send({
+        kind: 'ROOM_STATE',
+        members: this.status.members,
+        settings: this.status.settings,
+        assignedPlayerId: pid,
+        gameStarted: Boolean(this.state),
+      } satisfies WirePacket);
+    }
+  }
+
+  private broadcastGameState(events: GameEvent[]) {
+    if (!this.state) return;
+    try {
+      localStorage.setItem(HOST_SNAPSHOT_KEY, JSON.stringify(this.state));
+    } catch {
+      // ignore storage quota
+    }
+    this.callbacks.onGameState(this.state, events);
+    for (const conn of this.connections.values()) {
+      if (conn.open) {
+        conn.send({
+          kind: 'STATE_SYNC',
+          state: this.state,
+          events,
+        } satisfies WirePacket);
+      }
+    }
+  }
+
+  private applyValidatedAction(action: GameAction) {
+    if (!this.state || this.destroyed) return;
+    const { state: nextState, events } = reduceGameState(this.state, action);
+    if (nextState === this.state) return;
+    this.state = nextState;
+    this.broadcastGameState(events);
+    this.scheduleAutomation();
+  }
+
+  private clearTimers() {
+    if (this.cpuTimer !== null) {
+      window.clearTimeout(this.cpuTimer);
+      this.cpuTimer = null;
+    }
+    if (this.turnTimer !== null) {
+      window.clearTimeout(this.turnTimer);
+      this.turnTimer = null;
+    }
+  }
+
+  private scheduleAutomation() {
+    this.clearTimers();
+    if (!this.state || this.destroyed || this.state.phase === 'GAME_OVER') return;
+
+    const actorIds = getExpectedActorIds(this.state);
+    if (actorIds.length === 0) return;
+    const actor = this.state.players.find((p) => p.id === actorIds[0]);
+    if (!actor) return;
+
+    if (actor.isCpu || actor.isDisconnected) {
+      const delay = this.state.phase === 'BATTLE' ? 650 : 480;
+      this.cpuTimer = window.setTimeout(() => {
+        if (!this.state || this.destroyed) return;
+        const act = computeCpuAction(this.state, actor.id);
+        if (act) this.applyValidatedAction(act);
+      }, delay);
+      return;
+    }
+
+    const limitSec = this.state.settings.turnTimerSeconds;
+    if (limitSec > 0) {
+      this.turnTimer = window.setTimeout(() => {
+        if (!this.state || this.destroyed) return;
+        const autoAct = computeCpuAction(this.state, actor.id);
+        if (autoAct) this.applyValidatedAction(autoAct);
+      }, limitSec * 1000);
+    }
+  }
+
+  sendAction(action: GameAction) {
+    if (!this.state || this.destroyed) return;
+    if (action.playerId !== 'p1') return;
+    this.applyValidatedAction(action);
+  }
+
+  sendStamp(stampId: string, text: string) {
+    const p1 = this.state?.players.find((p) => p.id === 'p1');
+    const stamp: StampMessage = {
+      id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      playerId: 'p1',
+      playerName: p1?.name ?? this.status.members[0]?.name ?? 'ホスト',
+      stampId,
+      text,
+      timestamp: Date.now(),
+    };
+    this.callbacks.onStamp(stamp);
+    for (const conn of this.connections.values()) {
+      if (conn.open) {
+        conn.send({ kind: 'STAMP_BROADCAST', stamp } satisfies WirePacket);
+      }
+    }
+  }
+
+  private emitStatus() {
+    this.callbacks.onRoomStatus(this.status);
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.clearTimers();
+    for (const conn of this.connections.values()) {
+      conn.close();
+    }
+    this.connections.clear();
+    this.peer.destroy();
+  }
+}
+
+export class PeerClientTransport implements GameTransport {
+  private peer: Peer;
+  private conn: DataConnection | null = null;
+  private callbacks: TransportCallbacks;
+  private status: RoomStatus;
+  private myName: string;
+  private myCharId: string;
+  private myJobId: JobId;
+  private reconnectToken: string;
+  private destroyed = false;
+
+  constructor(
+    roomId: string,
+    playerName: string,
+    characterId: string,
+    jobId: JobId,
+    reconnectToken: string,
+    initialSettings: LobbySettings,
+    callbacks: TransportCallbacks,
+  ) {
+    this.callbacks = callbacks;
+    this.myName = playerName;
+    this.myCharId = characterId;
+    this.myJobId = jobId;
+    this.reconnectToken = reconnectToken;
+    this.status = {
+      mode: 'CLIENT',
+      roomId,
+      connectionState: 'CONNECTING',
+      errorMessage: null,
+      myPlayerId: null,
+      members: [],
+      settings: initialSettings,
+    };
+
+    this.peer = new Peer({ debug: 1 });
+    this.emitStatus();
+
+    this.peer.on('open', () => {
+      if (this.destroyed) return;
+      const conn = this.peer.connect(roomId, { reliable: true });
+      this.conn = conn;
+
+      conn.on('open', () => {
+        if (this.destroyed) return;
+        this.status = { ...this.status, connectionState: 'CONNECTED', errorMessage: null };
+        this.emitStatus();
+        conn.send({
+          kind: 'JOIN_REQUEST',
+          name: this.myName,
+          characterId: this.myCharId,
+          jobId: this.myJobId,
+          reconnectToken: this.reconnectToken,
+        } satisfies WirePacket);
+      });
+
+      conn.on('data', (raw) => {
+        if (this.destroyed) return;
+        const pkt = raw as WirePacket;
+        if (pkt.kind === 'ROOM_STATE') {
+          this.status = {
+            ...this.status,
+            members: pkt.members,
+            settings: pkt.settings,
+            myPlayerId: pkt.assignedPlayerId,
+            errorMessage: pkt.assignedPlayerId ? null : '部屋が満員のため参加できませんでした',
+          };
+          this.emitStatus();
+        } else if (pkt.kind === 'STATE_SYNC') {
+          this.callbacks.onGameState(pkt.state, pkt.events);
+        } else if (pkt.kind === 'STAMP_BROADCAST') {
+          this.callbacks.onStamp(pkt.stamp);
+        }
+      });
+
+      conn.on('close', () => {
+        if (this.destroyed) return;
+        this.status = {
+          ...this.status,
+          connectionState: 'ERROR',
+          errorMessage: 'ホストとの接続が切断されました。同じルームIDで再接続できます。',
+        };
+        this.emitStatus();
+      });
+
+      conn.on('error', (err) => {
+        if (this.destroyed) return;
+        this.status = {
+          ...this.status,
+          connectionState: 'ERROR',
+          errorMessage: `接続エラー: ${err.message || err.type}`,
+        };
+        this.emitStatus();
+      });
+    });
+
+    this.peer.on('error', (err) => {
+      if (this.destroyed) return;
+      this.status = {
+        ...this.status,
+        connectionState: 'ERROR',
+        errorMessage: `部屋が見つからないか接続に失敗しました (${err.message || err.type})`,
+      };
+      this.emitStatus();
+    });
+  }
+
+  sendAction(action: GameAction) {
+    if (!this.conn || !this.conn.open || this.destroyed) return;
+    this.conn.send({ kind: 'ACTION_INTENT', action } satisfies WirePacket);
+  }
+
+  sendStamp(stampId: string, text: string) {
+    if (!this.conn || !this.conn.open || this.destroyed) return;
+    const stamp: StampMessage = {
+      id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      playerId: this.status.myPlayerId ?? 'p2',
+      playerName: this.myName,
+      stampId,
+      text,
+      timestamp: Date.now(),
+    };
+    this.conn.send({ kind: 'STAMP_BROADCAST', stamp } satisfies WirePacket);
+  }
+
+  private emitStatus() {
+    this.callbacks.onRoomStatus(this.status);
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.conn?.close();
+    this.peer.destroy();
+  }
+}

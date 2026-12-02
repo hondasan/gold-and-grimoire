@@ -1,0 +1,599 @@
+export type VictoryMode = 'TARGET_NET_WORTH' | 'TURN_LIMIT';
+export type BankruptcyMode = 'REVIVE' | 'ELIMINATE';
+export type CpuDifficulty = 'EASY' | 'NORMAL' | 'HARD';
+export type CpuPersonality = 'INVESTOR' | 'FIGHTER' | 'BALANCED' | 'TRICKSTER';
+
+export type JobId =
+  | 'WARRIOR'
+  | 'MAGE'
+  | 'THIEF'
+  | 'PRIEST'
+  | 'KNIGHT'
+  | 'BATTLEMASTER'
+  | 'SAGE'
+  | 'NINJA'
+  | 'BISHOP'
+  | 'HERO';
+
+export type SuitMark = 'SPADE' | 'HEART' | 'DIAMOND' | 'CLUB';
+
+export type VacantFacilityType =
+  | 'CHECKPOINT'
+  | 'TAX_OFFICE'
+  | 'ARCANE_TOWER'
+  | 'GUILD_BRANCH';
+
+export type TileType =
+  | 'BANK'
+  | 'SHOP'
+  | 'VACANT'
+  | 'MARK'
+  | 'STOCK'
+  | 'CHANCE'
+  | 'CASINO'
+  | 'MONSTER'
+  | 'ARMORY'
+  | 'ARCANE_SHOP'
+  | 'WARP'
+  | 'HOLIDAY';
+
+export type GamePhase =
+  | 'TURN_START'
+  | 'DARK_LORD_OFFER'
+  | 'PRE_ROLL'
+  | 'CHOOSING_PATH'
+  | 'PASSING_BANK'
+  | 'TILE_ACTION'
+  | 'SHOP_ACTION'
+  | 'VACANT_BUILD'
+  | 'EQUIPMENT_SHOP'
+  | 'CHANCE_EVENT'
+  | 'CASINO'
+  | 'BATTLE'
+  | 'PVP_REWARD'
+  | 'NEGOTIATION'
+  | 'LIQUIDATION'
+  | 'AUCTION'
+  | 'TURN_END'
+  | 'GAME_OVER';
+
+export interface PlayerStats {
+  maxHp: number;
+  hp: number;
+  at: number;
+  df: number;
+  mg: number;
+  sp: number;
+}
+
+export interface PlayerState {
+  id: string;
+  name: string;
+  color: string;
+  isCpu: boolean;
+  isDisconnected: boolean;
+  cpuDifficulty: CpuDifficulty;
+  cpuPersonality: CpuPersonality;
+  characterId: string;
+  customTitle: string | null;
+  customTitleTurns: number;
+  jobId: JobId;
+  masteredJobs: JobId[];
+  level: number;
+  exp: number;
+  nextExp: number;
+  stats: PlayerStats;
+  cash: number;
+  positionTileId: string;
+  prevTileId: string | null;
+  marks: SuitMark[];
+  stocks: Record<string, number>;
+  weaponId: string | null;
+  armorId: string | null;
+  attackSpellId: string | null;
+  defenseSpellId: string | null;
+  fieldSpells: string[];
+  items: string[];
+  downTurns: number;
+  holidayTurns: number;
+  diceLimitTurns: number;
+  diceBoostCount: number; // 1 = normal, 2 = double, 3 = triple for this turn
+  shieldCharges: number;
+  halfPriceInvestReady: boolean;
+  darkLordTurns: number;
+  isEliminated: boolean;
+  reconnectToken: string;
+}
+
+export interface TileState {
+  id: string;
+  type: TileType;
+  name: string;
+  x: number;
+  y: number;
+  neighbors: string[];
+  areaId?: string;
+  basePrice?: number;
+  shopValue?: number;
+  ownerId?: string | null;
+  facilityType?: VacantFacilityType | null;
+  cursedTurns?: number;
+  mark?: SuitMark;
+  warpTargetId?: string;
+  monsterTier?: 1 | 2 | 3;
+}
+
+export interface AreaState {
+  id: string;
+  name: string;
+  color: string;
+  tileIds: string[];
+  tradeDelta: number;
+  turnTradeDelta: number;
+  eventDelta: number;
+  stockPrice: number;
+  prevStockPrice: number;
+}
+
+export interface CharacterPreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  accentColor: string;
+  portraitPath: string;
+}
+
+export interface JobDefinition {
+  id: JobId;
+  name: string;
+  tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE';
+  description: string;
+  passiveName: string;
+  passiveDesc: string;
+  growthRanges: {
+    hp: [number, number];
+    at: [number, number];
+    df: [number, number];
+    mg: [number, number];
+    sp: [number, number];
+  };
+  unlockDesc: string;
+}
+
+export type WeaponSpecialEffect =
+  | 'NONE'
+  | 'CRIT_BOOST'
+  | 'LIFESTEAL'
+  | 'PIERCE_DF'
+  | 'MAGIC_BLADE'
+  | 'DARK_LORD_SLAYER';
+
+export interface WeaponItem {
+  id: string;
+  kind: 'WEAPON';
+  name: string;
+  flavor: string;
+  price: number;
+  atBonus: number;
+  mgBonus: number;
+  spBonus: number;
+  tier: 1 | 2 | 3;
+  effect: WeaponSpecialEffect;
+}
+
+export type ArmorSpecialEffect =
+  | 'NONE'
+  | 'THORNS'
+  | 'MAGIC_GUARD'
+  | 'EVADE_UP'
+  | 'REGEN'
+  | 'CURSE_RESIST';
+
+export interface ArmorItem {
+  id: string;
+  kind: 'ARMOR';
+  name: string;
+  flavor: string;
+  price: number;
+  dfBonus: number;
+  hpBonus: number;
+  mgBonus: number;
+  tier: 1 | 2 | 3;
+  effect: ArmorSpecialEffect;
+}
+
+export interface AttackSpell {
+  id: string;
+  kind: 'ATTACK_SPELL';
+  name: string;
+  flavor: string;
+  price: number;
+  power: number;
+  tier: 1 | 2 | 3;
+  lifestealRatio?: number;
+  ignoreBarrier?: boolean;
+}
+
+export interface DefenseSpell {
+  id: string;
+  kind: 'DEFENSE_SPELL';
+  name: string;
+  flavor: string;
+  price: number;
+  reductionRatio: number;
+  reflectRatio: number;
+  tier: 1 | 2 | 3;
+}
+
+export type FieldSpellEffect =
+  | 'DAMAGE'
+  | 'CURSE_SHOP'
+  | 'BIND_DICE'
+  | 'STOCK_BOOM'
+  | 'STOCK_CRASH'
+  | 'STEAL_ITEM'
+  | 'TELEPORT_RANDOM'
+  | 'DRAIN_CASH'
+  | 'SEAL_MAGIC'
+  | 'DISPEL_SELF';
+
+export interface FieldSpell {
+  id: string;
+  kind: 'FIELD_SPELL';
+  name: string;
+  flavor: string;
+  price: number;
+  effect: FieldSpellEffect;
+  power: number;
+  needsTargetPlayer?: boolean;
+  needsTargetTile?: boolean;
+  needsTargetArea?: boolean;
+}
+
+export type FieldItemEffect =
+  | 'DOUBLE_DICE'
+  | 'TRIPLE_DICE'
+  | 'WARP_ANY_SHOP'
+  | 'HEAL_FULL'
+  | 'CURE_CURSE'
+  | 'SHIELD'
+  | 'STOCK_COUPON'
+  | 'LUCKY_COIN'
+  | 'SMOKE_BOMB'
+  | 'EXP_CRYSTAL';
+
+export interface FieldItem {
+  id: string;
+  kind: 'FIELD_ITEM';
+  name: string;
+  flavor: string;
+  price: number;
+  effect: FieldItemEffect;
+  needsTargetTile?: boolean;
+}
+
+export type EquipmentOrSpell =
+  | WeaponItem
+  | ArmorItem
+  | AttackSpell
+  | DefenseSpell
+  | FieldSpell
+  | FieldItem;
+
+export interface MonsterDef {
+  id: string;
+  name: string;
+  tier: 1 | 2 | 3;
+  stats: PlayerStats;
+  rewardGold: number;
+  rewardExp: number;
+  dropWeaponIds: string[];
+  dropArmorIds: string[];
+  dropItemIds: string[];
+  preferredCommands: ('ATTACK' | 'SPECIAL' | 'MAGIC')[];
+}
+
+export type ChanceCardEffect =
+  | 'GAIN_CASH'
+  | 'LOSE_CASH'
+  | 'ALL_DIVIDEND'
+  | 'STOCK_SURGE'
+  | 'STOCK_DROP'
+  | 'FREE_STOCKS'
+  | 'HALF_INVEST'
+  | 'WARP_BANK'
+  | 'GAIN_MARK'
+  | 'HEAL_ALL'
+  | 'CLEANSE_CURSES'
+  | 'FORCE_MONSTER'
+  | 'TAX_RICH'
+  | 'SWAP_RANDOM_POS'
+  | 'GAIN_EXP'
+  | 'GAIN_FIELD_SPELL';
+
+export interface ChanceCardDef {
+  id: string;
+  title: string;
+  description: string;
+  effect: ChanceCardEffect;
+  value: number;
+}
+
+export type BattleAttackCommand = 'ATTACK' | 'SPECIAL' | 'MAGIC' | 'FLEE';
+export type BattleDefenseCommand = 'DEFEND' | 'COUNTER' | 'BARRIER' | 'SURRENDER';
+
+export interface BattleRoundLog {
+  round: number;
+  attackerId: string;
+  defenderId: string;
+  atkCmd: BattleAttackCommand;
+  defCmd: BattleDefenseCommand;
+  damageToDefender: number;
+  damageToAttacker: number;
+  note: string;
+}
+
+export interface BattleState {
+  isPvp: boolean;
+  attackerId: string;
+  defenderId: string; // playerId or monsterDefId
+  monster?: {
+    defId: string;
+    name: string;
+    stats: PlayerStats;
+    rewardGold: number;
+    rewardExp: number;
+    preferredCommands: ('ATTACK' | 'SPECIAL' | 'MAGIC')[];
+  };
+  round: number;
+  maxRounds: number;
+  turnOrder: [string, string]; // [firstActor, secondActor] in current exchange
+  currentAttackerSide: 'A' | 'B'; // 'A' = initiator(attackerId), 'B' = defenderId
+  pendingAtkCmd: BattleAttackCommand | null;
+  logs: BattleRoundLog[];
+  winnerId: string | null;
+  loserId: string | null;
+  endedByFlee: boolean;
+  endedBySurrender: boolean;
+}
+
+export type CasinoGameType = 'HIGH_LOW' | 'ROULETTE' | 'MONSTER_RACE';
+
+export interface CasinoState {
+  playerId: string;
+  gameType: CasinoGameType | null;
+  wager: number;
+  step: 'SELECT_GAME' | 'PLAYING' | 'RESULT';
+  // High & Low
+  currentCard?: number;
+  nextCard?: number;
+  streak?: number;
+  accumulatedPrize?: number;
+  // Roulette / Race
+  chosenOption?: string;
+  winningOption?: string;
+  prizeWon: number;
+  message: string;
+}
+
+export interface NegotiationOffer {
+  fromPlayerId: string;
+  toPlayerId: string;
+  offerCash: number;
+  offerTileIds: string[];
+  offerItemIds: string[];
+  requestCash: number;
+  requestTileIds: string[];
+  requestItemIds: string[];
+}
+
+export interface AuctionState {
+  tileId: string;
+  sellerId: string;
+  startingBid: number;
+  currentBid: number;
+  highestBidderId: string | null;
+  passedPlayerIds: string[];
+  currentBidderIndex: number;
+  turnOrder: string[];
+}
+
+export interface PathOption {
+  targetTileId: string;
+  path: string[];
+  passedBank: boolean;
+  passedMarks: { tileId: string; mark: SuitMark }[];
+  passedCheckpoints: { tileId: string; ownerId: string; fee: number }[];
+  usedWarp: boolean;
+}
+
+export interface BankPassContext {
+  salaryPaid: number;
+  expGained: number;
+  completedLap: boolean;
+  isStoppedOnBank: boolean;
+  canBuyStock: boolean;
+  canChangeJob: boolean;
+  remainingSteps: number;
+  remainingPathEndTileId?: string;
+}
+
+export interface PendingShopContext {
+  tileId: string;
+  mode: 'BUY_EMPTY' | 'INVEST_OWN' | 'PAID_FEE_BUYOUT_OPTION';
+  feePaid: number;
+  maxInvestAmount: number;
+  buyoutCost: number;
+}
+
+export interface PendingLiquidationContext {
+  playerId: string;
+  owedAmount: number;
+  creditorId: string | null;
+  reason: string;
+  postAction: 'RETURN_TO_SHOP_OR_END' | 'TURN_END';
+}
+
+export interface MapDefinition {
+  id: string;
+  name: string;
+  difficulty: '初級' | '中級' | '上級';
+  description: string;
+  diceMax: 6 | 8;
+  baseSalary: number;
+  recommendedTargetWorth: Record<'SHORT' | 'STANDARD' | 'LONG', number>;
+  areas: {
+    id: string;
+    name: string;
+    color: string;
+    tileIds: string[];
+  }[];
+  tiles: TileState[];
+}
+
+export interface LobbyPlayerSlot {
+  slotIndex: number;
+  name: string;
+  isCpu: boolean;
+  cpuDifficulty: CpuDifficulty;
+  cpuPersonality: CpuPersonality;
+  characterId: string;
+  jobId: JobId;
+  peerId?: string;
+  reconnectToken: string;
+}
+
+export interface LobbySettings {
+  mapId: string;
+  victoryMode: VictoryMode;
+  targetNetWorth: number;
+  turnLimit: number;
+  bankruptcyMode: BankruptcyMode;
+  turnTimerSeconds: 0 | 30 | 60;
+}
+
+export interface StampMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  stampId: string;
+  text: string;
+  timestamp: number;
+}
+
+export type GameEventType =
+  | 'DICE_ROLLED'
+  | 'PLAYER_MOVED'
+  | 'MARK_GAINED'
+  | 'SALARY_PAID'
+  | 'SHOP_BOUGHT'
+  | 'SHOP_INVESTED'
+  | 'SHOP_PAID'
+  | 'SHOP_5X_BUYOUT'
+  | 'VACANT_BUILT'
+  | 'STOCK_MOVED'
+  | 'DIVIDEND_PAID'
+  | 'LEVEL_UP'
+  | 'BLOOD_AWAKENING'
+  | 'JOB_CHANGED'
+  | 'SPELL_CAST'
+  | 'ITEM_USED'
+  | 'BATTLE_START'
+  | 'BATTLE_CLASH'
+  | 'BATTLE_END'
+  | 'PRANK_TITLE'
+  | 'DARK_LORD_RISE'
+  | 'AUCTION_START'
+  | 'AUCTION_WON'
+  | 'CHANCE_DRAWN'
+  | 'CASINO_RESULT'
+  | 'GAME_WON'
+  | 'INFO';
+
+export interface GameEvent {
+  id: string;
+  type: GameEventType;
+  title: string;
+  detail: string;
+  actorId?: string;
+  targetId?: string;
+  accentColor?: string;
+  isCutin?: boolean;
+}
+
+export interface GameState {
+  version: number;
+  seq: number;
+  rngState: number;
+  settings: LobbySettings;
+  mapId: string;
+  mapName: string;
+  diceMax: 6 | 8;
+  baseSalary: number;
+  turn: number;
+  currentPlayerIndex: number;
+  phase: GamePhase;
+  players: PlayerState[];
+  tiles: Record<string, TileState>;
+  tileOrder: string[];
+  areas: Record<string, AreaState>;
+  areaOrder: string[];
+  logs: string[];
+  // Phase-specific contexts
+  rolledDice: number[] | null;
+  pathOptions: PathOption[];
+  selectedPath: PathOption | null;
+  bankPass: BankPassContext | null;
+  pendingShop: PendingShopContext | null;
+  pendingVacantTileId: string | null;
+  pendingEquipShopType: 'ARMORY' | 'ARCANE_SHOP' | null;
+  pendingChanceCard: ChanceCardDef | null;
+  casino: CasinoState | null;
+  battle: BattleState | null;
+  pvpRewardWinnerId: string | null;
+  pvpRewardLoserId: string | null;
+  negotiation: NegotiationOffer | null;
+  liquidation: PendingLiquidationContext | null;
+  auction: AuctionState | null;
+  auctionQueue: { tileId: string; sellerId: string }[];
+  darkLordOfferPlayerId: string | null;
+  winnerId: string | null;
+}
+
+export type GameAction =
+  | { type: 'ACCEPT_DARK_LORD'; playerId: string; accept: boolean }
+  | { type: 'ROLL_DICE'; playerId: string }
+  | { type: 'CHOOSE_PATH'; playerId: string; targetTileId: string }
+  | { type: 'USE_FIELD_SPELL'; playerId: string; spellId: string; targetPlayerId?: string; targetTileId?: string; targetAreaId?: string }
+  | { type: 'USE_FIELD_ITEM'; playerId: string; itemId: string; targetTileId?: string }
+  | { type: 'USE_DARK_LORD_POWER'; playerId: string; power: 'CATASTROPHE' | 'ABYSS_DRAIN'; targetAreaId?: string }
+  | { type: 'BUY_STOCK'; playerId: string; areaId: string; shares: number }
+  | { type: 'SELL_STOCK'; playerId: string; areaId: string; shares: number }
+  | { type: 'CHANGE_JOB'; playerId: string; jobId: JobId }
+  | { type: 'FINISH_BANK_PASS'; playerId: string }
+  | { type: 'BUY_SHOP'; playerId: string; tileId: string }
+  | { type: 'INVEST_SHOP'; playerId: string; tileId: string; amount: number }
+  | { type: 'BUYOUT_SHOP_5X'; playerId: string; tileId: string }
+  | { type: 'SKIP_SHOP_ACTION'; playerId: string }
+  | { type: 'BUILD_VACANT'; playerId: string; tileId: string; facilityType: VacantFacilityType }
+  | { type: 'SKIP_VACANT_BUILD'; playerId: string }
+  | { type: 'BUY_EQUIPMENT'; playerId: string; itemId: string }
+  | { type: 'CLOSE_EQUIPMENT_SHOP'; playerId: string }
+  | { type: 'ACK_CHANCE_CARD'; playerId: string }
+  | { type: 'CASINO_SELECT_GAME'; playerId: string; gameType: CasinoGameType; wager: number }
+  | { type: 'CASINO_PLAY_STEP'; playerId: string; choice: string }
+  | { type: 'CASINO_CASH_OUT'; playerId: string }
+  | { type: 'CASINO_SKIP'; playerId: string }
+  | { type: 'BATTLE_ATTACK_CMD'; playerId: string; command: BattleAttackCommand }
+  | { type: 'BATTLE_DEFENSE_CMD'; playerId: string; command: BattleDefenseCommand }
+  | { type: 'PVP_REWARD_CHOICE'; playerId: string; choice: 'CASH' | 'ITEM' | 'SHOP' | 'PRANK_TITLE'; prankTitle?: string; targetItemId?: string; targetTileId?: string }
+  | { type: 'PROPOSE_NEGOTIATION'; playerId: string; offer: NegotiationOffer }
+  | { type: 'RESPOND_NEGOTIATION'; playerId: string; accept: boolean }
+  | { type: 'LIQUIDATE_SELL_STOCK'; playerId: string; areaId: string; shares: number }
+  | { type: 'LIQUIDATE_SELL_EQUIP'; playerId: string; slot: 'WEAPON' | 'ARMOR' | 'ATTACK_SPELL' | 'DEFENSE_SPELL' | 'ITEM'; itemId?: string }
+  | { type: 'LIQUIDATE_SELL_SHOP'; playerId: string; tileId: string }
+  | { type: 'LIQUIDATE_CONFIRM'; playerId: string }
+  | { type: 'AUCTION_BID'; playerId: string; amount: number }
+  | { type: 'AUCTION_PASS'; playerId: string }
+  | { type: 'END_TURN'; playerId: string };

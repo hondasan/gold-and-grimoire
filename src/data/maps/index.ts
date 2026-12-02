@@ -1,0 +1,37 @@
+import { MapDefinition, TileState } from '../../types/game';
+import { SUNLIGHT_RING_MAP } from './sunlightRing';
+import { GRAND_METRO_CROSS_MAP } from './grandMetroCross';
+import { ASTRAL_ISLANDS_MAP } from './astralIslands';
+
+// 隣接グラフが必ず双方向になるように正規化する
+function normalizeMap(def: MapDefinition): MapDefinition {
+  const byId = new Map<string, TileState>();
+  const cloned = def.tiles.map((tile) => ({
+    ...tile,
+    neighbors: [...tile.neighbors],
+    cursedTurns: 0,
+    ownerId: null,
+    facilityType: null,
+  }));
+  cloned.forEach((t) => byId.set(t.id, t));
+
+  for (const tile of cloned) {
+    for (const nId of tile.neighbors) {
+      const target = byId.get(nId);
+      if (target && !target.neighbors.includes(tile.id)) {
+        target.neighbors.push(tile.id);
+      }
+    }
+  }
+  return { ...def, tiles: cloned };
+}
+
+export const MAPS: MapDefinition[] = [
+  normalizeMap(SUNLIGHT_RING_MAP),
+  normalizeMap(GRAND_METRO_CROSS_MAP),
+  normalizeMap(ASTRAL_ISLANDS_MAP),
+];
+
+export const MAP_BY_ID: Record<string, MapDefinition> = Object.fromEntries(
+  MAPS.map((m) => [m.id, m]),
+);

@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overscroll-behavior: none;
+  }
+
+  .font-display {
+    font-family: 'Orbitron', 'Noto Sans JP', sans-serif;
+  }
+}
+
+@keyframes cutinSlide {
+  0% {
+    opacity: 0;
+    transform: translateX(-60px) scale(0.95);
+  }
+  15% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(60px) scale(0.98);
+  }
+}
+
+@keyframes pulseAura {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(168, 85, 247, 0.55), 0 0 24px rgba(239, 68, 68, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(168, 85, 247, 0.9), 0 0 38px rgba(239, 68, 68, 0.65);
+  }
+}
+
+@keyframes curseFlicker {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(139, 92, 246, 0.7), inset 0 0 6px rgba(220, 38, 38, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(220, 38, 38, 0.85), inset 0 0 10px rgba(139, 92, 246, 0.7);
+  }
+}
+
+@keyframes popBounce {
+  0% {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-cutin {
+  animation: cutinSlide 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dark-aura {
+  animation: pulseAura 1.8s ease-in-out infinite;
+}
+
+.animate-curse {
+  animation: curseFlicker 1.4s ease-in-out infinite;
+}
+
+.animate-pop-bounce {
+  animation: popBounce 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
