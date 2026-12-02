@@ -26,7 +26,7 @@ import {
   initPvpBattle,
   resolveBattleExchange,
 } from './battle';
-import { getReachablePaths } from './board';
+import { getCheckpointToll, getValidNextTiles } from './board';
 import {
   cashOutCasino,
   playCasinoStep,
@@ -71,6 +71,22 @@ const BASE_JOB_STATS: Record<JobId, PlayerState['stats']> = {
   HERO: { maxHp: 100, hp: 100, at: 18, df: 15, mg: 15, sp: 15 },
 };
 
+const STARTER_GEAR: Partial<
+  Record<JobId, { weaponId?: string; attackSpellId?: string; defenseSpellId?: string }>
+> = {
+  WARRIOR: { weaponId: 'w_iron_blade' },
+  MAGE: { attackSpellId: 'as_hell_flame' },
+  THIEF: { weaponId: 'w_shadow_dagger' },
+  PRIEST: { defenseSpellId: 'ds_arc_barrier' },
+};
+
+const MARK_SYMBOL: Record<SuitMark, string> = {
+  SPADE: '♠',
+  HEART: '♥',
+  DIAMOND: '♦',
+  CLUB: '♣',
+};
+
 export function createInitialGameState(
   settings: LobbySettings,
   slots: LobbyPlayerSlot[],
@@ -107,8 +123,8 @@ export function createInitialGameState(
       tradeDelta: 0,
       turnTradeDelta: 0,
       eventDelta: 0,
-      stockPrice: 10,
-      prevStockPrice: 10,
+      stockPrice: 12,
+      prevStockPrice: 12,
     };
     areaOrder.push(a.id);
   }
@@ -116,6 +132,7 @@ export function createInitialGameState(
   const players: PlayerState[] = slots.slice(0, 4).map((slot, i) => {
     const job = slot.jobId;
     const baseStats = { ...BASE_JOB_STATS[job] };
+    const starter = STARTER_GEAR[job] ?? {};
     return {
       id: `p${i + 1}`,
       name: slot.name || CHARACTER_MAP[slot.characterId]?.name || `プレイヤー${i + 1}`,
@@ -138,10 +155,10 @@ export function createInitialGameState(
       prevTileId: null,
       marks: [],
       stocks: {},
-      weaponId: null,
+      weaponId: starter.weaponId ?? null,
       armorId: null,
-      attackSpellId: null,
-      defenseSpellId: null,
+      attackSpellId: starter.attackSpellId ?? null,
+      defenseSpellId: starter.defenseSpellId ?? null,
       fieldSpells: [],
       items: ['it_twin_dice'],
       downTurns: 0,
@@ -157,7 +174,7 @@ export function createInitialGameState(
   });
 
   const initial: GameState = {
-    version: 1,
+    version: 2,
     seq: 1,
     rngState: seed | 0 || 1234567,
     settings,
@@ -173,10 +190,10 @@ export function createInitialGameState(
     tileOrder,
     areas,
     areaOrder,
-    logs: [`「${mapDef.name}」でゲームスタート！ 目標に向けて走り出そう！`],
+    logs: [`「${mapDef.name}」でゲームスタート！ まずはサイコロを振ろう！`],
+    lastBannerText: `${players[0].name} のターン！ サイコロを振ろう`,
     rolledDice: null,
-    pathOptions: [],
-    selectedPath: null,
+    stepMove: null,
     bankPass: null,
     pendingShop: null,
     pendingVacantTileId: null,
@@ -213,8 +230,7 @@ function chargeOrLiquidate(
   postAction: 'RETURN_TO_SHOP_OR_END' | 'TURN_END',
 ): { paid: boolean; state: GameState } {
   const payer = state.players.find((p) => p.id === payerId);
-  if (!payer) return { paid: true, state };
-  if (amount <= 0) return { paid: true, state };
+  if (!payer || amount <= 0) return { paid: true, state };
 
   if (payer.cash >= amount) {
     const nextPlayers = state.players.map((p) => {
@@ -233,6 +249,7 @@ function chargeOrLiquidate(
     state: {
       ...state,
       phase: 'LIQUIDATION',
+      stepMove: null,
       liquidation: {
         playerId: payerId,
         owedAmount: amount,
@@ -240,6 +257,7 @@ function chargeOrLiquidate(
         reason,
         postAction,
       },
+      lastBannerText: `${payer.name} は資金不足！資産を売却して ${amount}G を支払おう`,
       logs: [
         ...state.logs,
         `【資金不足】${payer.name}は${reason} (${amount}G) の支払いができない！資産を売却してください。`,
@@ -288,6 +306,7 @@ function startNextAuctionIfQueued(state: GameState, events: GameEvent[]): GameSt
     phase: 'AUCTION',
     auction,
     auctionQueue: rest,
+    lastBannerText: `【競売】「${tile.name}」オークション開始！`,
     logs: [...state.logs, `【競売開始】「${tile.name}」が開始価格 ${startingBid}G で出品された！`],
   };
 }
@@ -295,12 +314,10 @@ function startNextAuctionIfQueued(state: GameState, events: GameEvent[]): GameSt
 function advanceTurn(state: GameState, events: GameEvent[]): GameState {
   if (state.winnerId || state.phase === 'GAME_OVER') return state;
 
-  // もし競売キューが残っていれば競売へ
   if (state.auctionQueue.length > 0) {
     return startNextAuctionIfQueued(state, events);
   }
 
-  // 生存者1人チェック
   const alive = state.players.filter((p) => !p.isEliminated);
   if (alive.length <= 1) {
     const winId = alive[0]?.id ?? state.players[0].id;
@@ -317,13 +334,13 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
       ...state,
       phase: 'GAME_OVER',
       winnerId: winId,
+      lastBannerText: `🏆 ${alive[0]?.name ?? ''} の優勝！！`,
     };
   }
 
   const prevPlayer = getCurrentPlayer(state);
   const logs = [...state.logs];
 
-  // 現手番プレイヤー所有店の呪いカウントダウン
   let cursedChanged = false;
   const nextTiles = { ...state.tiles };
   for (const tid of state.tileOrder) {
@@ -348,7 +365,6 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     };
   });
 
-  // エリアのターン取引変動値をリセット
   const nextAreas: Record<string, AreaState> = {};
   for (const aid of state.areaOrder) {
     nextAreas[aid] = { ...state.areas[aid], turnTradeDelta: 0 };
@@ -363,7 +379,6 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     nextIndex = (nextIndex + 1) % nextPlayers.length;
     if (nextIndex === 0) {
       nextTurn += 1;
-      // ターン上限勝利チェック
       if (
         state.settings.victoryMode === 'TURN_LIMIT' &&
         nextTurn > state.settings.turnLimit
@@ -387,6 +402,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
           turn: state.settings.turnLimit,
           phase: 'GAME_OVER',
           winnerId: winner.id,
+          lastBannerText: `🏆 規定ターン終了！ ${winner.name} の優勝！`,
           logs: [...logs, `規定ターン到達！ ${winner.name}が総資産1位で優勝した！`],
         };
       }
@@ -415,11 +431,9 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
       continue;
     }
 
-    // 行動可能なプレイヤー発見
     break;
   }
 
-  // 全員ダウン等でループ抜けた場合の安全弁
   if (nextPlayers[nextIndex].isEliminated || nextPlayers[nextIndex].downTurns > 0) {
     const firstAlive = nextPlayers.findIndex((p) => !p.isEliminated);
     nextIndex = firstAlive >= 0 ? firstAlive : 0;
@@ -429,7 +443,6 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     );
   }
 
-  // 行動開始プレイヤーの自然回復パッシブ
   const activeP = nextPlayers[nextIndex];
   const armor = getArmor(activeP.armorId);
   let regenRatio = 0;
@@ -454,9 +467,9 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     tiles: nextTiles,
     areas: nextAreas,
     logs,
+    lastBannerText: `${activeP.name} のターン！ サイコロを振ろう`,
     rolledDice: null,
-    pathOptions: [],
-    selectedPath: null,
+    stepMove: null,
     bankPass: null,
     pendingShop: null,
     pendingVacantTileId: null,
@@ -481,6 +494,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
       ...nextState,
       phase: 'DARK_LORD_OFFER',
       darkLordOfferPlayerId: activeP.id,
+      lastBannerText: `😈 ${activeP.name} に漆黒の契約者が現れた！`,
     };
   }
 
@@ -510,20 +524,24 @@ function resolveLandingTile(
         p.positionTileId === tileId,
     );
     if (rival) {
-      return initPvpBattle(state, playerId, rival.id, events);
+      const battled = initPvpBattle(state, playerId, rival.id, events);
+      return {
+        ...battled,
+        lastBannerText: `⚔️ ${player.name} と ${rival.name} が直接対決！`,
+      };
     }
   }
 
   // 2. マス種別処理
   switch (tile.type) {
     case 'BANK': {
-      // 銀行停止ボーナス：HP全回復
       const effMax = getEffectiveStats(player).maxHp;
       return {
         ...state,
         players: state.players.map((p) =>
           p.id === playerId ? { ...p, stats: { ...p.stats, hp: effMax } } : p,
         ),
+        lastBannerText: `🏦 ${player.name} は銀行でHP全回復！`,
         logs: [...state.logs, `${player.name}は銀行にぴったり止まり、HPが全回復した！`],
         phase: 'TURN_END',
       };
@@ -534,6 +552,7 @@ function resolveLandingTile(
         return {
           ...state,
           phase: 'SHOP_ACTION',
+          lastBannerText: `🏪 ${player.name} は空き店舗「${tile.name}」に到着！`,
           pendingShop: {
             tileId: tile.id,
             mode: 'BUY_EMPTY',
@@ -548,6 +567,7 @@ function resolveLandingTile(
         if (maxInv <= 0) {
           return {
             ...state,
+            lastBannerText: `🏪 「${tile.name}」はこれ以上増資できない`,
             logs: [...state.logs, `「${tile.name}」は現在これ以上増資できない。`],
             phase: 'TURN_END',
           };
@@ -555,6 +575,7 @@ function resolveLandingTile(
         return {
           ...state,
           phase: 'SHOP_ACTION',
+          lastBannerText: `🏗 ${player.name} は自分のお店「${tile.name}」に到着！増資チャンス`,
           pendingShop: {
             tileId: tile.id,
             mode: 'INVEST_OWN',
@@ -564,12 +585,13 @@ function resolveLandingTile(
           },
         };
       }
-      // 他人の店：買い物料支払い
+
       const fee = getShopFee(state, tile, player.cash);
       const owner = state.players.find((p) => p.id === tile.ownerId);
       if (fee === 0) {
         return {
           ...state,
+          lastBannerText: `🌴 ${owner?.name ?? '相手'}は休業中！買い物料は0G`,
           logs: [
             ...state.logs,
             `${owner?.name ?? '相手'}は休業中のため、「${tile.name}」の買い物料は0Gだった！`,
@@ -608,9 +630,12 @@ function resolveLandingTile(
         actorId: playerId,
         targetId: tile.ownerId,
         accentColor: '#ef4444',
+        floatingText: `-${fee}G`,
+        tileId: tile.id,
       });
       nextState = {
         ...nextState,
+        lastBannerText: `💸 ${player.name} が「${tile.name}」で ${fee}G 支払い！`,
         logs: [...nextState.logs, `${player.name}は「${tile.name}」で ${fee}G の買い物料を支払った！`],
       };
 
@@ -642,6 +667,7 @@ function resolveLandingTile(
           ...state,
           phase: 'VACANT_BUILD',
           pendingVacantTileId: tile.id,
+          lastBannerText: `🏗 ${player.name} は空き地に到着！施設を建てよう`,
         };
       }
       if (tile.ownerId === playerId) {
@@ -659,6 +685,7 @@ function resolveLandingTile(
             players: state.players.map((p) =>
               p.id === playerId ? { ...p, stats: { ...p.stats, hp: effMax } } : p,
             ),
+            lastBannerText: `🔮 ${player.name} は魔導塔で全回復＆呪い浄化！`,
             logs: [...state.logs, `${player.name}は自分の魔導塔でHP全回復＆呪いを浄化した！`],
             phase: 'TURN_END',
           };
@@ -669,6 +696,7 @@ function resolveLandingTile(
           return {
             ...state,
             phase: 'PASSING_BANK',
+            lastBannerText: `🛡 ${player.name} はギルド支部に到着！株購入・増資・転職が可能`,
             bankPass: {
               salaryPaid: 0,
               expGained: 0,
@@ -676,6 +704,9 @@ function resolveLandingTile(
               isStoppedOnBank: true,
               canBuyStock: true,
               canChangeJob: true,
+              canInvestOwnShop: true,
+              canBuyEquipment: true,
+              hasBankInvested: false,
               remainingSteps: 0,
             },
             logs: [...state.logs, `${player.name}はギルド支部に到着！株購入と転職が可能です。`],
@@ -683,12 +714,12 @@ function resolveLandingTile(
         }
         return {
           ...state,
+          lastBannerText: `🏠 ${player.name} は自分の施設に到着`,
           logs: [...state.logs, `${player.name}は自分の施設「${tile.name}」に到着した。`],
           phase: 'TURN_END',
         };
       }
 
-      // 他人の空き地施設
       const fee = getShopFee(state, tile, player.cash);
       let nextState = state;
       if (fee > 0) {
@@ -704,6 +735,7 @@ function resolveLandingTile(
         if (!paidRes.paid) return nextState;
         nextState = {
           ...nextState,
+          lastBannerText: `💸 ${player.name} が施設料 ${fee}G を支払い！`,
           logs: [...nextState.logs, `${player.name}は「${tile.name}」で ${fee}G 支払った！`],
         };
       }
@@ -730,6 +762,7 @@ function resolveLandingTile(
       return {
         ...state,
         phase: 'PASSING_BANK',
+        lastBannerText: `📈 ${player.name} は証券取引所に到着！株を購入しよう`,
         bankPass: {
           salaryPaid: 0,
           expGained: 0,
@@ -737,6 +770,9 @@ function resolveLandingTile(
           isStoppedOnBank: true,
           canBuyStock: true,
           canChangeJob: false,
+          canInvestOwnShop: false,
+          canBuyEquipment: false,
+          hasBankInvested: false,
           remainingSteps: 0,
         },
         logs: [...state.logs, `${player.name}は証券取引所に到着！お好きな株を購入できます。`],
@@ -759,6 +795,7 @@ function resolveLandingTile(
         rngState: cardPick.nextState,
         phase: 'CHANCE_EVENT',
         pendingChanceCard: cardPick.value,
+        lastBannerText: `🃏 ${player.name} がチャンスカードを引いた！`,
       };
     }
 
@@ -767,12 +804,17 @@ function resolveLandingTile(
         ...state,
         phase: 'CASINO',
         casino: startCasinoSession(playerId),
+        lastBannerText: `🎰 ${player.name} がカジノに挑戦！`,
         logs: [...state.logs, `${player.name}はカジノにやってきた！`],
       };
     }
 
     case 'MONSTER': {
-      return initMonsterBattle(state, playerId, tile.monsterTier ?? 1, events);
+      const battled = initMonsterBattle(state, playerId, tile.monsterTier ?? 1, events);
+      return {
+        ...battled,
+        lastBannerText: `⚔️ ${player.name} がモンスターと遭遇！`,
+      };
     }
 
     case 'ARMORY':
@@ -781,6 +823,7 @@ function resolveLandingTile(
         ...state,
         phase: 'EQUIPMENT_SHOP',
         pendingEquipShopType: tile.type,
+        lastBannerText: `🗡 ${player.name} が「${tile.name}」に入店！`,
         logs: [...state.logs, `${player.name}は「${tile.name}」に入店した。`],
       };
     }
@@ -799,6 +842,7 @@ function resolveLandingTile(
               }
             : p,
         ),
+        lastBannerText: `🌴 ${player.name} は休日でリフレッシュ！ (+150G & 全回復)`,
         logs: [
           ...state.logs,
           `${player.name}は休日マスでリフレッシュ！ HP全回復＋150G獲得（次の自番までお店お休み）。`,
@@ -827,7 +871,7 @@ export function reduceGameState(
 
   const currentPlayer = getCurrentPlayer(state);
 
-  // 競売中は手番以外のプレイヤーも入札可能
+  // 競売
   if (action.type === 'AUCTION_BID' || action.type === 'AUCTION_PASS') {
     if (state.phase !== 'AUCTION' || !state.auction) return { state, events };
     const auc = state.auction;
@@ -859,7 +903,6 @@ export function reduceGameState(
       activeBidders.length === 0 ||
       (activeBidders.length === 1 && nextAuc.highestBidderId === activeBidders[0])
     ) {
-      // 競売終了
       const tile = state.tiles[nextAuc.tileId];
       if (nextAuc.highestBidderId) {
         const winner = state.players.find((p) => p.id === nextAuc.highestBidderId)!;
@@ -877,6 +920,8 @@ export function reduceGameState(
           detail: `「${tile.name}」を ${nextAuc.currentBid}G で落札！`,
           actorId: winner.id,
           accentColor: winner.color,
+          floatingText: `落札 -${nextAuc.currentBid}G`,
+          tileId: tile.id,
         });
         const settled: GameState = {
           ...state,
@@ -898,7 +943,6 @@ export function reduceGameState(
       }
     }
 
-    // 次の入札者を探す
     let nextIdx = (nextAuc.currentBidderIndex + 1) % nextAuc.turnOrder.length;
     while (nextAuc.passedPlayerIds.includes(nextAuc.turnOrder[nextIdx])) {
       nextIdx = (nextIdx + 1) % nextAuc.turnOrder.length;
@@ -911,7 +955,7 @@ export function reduceGameState(
     };
   }
 
-  // 交渉応答は相手プレイヤーが行う
+  // 交渉応答
   if (action.type === 'RESPOND_NEGOTIATION') {
     if (state.phase !== 'NEGOTIATION' || !state.negotiation) return { state, events };
     if (action.playerId !== state.negotiation.toPlayerId) return { state, events };
@@ -924,6 +968,7 @@ export function reduceGameState(
           seq: state.seq + 1,
           phase: 'PRE_ROLL',
           negotiation: null,
+          lastBannerText: '🤝 トレード交渉が成立した！',
         },
         events,
       };
@@ -934,13 +979,14 @@ export function reduceGameState(
         seq: state.seq + 1,
         phase: 'PRE_ROLL',
         negotiation: null,
+        lastBannerText: '交渉は不成立に終わった…',
         logs: [...state.logs, `交渉は不成立に終わった。`],
       },
       events,
     };
   }
 
-  // バトル中の防衛コマンドは「現在の防衛側プレイヤー」が行う
+  // バトル防衛コマンド
   if (action.type === 'BATTLE_DEFENSE_CMD') {
     if (state.phase !== 'BATTLE' || !state.battle || !state.battle.pendingAtkCmd) {
       return { state, events };
@@ -963,6 +1009,7 @@ export function reduceGameState(
     return { state: { ...nextState, seq: state.seq + 1 }, events };
   }
 
+  // バトル攻撃コマンド
   if (action.type === 'BATTLE_ATTACK_CMD') {
     if (state.phase !== 'BATTLE' || !state.battle || state.battle.pendingAtkCmd) {
       return { state, events };
@@ -973,7 +1020,6 @@ export function reduceGameState(
         : state.battle.defenderId;
     if (action.playerId !== atkActorId) return { state, events };
 
-    // 相手がモンスターの場合、即座にモンスター防衛コマンドを選んで解決する
     if (!state.battle.isPvp && state.battle.monster) {
       const mRoll = pickOne(state.rngState, ['DEFEND', 'COUNTER', 'BARRIER', 'DEFEND'] as const);
       let nextState = resolveBattleExchange(
@@ -988,7 +1034,6 @@ export function reduceGameState(
       return { state: { ...nextState, seq: state.seq + 1 }, events };
     }
 
-    // PvPで相手が待機中の場合
     return {
       state: {
         ...state,
@@ -1021,7 +1066,6 @@ export function reduceGameState(
     return { state: { ...nextState, seq: state.seq + 1 }, events };
   }
 
-  // 以降のアクションは現在の手番プレイヤーのみ実行可能
   if (action.playerId !== currentPlayer.id) {
     return { state, events };
   }
@@ -1039,7 +1083,12 @@ export function reduceGameState(
         };
       }
       return {
-        state: { ...nextState, seq: state.seq + 1, phase: 'PRE_ROLL' },
+        state: {
+          ...nextState,
+          seq: state.seq + 1,
+          phase: 'PRE_ROLL',
+          lastBannerText: `${currentPlayer.name} のターン！ サイコロを振ろう`,
+        },
         events,
       };
     }
@@ -1064,6 +1113,7 @@ export function reduceGameState(
           seq: state.seq + 1,
           phase: 'NEGOTIATION',
           negotiation: action.offer,
+          lastBannerText: `🤝 ${currentPlayer.name} がトレード交渉を提案！`,
           logs: [...state.logs, `${currentPlayer.name}がトレード交渉を提案した！`],
         },
         events,
@@ -1094,7 +1144,6 @@ export function reduceGameState(
         action.targetTileId,
         events,
       );
-      // 次元の鍵は即着地イベント発動
       if (item?.kind === 'FIELD_ITEM' && item.effect === 'WARP_ANY_SHOP' && action.targetTileId) {
         let landed = resolveLandingTile(nextState, action.playerId, action.targetTileId, events);
         if (landed.phase === 'TURN_END') landed = advanceTurn(landed, events);
@@ -1119,6 +1168,7 @@ export function reduceGameState(
         let nextState: GameState = {
           ...state,
           tiles: nextTiles,
+          lastBannerText: `😈 カタストロフィ！「${area.name}」の店舗が呪われた！`,
           logs: [
             ...state.logs,
             `【魔王奥義】${currentPlayer.name}のカタストロフィ！ 「${area.name}」のライバル店舗すべてに呪いが降り注いだ！`,
@@ -1162,6 +1212,7 @@ export function reduceGameState(
             ...state,
             seq: state.seq + 1,
             players: finalPlayers,
+            lastBannerText: `😈 アビス・ドレイン！全員から ${gained}G を吸収！`,
             logs: [...state.logs, `【魔王奥義】${currentPlayer.name}が全員から合計 ${gained}G を吸収した！`],
           },
           events,
@@ -1187,19 +1238,10 @@ export function reduceGameState(
         rolls.push(r.value);
       }
       const totalSteps = rolls.reduce((a, b) => a + b, 0);
-
-      const holidayMap: Record<string, boolean> = {};
-      for (const p of state.players) {
-        holidayMap[p.id] = p.holidayTurns > 0;
-      }
-
-      const options = getReachablePaths(
+      const validNext = getValidNextTiles(
         state.tiles,
         currentPlayer.positionTileId,
         currentPlayer.prevTileId,
-        totalSteps,
-        currentPlayer.id,
-        holidayMap,
       );
 
       events.push({
@@ -1216,94 +1258,163 @@ export function reduceGameState(
           ...state,
           seq: state.seq + 1,
           rngState: rng,
-          phase: 'CHOOSING_PATH',
+          phase: 'MOVING',
           rolledDice: rolls,
-          pathOptions: options,
+          stepMove: {
+            remainingSteps: totalSteps,
+            validNextTileIds: validNext,
+            trail: [currentPlayer.positionTileId],
+            awaitingBranchChoice: validNext.length > 1,
+          },
+          lastBannerText:
+            validNext.length > 1
+              ? `🧭 ${currentPlayer.name}：出目 ${totalSteps}！進む方向を選ぼう`
+              : `🎲 ${currentPlayer.name}：出目 ${totalSteps}！移動開始`,
           logs: [...state.logs, `${currentPlayer.name}がサイコロを振り「${totalSteps}」が出た！`],
         },
         events,
       };
     }
 
-    case 'CHOOSE_PATH': {
-      if (state.phase !== 'CHOOSING_PATH') return { state, events };
-      const chosen =
-        state.pathOptions.find((o) => o.targetTileId === action.targetTileId) ??
-        state.pathOptions[0];
-      if (!chosen) return { state, events };
-
-      const prevTile =
-        chosen.path.length >= 2 ? chosen.path[chosen.path.length - 2] : currentPlayer.prevTileId;
-
-      // マーク回収
-      const newMarks: SuitMark[] = [...currentPlayer.marks];
-      const gainedMarks: SuitMark[] = [];
-      for (const m of chosen.passedMarks) {
-        if (!newMarks.includes(m.mark)) {
-          newMarks.push(m.mark);
-          gainedMarks.push(m.mark);
-        }
+    case 'STEP_FORWARD': {
+      if (state.phase !== 'MOVING' || !state.stepMove) return { state, events };
+      if (!state.stepMove.validNextTileIds.includes(action.nextTileId)) {
+        return { state, events };
       }
+
+      const oldPos = currentPlayer.positionTileId;
+      const steppedTile = state.tiles[action.nextTileId];
+      if (!steppedTile) return { state, events };
+
+      const remaining = state.stepMove.remainingSteps - 1;
+      let finalPos = steppedTile.id;
+      let nextPrevTile: string | null = oldPos;
+      let trail = [...state.stepMove.trail, steppedTile.id];
 
       let nextState: GameState = {
         ...state,
         players: state.players.map((p) =>
           p.id === currentPlayer.id
-            ? {
-                ...p,
-                positionTileId: chosen.targetTileId,
-                prevTileId: prevTile,
-                marks: newMarks,
-              }
+            ? { ...p, positionTileId: finalPos, prevTileId: nextPrevTile }
             : p,
         ),
-        selectedPath: chosen,
-        pathOptions: [],
-        logs: [
-          ...state.logs,
-          `${currentPlayer.name}は「${state.tiles[chosen.targetTileId].name}」へ移動した。`,
-        ],
       };
 
-      for (const gm of gainedMarks) {
+      events.push({
+        id: `evt_${state.seq}_step_${remaining}`,
+        type: 'PLAYER_MOVED',
+        title: `${steppedTile.name}`,
+        detail: `${currentPlayer.name} 移動 (残り${remaining}歩)`,
+        actorId: currentPlayer.id,
+        tileId: steppedTile.id,
+      });
+
+      // マーク獲得（通過・停止共通）
+      if (steppedTile.type === 'MARK' && steppedTile.mark) {
+        const curP = nextState.players.find((p) => p.id === currentPlayer.id)!;
+        if (!curP.marks.includes(steppedTile.mark)) {
+          nextState = {
+            ...nextState,
+            players: nextState.players.map((p) =>
+              p.id === currentPlayer.id
+                ? { ...p, marks: [...p.marks, steppedTile.mark!] }
+                : p,
+            ),
+            logs: [
+              ...nextState.logs,
+              `${currentPlayer.name}が「${MARK_SYMBOL[steppedTile.mark]}」のマークを手に入れた！`,
+            ],
+          };
+          events.push({
+            id: `evt_${state.seq}_mark_${steppedTile.mark}`,
+            type: 'MARK_GAINED',
+            title: `マーク獲得！`,
+            detail: `${currentPlayer.name}が「${MARK_SYMBOL[steppedTile.mark]}」を獲得！`,
+            actorId: currentPlayer.id,
+            accentColor: '#3b82f6',
+            floatingText: `${MARK_SYMBOL[steppedTile.mark]} GET!`,
+            tileId: steppedTile.id,
+          });
+        }
+      }
+
+      // ワープ発動（通過・停止共通）
+      if (
+        steppedTile.type === 'WARP' &&
+        steppedTile.warpTargetId &&
+        nextState.tiles[steppedTile.warpTargetId]
+      ) {
+        finalPos = steppedTile.warpTargetId;
+        nextPrevTile = null;
+        trail = [...trail, finalPos];
+        nextState = {
+          ...nextState,
+          players: nextState.players.map((p) =>
+            p.id === currentPlayer.id
+              ? { ...p, positionTileId: finalPos, prevTileId: null }
+              : p,
+          ),
+          logs: [
+            ...nextState.logs,
+            `${currentPlayer.name}はワープで「${nextState.tiles[finalPos].name}」へ転移した！`,
+          ],
+        };
         events.push({
-          id: `evt_${state.seq}_mark_${gm}`,
-          type: 'MARK_GAINED',
-          title: `マーク獲得！`,
-          detail: `${currentPlayer.name}が「${gm}」のマークを手に入れた！`,
+          id: `evt_${state.seq}_warp`,
+          type: 'INFO',
+          title: 'ワープ！',
+          detail: `${nextState.tiles[finalPos].name} へ転移`,
           actorId: currentPlayer.id,
-          accentColor: '#3b82f6',
+          floatingText: '🌀 ワープ!',
+          tileId: finalPos,
         });
       }
 
-      // 関所通過料支払い
-      for (const cp of chosen.passedCheckpoints) {
-        const res = chargeOrLiquidate(
-          nextState,
-          currentPlayer.id,
-          cp.ownerId,
-          cp.fee,
-          `関所「${state.tiles[cp.tileId].name}」の通行料`,
-          'TURN_END',
-        );
-        nextState = res.state;
-        if (!res.paid) {
-          return { state: { ...nextState, seq: state.seq + 1 }, events };
+      // 他人の関所を通過・停止したら通行料徴収
+      const actualTile = nextState.tiles[finalPos];
+      if (
+        actualTile.type === 'VACANT' &&
+        actualTile.facilityType === 'CHECKPOINT' &&
+        actualTile.ownerId &&
+        actualTile.ownerId !== currentPlayer.id &&
+        (actualTile.cursedTurns ?? 0) === 0
+      ) {
+        const owner = nextState.players.find((p) => p.id === actualTile.ownerId);
+        if (owner && owner.holidayTurns === 0) {
+          const toll = getCheckpointToll(actualTile);
+          const tollRes = chargeOrLiquidate(
+            nextState,
+            currentPlayer.id,
+            owner.id,
+            toll,
+            `関所「${actualTile.name}」の通行料`,
+            'TURN_END',
+          );
+          nextState = tollRes.state;
+          if (!tollRes.paid) {
+            return { state: { ...nextState, seq: state.seq + 1 }, events };
+          }
+          events.push({
+            id: `evt_${state.seq}_toll`,
+            type: 'SHOP_PAID',
+            title: '関所通行料',
+            detail: `${toll}G 支払い`,
+            actorId: currentPlayer.id,
+            floatingText: `-${toll}G 関所`,
+            tileId: actualTile.id,
+          });
+          nextState = {
+            ...nextState,
+            logs: [...nextState.logs, `${currentPlayer.name}は関所通過料 ${toll}G を支払った！`],
+          };
         }
-        nextState = {
-          ...nextState,
-          logs: [
-            ...nextState.logs,
-            `${currentPlayer.name}は関所通過料 ${cp.fee}G を支払った！`,
-          ],
-        };
       }
 
-      // 銀行通過または銀行停止処理
-      if (chosen.passedBank) {
+      // 銀行を通過または停止したら即座に銀行窓口へ
+      if (actualTile.type === 'BANK') {
         const updatedPlayer = nextState.players.find((p) => p.id === currentPlayer.id)!;
         const hasAll4 = updatedPlayer.marks.length >= 4;
-        const isStoppedOnBank = nextState.tiles[chosen.targetTileId].type === 'BANK';
+        const isStoppedOnBank = remaining === 0;
 
         let salaryPaid = 0;
         let expGained = 0;
@@ -1312,8 +1423,10 @@ export function reduceGameState(
             .filter((t) => t.ownerId === currentPlayer.id)
             .reduce((s, t) => s + (t.shopValue ?? t.basePrice ?? 250), 0);
           const bishopBonus = updatedPlayer.jobId === 'BISHOP' ? 1.15 : 1.0;
-          salaryPaid = Math.floor((nextState.baseSalary + shopTotal * 0.1 + updatedPlayer.level * 50) * bishopBonus);
-          expGained = 95;
+          salaryPaid = Math.floor(
+            (nextState.baseSalary + shopTotal * 0.12 + updatedPlayer.level * 60) * bishopBonus,
+          );
+          expGained = 140;
 
           nextState = {
             ...nextState,
@@ -1335,11 +1448,12 @@ export function reduceGameState(
             actorId: currentPlayer.id,
             accentColor: '#10b981',
             isCutin: true,
+            floatingText: `+${salaryPaid}G!`,
+            tileId: actualTile.id,
           });
           nextState = grantExpAndLevelUp(nextState, currentPlayer.id, expGained, events);
         }
 
-        // 目標総資産モードの勝利判定（銀行通過・停止時）
         if (nextState.settings.victoryMode === 'TARGET_NET_WORTH') {
           const worth = calculatePlayerNetWorth(nextState, currentPlayer.id);
           if (worth >= nextState.settings.targetNetWorth) {
@@ -1356,8 +1470,10 @@ export function reduceGameState(
               state: {
                 ...nextState,
                 seq: state.seq + 1,
+                stepMove: null,
                 phase: 'GAME_OVER',
                 winnerId: currentPlayer.id,
+                lastBannerText: `🏆 ${currentPlayer.name} が目標達成で優勝！！`,
                 logs: [
                   ...nextState.logs,
                   `【勝利！】${currentPlayer.name}が目標資産(${nextState.settings.targetNetWorth.toLocaleString()}G)を達成し銀行へ帰還！`,
@@ -1368,6 +1484,12 @@ export function reduceGameState(
           }
         }
 
+        const hasOwnShop = Object.values(nextState.tiles).some(
+          (t) =>
+            t.ownerId === currentPlayer.id &&
+            getMaxInvestAmount(nextState, t, currentPlayer.id) > 0,
+        );
+
         const bankCtx: BankPassContext = {
           salaryPaid,
           expGained,
@@ -1375,8 +1497,10 @@ export function reduceGameState(
           isStoppedOnBank,
           canBuyStock: true,
           canChangeJob: true,
-          remainingSteps: 0,
-          remainingPathEndTileId: chosen.targetTileId,
+          canInvestOwnShop: hasOwnShop,
+          canBuyEquipment: true,
+          hasBankInvested: false,
+          remainingSteps: remaining,
         };
 
         return {
@@ -1384,18 +1508,56 @@ export function reduceGameState(
             ...nextState,
             seq: state.seq + 1,
             phase: 'PASSING_BANK',
+            stepMove:
+              remaining > 0
+                ? {
+                    remainingSteps: remaining,
+                    validNextTileIds: getValidNextTiles(nextState.tiles, finalPos, nextPrevTile),
+                    trail,
+                    awaitingBranchChoice: false,
+                  }
+                : null,
             bankPass: bankCtx,
+            lastBannerText: `🏦 ${currentPlayer.name} 銀行到着！株・増資・転職・装備の窓口`,
           },
           events,
         };
       }
 
-      // 銀行を通過しない場合、即座に到着マスを解決
-      let landed = resolveLandingTile(nextState, currentPlayer.id, chosen.targetTileId, events);
-      if (landed.phase === 'TURN_END') {
-        landed = advanceTurn(landed, events);
+      // 残り歩数が0なら到着マス処理
+      if (remaining <= 0) {
+        const cleared: GameState = {
+          ...nextState,
+          stepMove: null,
+          logs: [...nextState.logs, `${currentPlayer.name}は「${actualTile.name}」に到着した。`],
+        };
+        let landed = resolveLandingTile(cleared, currentPlayer.id, finalPos, events);
+        if (landed.phase === 'TURN_END') {
+          landed = advanceTurn(landed, events);
+        }
+        return { state: { ...landed, seq: state.seq + 1 }, events };
       }
-      return { state: { ...landed, seq: state.seq + 1 }, events };
+
+      // 残り歩数あり：次の方向を計算
+      const validNext = getValidNextTiles(nextState.tiles, finalPos, nextPrevTile);
+      const isBranch = validNext.length > 1;
+      return {
+        state: {
+          ...nextState,
+          seq: state.seq + 1,
+          phase: 'MOVING',
+          stepMove: {
+            remainingSteps: remaining,
+            validNextTileIds: validNext,
+            trail,
+            awaitingBranchChoice: isBranch,
+          },
+          lastBannerText: isBranch
+            ? `🧭 分岐点！進む方向を選ぼう（残り ${remaining} 歩）`
+            : `${currentPlayer.name} 移動中…（残り ${remaining} 歩）`,
+        },
+        events,
+      };
     }
 
     case 'BUY_STOCK': {
@@ -1422,20 +1584,49 @@ export function reduceGameState(
 
     case 'FINISH_BANK_PASS': {
       if (state.phase !== 'PASSING_BANK' || !state.bankPass) return { state, events };
-      const endTileId = state.bankPass.remainingPathEndTileId ?? currentPlayer.positionTileId;
-      const wasBankStop = state.bankPass.isStoppedOnBank;
+      const rem = state.bankPass.remainingSteps;
       const base: GameState = { ...state, bankPass: null };
 
-      if (wasBankStop && state.tiles[endTileId]?.type !== 'BANK') {
-        // 株マスやギルド支部停止時はそのままターン終了
-        return { state: { ...advanceTurn(base, events), seq: state.seq + 1 }, events };
+      if (rem > 0) {
+        const validNext = getValidNextTiles(
+          base.tiles,
+          currentPlayer.positionTileId,
+          currentPlayer.prevTileId,
+        );
+        return {
+          state: {
+            ...base,
+            seq: state.seq + 1,
+            phase: 'MOVING',
+            stepMove: {
+              remainingSteps: rem,
+              validNextTileIds: validNext,
+              trail: state.stepMove?.trail ?? [currentPlayer.positionTileId],
+              awaitingBranchChoice: validNext.length > 1,
+            },
+            lastBannerText:
+              validNext.length > 1
+                ? `🧭 分岐点！進む方向を選ぼう（残り ${rem} 歩）`
+                : `${currentPlayer.name} 移動再開（残り ${rem} 歩）`,
+          },
+          events,
+        };
       }
 
-      let landed = resolveLandingTile(base, action.playerId, endTileId, events);
-      if (landed.phase === 'TURN_END') {
-        landed = advanceTurn(landed, events);
+      const curTile = base.tiles[currentPlayer.positionTileId];
+      if (curTile?.type === 'BANK') {
+        const effMax = getEffectiveStats(currentPlayer).maxHp;
+        const healed = {
+          ...base,
+          players: base.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, stats: { ...p.stats, hp: effMax } } : p,
+          ),
+          logs: [...base.logs, `${currentPlayer.name}は銀行でHPが全回復した！`],
+        };
+        return { state: { ...advanceTurn(healed, events), seq: state.seq + 1 }, events };
       }
-      return { state: { ...landed, seq: state.seq + 1 }, events };
+
+      return { state: { ...advanceTurn(base, events), seq: state.seq + 1 }, events };
     }
 
     case 'BUY_SHOP': {
@@ -1461,25 +1652,39 @@ export function reduceGameState(
         detail: `${currentPlayer.name}が ${price}G で購入した`,
         actorId: currentPlayer.id,
         accentColor: currentPlayer.color,
+        floatingText: `購入 -${price}G`,
+        tileId: tile.id,
       });
 
-      const nextState = advanceTurn(
-        {
-          ...state,
-          players: nextPlayers,
-          tiles: nextTiles,
-          pendingShop: null,
-          logs: [...state.logs, `${currentPlayer.name}は「${tile.name}」を ${price}G で購入した！`],
-        },
-        events,
-      );
+      let updated: GameState = {
+        ...state,
+        players: nextPlayers,
+        tiles: nextTiles,
+        pendingShop: null,
+        logs: [...state.logs, `${currentPlayer.name}は「${tile.name}」を ${price}G で購入した！`],
+      };
+      updated = { ...updated, areas: recalculateAllAreas(updated) };
+      updated = grantExpAndLevelUp(updated, currentPlayer.id, 20, events);
+      const nextState = advanceTurn(updated, events);
       return { state: { ...nextState, seq: state.seq + 1 }, events };
     }
 
     case 'INVEST_SHOP': {
-      if (state.phase !== 'SHOP_ACTION' || !state.pendingShop) return { state, events };
+      const inShopPhase = state.phase === 'SHOP_ACTION' && state.pendingShop?.mode === 'INVEST_OWN';
+      const inBankPhase =
+        state.phase === 'PASSING_BANK' &&
+        state.bankPass?.canInvestOwnShop &&
+        !state.bankPass.hasBankInvested;
+
+      if (!inShopPhase && !inBankPhase) return { state, events };
+
       const tile = state.tiles[action.tileId];
       if (!tile || tile.ownerId !== currentPlayer.id) return { state, events };
+
+      if (inShopPhase && state.pendingShop) {
+        const landedTile = state.tiles[state.pendingShop.tileId];
+        if (landedTile?.areaId && tile.areaId !== landedTile.areaId) return { state, events };
+      }
 
       const maxInv = getMaxInvestAmount(state, tile, currentPlayer.id);
       const investAmt = Math.min(action.amount, maxInv);
@@ -1505,7 +1710,11 @@ export function reduceGameState(
         ...state,
         players: nextPlayers,
         tiles: nextTiles,
-        pendingShop: null,
+        pendingShop: inShopPhase ? null : state.pendingShop,
+        bankPass:
+          inBankPhase && state.bankPass
+            ? { ...state.bankPass, hasBankInvested: true }
+            : state.bankPass,
         logs: [
           ...state.logs,
           `${currentPlayer.name}は「${tile.name}」に ${investAmt}G 増資した！(支払 ${cost}G)`,
@@ -1520,8 +1729,14 @@ export function reduceGameState(
         detail: `店舗価値が ${newShopVal}G にアップ！（株価も上昇）`,
         actorId: currentPlayer.id,
         accentColor: '#10b981',
+        floatingText: `増資 +${investAmt}G!`,
+        tileId: tile.id,
       });
+      updatedState = grantExpAndLevelUp(updatedState, currentPlayer.id, 25, events);
 
+      if (inBankPhase) {
+        return { state: { ...updatedState, seq: state.seq + 1 }, events };
+      }
       return { state: { ...advanceTurn(updatedState, events), seq: state.seq + 1 }, events };
     }
 
@@ -1554,6 +1769,8 @@ export function reduceGameState(
         targetId: prevOwnerId,
         accentColor: '#f59e0b',
         isCutin: true,
+        floatingText: '5倍買い!!',
+        tileId: tile.id,
       });
 
       let updatedState: GameState = {
@@ -1607,18 +1824,19 @@ export function reduceGameState(
         detail: `${currentPlayer.name}が「${facName}」を建設した！`,
         actorId: currentPlayer.id,
         accentColor: currentPlayer.color,
+        floatingText: `建築 -${cost}G`,
+        tileId: tile.id,
       });
 
-      const nextState = advanceTurn(
-        {
-          ...state,
-          players: nextPlayers,
-          tiles: nextTiles,
-          pendingVacantTileId: null,
-          logs: [...state.logs, `${currentPlayer.name}は空き地に「${facName}」(${cost}G)を建設した！`],
-        },
-        events,
-      );
+      let updated: GameState = {
+        ...state,
+        players: nextPlayers,
+        tiles: nextTiles,
+        pendingVacantTileId: null,
+        logs: [...state.logs, `${currentPlayer.name}は空き地に「${facName}」(${cost}G)を建設した！`],
+      };
+      updated = grantExpAndLevelUp(updated, currentPlayer.id, 20, events);
+      const nextState = advanceTurn(updated, events);
       return { state: { ...nextState, seq: state.seq + 1 }, events };
     }
 
@@ -1629,7 +1847,11 @@ export function reduceGameState(
     }
 
     case 'BUY_EQUIPMENT': {
-      if (state.phase !== 'EQUIPMENT_SHOP') return { state, events };
+      const allowed =
+        state.phase === 'EQUIPMENT_SHOP' ||
+        (state.phase === 'PASSING_BANK' && state.bankPass?.canBuyEquipment);
+      if (!allowed) return { state, events };
+
       const item = ITEM_BY_ID[action.itemId];
       if (!item || currentPlayer.cash < item.price) return { state, events };
 
@@ -1701,7 +1923,7 @@ export function reduceGameState(
             p.id === currentPlayer.id ? { ...p, cash: p.cash + amount } : p,
           );
           if (card.id === 'cc_30') {
-            nextState = grantExpAndLevelUp(nextState, currentPlayer.id, 80, events);
+            nextState = grantExpAndLevelUp(nextState, currentPlayer.id, 100, events);
           }
           break;
         }
@@ -2023,7 +2245,6 @@ export function reduceGameState(
           `${payer.name}は資金を捻出し、${liq.owedAmount}G を完済した！`,
         ];
       } else {
-        // まだ払えないが、まだ売れる資産が残っていないか最終チェック
         const paidAvailable = Math.max(0, payer.cash);
         const bankId =
           nextState.tileOrder.find((id) => nextState.tiles[id].type === 'BANK') ??
@@ -2039,7 +2260,6 @@ export function reduceGameState(
           });
           nextState.logs = [...nextState.logs, `【破産脱落】${payer.name}は破産し、ゲームから脱落した！`];
         } else {
-          // REVIVE モード
           nextState.players = nextState.players.map((p) => {
             if (p.id === payer.id) {
               return {

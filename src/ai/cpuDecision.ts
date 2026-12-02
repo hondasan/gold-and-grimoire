@@ -10,9 +10,11 @@ import {
   VacantFacilityType,
 } from '../types/game';
 import { getActiveBattleActorIds } from '../engine/battle';
+import { getReachablePaths } from '../engine/board';
 import {
   calculatePlayerNetWorth,
   getAreaChainCount,
+  getMaxInvestAmount,
   getStockBuyUnitPrice,
   getVacantFacilityCost,
 } from '../engine/economy';
@@ -33,25 +35,21 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
 
   switch (state.phase) {
     case 'DARK_LORD_OFFER': {
-      // 最下位なら基本受諾する（EASYのみたまに断る）
       const accept = diff === 'EASY' ? pseudoRand < 70 : true;
       return { type: 'ACCEPT_DARK_LORD', playerId, accept };
     }
 
     case 'PRE_ROLL': {
-      // 1. HPが減っていてエリクサーがあれば回復
       const eff = getEffectiveStats(player);
       if (player.stats.hp < eff.maxHp * 0.5 && player.items.includes('it_elixir')) {
         return { type: 'USE_FIELD_ITEM', playerId, itemId: 'it_elixir' };
       }
-      // 2. 自分の店舗が呪われていたら浄化
       const hasCursedOwnShop = state.tileOrder.some(
         (id) => state.tiles[id].ownerId === playerId && (state.tiles[id].cursedTurns ?? 0) > 0,
       );
       if (hasCursedOwnShop && player.items.includes('it_holy_drop')) {
         return { type: 'USE_FIELD_ITEM', playerId, itemId: 'it_holy_drop' };
       }
-      // 3. 魔王パワー使用
       if (player.darkLordTurns > 0 && pseudoRand < 55) {
         const targetArea = state.areaOrder.find((aid) =>
           state.areas[aid].tileIds.some((tid) => {
@@ -70,7 +68,6 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
         return { type: 'USE_DARK_LORD_POWER', playerId, power: 'ABYSS_DRAIN' };
       }
 
-      // 4. ダイスブースト系アイテム
       if (player.diceLimitTurns === 0 && player.diceBoostCount === 1 && pseudoRand < 45) {
         if (player.items.includes('it_triple_dice')) {
           return { type: 'USE_FIELD_ITEM', playerId, itemId: 'it_triple_dice' };
@@ -80,7 +77,6 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
         }
       }
 
-      // 5. フィールド魔法使用（TRICKSTERやHARDは積極的）
       const spellThreshold = pers === 'TRICKSTER' ? 65 : diff === 'HARD' ? 45 : 25;
       if (player.fieldSpells.length > 0 && pseudoRand < spellThreshold) {
         const spellId = player.fieldSpells[0];
@@ -126,136 +122,159 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
         }
       }
 
-      // 6. 目標達成間近で銀行に向かえそう、かつ株で現金化できる場合（省略可・基本はダイス）
       return { type: 'ROLL_DICE', playerId };
     }
 
-    case 'CHOOSING_PATH': {
-      if (state.pathOptions.length === 0) return null;
-      if (diff === 'EASY') {
-        const idx = pseudoRand % state.pathOptions.length;
-        return {
-          type: 'CHOOSE_PATH',
-          playerId,
-          targetTileId: state.pathOptions[idx].targetTileId,
-        };
+    case 'MOVING': {
+      const sm = state.stepMove;
+      if (!sm || sm.validNextTileIds.length === 0) return null;
+      if (sm.validNextTileIds.length === 1) {
+        return { type: 'STEP_FORWARD', playerId, nextTileId: sm.validNextTileIds[0] };
       }
+
+      if (diff === 'EASY') {
+        const chosen = sm.validNextTileIds[pseudoRand % sm.validNextTileIds.length];
+        return { type: 'STEP_FORWARD', playerId, nextTileId: chosen };
+      }
+
+      const holidayMap: Record<string, boolean> = {};
+      for (const p of state.players) holidayMap[p.id] = p.holidayTurns > 0;
 
       const myWorth = calculatePlayerNetWorth(state, playerId);
       const readyToWin =
         state.settings.victoryMode === 'TARGET_NET_WORTH' &&
         myWorth >= state.settings.targetNetWorth;
 
-      let bestOpt = state.pathOptions[0];
+      let bestNext = sm.validNextTileIds[0];
       let bestScore = -999999;
 
-      for (const opt of state.pathOptions) {
-        let score = 0;
-        const tile = state.tiles[opt.targetTileId];
+      for (const nextId of sm.validNextTileIds) {
+        const nextTile = state.tiles[nextId];
+        const startFrom =
+          nextTile?.type === 'WARP' && nextTile.warpTargetId && state.tiles[nextTile.warpTargetId]
+            ? nextTile.warpTargetId
+            : nextId;
+        const prevFrom = startFrom === nextId ? player.positionTileId : null;
 
-        if (opt.passedBank) {
-          if (readyToWin) score += 50000;
-          if (player.marks.length >= 4) score += 2000;
-          else if (player.cash >= 300) score += 220;
-        }
+        const subOpts =
+          sm.remainingSteps <= 1
+            ? [
+                {
+                  targetTileId: startFrom,
+                  path: [player.positionTileId, startFrom],
+                  passedBank: nextTile?.type === 'BANK',
+                  passedMarks:
+                    nextTile?.type === 'MARK' && nextTile.mark
+                      ? [{ tileId: nextTile.id, mark: nextTile.mark }]
+                      : [],
+                  passedCheckpoints: [],
+                  usedWarp: startFrom !== nextId,
+                },
+              ]
+            : getReachablePaths(
+                state.tiles,
+                startFrom,
+                prevFrom,
+                sm.remainingSteps - 1,
+                playerId,
+                holidayMap,
+              );
 
-        // 未取得マークの獲得を評価
-        for (const m of opt.passedMarks) {
-          if (!player.marks.includes(m.mark)) score += 900;
-        }
+        let dirBest = -999999;
+        for (const opt of subOpts) {
+          let score = 0;
+          const tile = state.tiles[opt.targetTileId];
+          if (opt.passedBank || nextTile?.type === 'BANK') {
+            if (readyToWin) score += 50000;
+            if (player.marks.length >= 4) score += 2200;
+            else if (player.cash >= 300) score += 250;
+          }
+          for (const m of opt.passedMarks) {
+            if (!player.marks.includes(m.mark)) score += 900;
+          }
+          if (nextTile?.type === 'MARK' && nextTile.mark && !player.marks.includes(nextTile.mark)) {
+            score += 900;
+          }
+          for (const cp of opt.passedCheckpoints) score -= cp.fee * 1.3;
 
-        // 関所コスト回避
-        for (const cp of opt.passedCheckpoints) {
-          score -= cp.fee * 1.3;
-        }
-
-        // 到着マス評価
-        if (tile.type === 'SHOP') {
-          if (!tile.ownerId) {
-            if (player.cash >= (tile.basePrice ?? 250)) {
+          if (tile?.type === 'SHOP') {
+            if (!tile.ownerId && player.cash >= (tile.basePrice ?? 250)) {
               const chain = tile.areaId ? getAreaChainCount(state, tile.areaId, playerId) : 0;
               score += 380 + chain * 260;
-              if (pers === 'INVESTOR') score += 200;
+            } else if (tile.ownerId === playerId) {
+              score += 240;
+            } else if (tile.ownerId) {
+              score -= (tile.shopValue ?? 250) * 0.4;
             }
-          } else if (tile.ownerId === playerId) {
-            score += 240;
-          } else {
-            // 他人店舗：高額店回避、5倍買い狙いなら逆に行く
-            const val = tile.shopValue ?? tile.basePrice ?? 250;
-            if (player.cash >= val * 5 + 300 && diff === 'HARD') {
-              score += 150;
-            } else {
-              score -= val * 0.45;
-            }
+          } else if (tile?.type === 'VACANT' && !tile.ownerId && player.cash >= 300) {
+            score += 320;
+          } else if (tile?.type === 'STOCK' && player.cash >= 300) {
+            score += 260;
+          } else if (tile?.type === 'MONSTER') {
+            score += pers === 'FIGHTER' ? 380 : 140;
           }
-        } else if (tile.type === 'VACANT' && !tile.ownerId && player.cash >= 300) {
-          score += 320;
-        } else if (tile.type === 'STOCK' && player.cash >= 300) {
-          score += pers === 'INVESTOR' ? 420 : 260;
-        } else if (tile.type === 'MONSTER') {
-          score += pers === 'FIGHTER' ? 380 : 120;
-        } else if (tile.type === 'CHANCE') {
-          score += 180;
+          const rival = state.players.find(
+            (p) => p.id !== playerId && !p.isEliminated && p.downTurns === 0 && p.positionTileId === tile?.id,
+          );
+          if (rival && tile?.type !== 'BANK') {
+            score += estimateCombatPower(player) > estimateCombatPower(rival) * 1.1 ? 300 : -200;
+          }
+          if (score > dirBest) dirBest = score;
         }
 
-        // 同マス他プレイヤー（PvP発生チェック）
-        const rival = state.players.find(
-          (p) =>
-            p.id !== playerId &&
-            !p.isEliminated &&
-            p.downTurns === 0 &&
-            p.positionTileId === tile.id,
-        );
-        if (rival && tile.type !== 'BANK') {
-          const myPow = estimateCombatPower(player);
-          const rivPow = estimateCombatPower(rival);
-          if (myPow > rivPow * 1.15) {
-            score += pers === 'FIGHTER' ? 500 : 250;
-          } else {
-            score -= 220;
-          }
-        }
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestOpt = opt;
+        if (dirBest > bestScore) {
+          bestScore = dirBest;
+          bestNext = nextId;
         }
       }
 
-      return { type: 'CHOOSE_PATH', playerId, targetTileId: bestOpt.targetTileId };
+      return { type: 'STEP_FORWARD', playerId, nextTileId: bestNext };
     }
 
     case 'PASSING_BANK': {
-      // まだ経験していない上位職・最上位職に転職できるなら優先的に転職
-      const tierRank = (tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE') =>
-        tier === 'ULTIMATE' ? 3 : tier === 'ADVANCED' ? 2 : 1;
-      const curRank = tierRank(
-        player.jobId === 'HERO'
-          ? 'ULTIMATE'
-          : ['KNIGHT', 'BATTLEMASTER', 'SAGE', 'NINJA', 'BISHOP'].includes(player.jobId)
-            ? 'ADVANCED'
-            : 'BASIC',
-      );
-      const availableJobs = ALL_JOB_IDS.filter((jid) => {
-        if (jid === player.jobId || player.masteredJobs.includes(jid)) return false;
-        const jTier =
-          jid === 'HERO'
+      // 1. 未経験の上位職に転職（転職可能な場合のみ）
+      if (state.bankPass?.canChangeJob) {
+        const tierRank = (tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE') =>
+          tier === 'ULTIMATE' ? 3 : tier === 'ADVANCED' ? 2 : 1;
+        const curRank = tierRank(
+          player.jobId === 'HERO'
             ? 'ULTIMATE'
-            : ['KNIGHT', 'BATTLEMASTER', 'SAGE', 'NINJA', 'BISHOP'].includes(jid)
+            : ['KNIGHT', 'BATTLEMASTER', 'SAGE', 'NINJA', 'BISHOP'].includes(player.jobId)
               ? 'ADVANCED'
-              : 'BASIC';
-        return tierRank(jTier) > curRank && isJobUnlocked(player, jid);
-      });
-      const bestUpgrade = availableJobs.find((jid) => jid === 'HERO') ?? availableJobs[0];
-      if (bestUpgrade) {
-        return { type: 'CHANGE_JOB', playerId, jobId: bestUpgrade };
+              : 'BASIC',
+        );
+        const availableJobs = ALL_JOB_IDS.filter((jid) => {
+          if (jid === player.jobId || player.masteredJobs.includes(jid)) return false;
+          const jTier =
+            jid === 'HERO'
+              ? 'ULTIMATE'
+              : ['KNIGHT', 'BATTLEMASTER', 'SAGE', 'NINJA', 'BISHOP'].includes(jid)
+                ? 'ADVANCED'
+                : 'BASIC';
+          return tierRank(jTier) > curRank && isJobUnlocked(player, jid);
+        });
+        const bestUpgrade = availableJobs.find((jid) => jid === 'HERO') ?? availableJobs[0];
+        if (bestUpgrade) {
+          return { type: 'CHANGE_JOB', playerId, jobId: bestUpgrade };
+        }
       }
 
-      // 株購入判定（現金を最低300Gは残す）
+      // 2. 銀行での自店舗増資（1回限り・余裕資金がある場合）
+      if (state.bankPass?.canInvestOwnShop && !state.bankPass.hasBankInvested && player.cash > 700) {
+        const ownShop = state.tileOrder
+          .map((id) => state.tiles[id])
+          .find((t) => t.ownerId === playerId && getMaxInvestAmount(state, t, playerId) >= 100);
+        if (ownShop) {
+          const maxInv = getMaxInvestAmount(state, ownShop, playerId);
+          const amt = Math.min(maxInv, 200);
+          return { type: 'INVEST_SHOP', playerId, tileId: ownShop.id, amount: amt };
+        }
+      }
+
+      // 3. 株購入判定
       if (state.bankPass?.canBuyStock && player.cash > 450) {
         const investBudget =
-          pers === 'INVESTOR' ? Math.floor(player.cash * 0.65) : Math.floor(player.cash * 0.45);
-        // 自分が店を多く持つエリア、または株価が高い期待エリアを優先
+          pers === 'INVESTOR' ? Math.floor(player.cash * 0.6) : Math.floor(player.cash * 0.4);
         const rankedAreas = [...state.areaOrder].sort((a, b) => {
           const myA = getAreaChainCount(state, a, playerId);
           const myB = getAreaChainCount(state, b, playerId);
@@ -416,7 +435,6 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
 
       if (b.pendingAtkCmd && playerId === defActorId) {
         const defPool: BattleDefenseCommand[] = ['DEFEND', 'COUNTER', 'BARRIER'];
-        // HARDのCPUは少し読みやすい傾向
         let chosen: BattleDefenseCommand = defPool[pseudoRand % defPool.length];
         if (diff === 'HARD') {
           const atkP = state.players.find((p) => p.id === atkActorId);
@@ -460,7 +478,6 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     case 'NEGOTIATION': {
       const offer = state.negotiation;
       if (!offer || offer.toPlayerId !== playerId) return null;
-      // 受け取る価値 >= 渡す価値 × 0.95 なら承諾
       const valTiles = (ids: string[]) =>
         ids.reduce((s, id) => s + (state.tiles[id]?.shopValue ?? 250), 0);
       const valItems = (ids: string[]) =>
@@ -479,7 +496,6 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       if (player.cash >= liq.owedAmount) {
         return { type: 'LIQUIDATE_CONFIRM', playerId };
       }
-      // 1. 株売却
       const stockArea = Object.keys(player.stocks).find((aid) => (player.stocks[aid] ?? 0) > 0);
       if (stockArea) {
         return {
@@ -489,7 +505,6 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
           shares: Math.min(10, player.stocks[stockArea]),
         };
       }
-      // 2. アイテム・装備売却
       if (player.items.length > 0) {
         return {
           type: 'LIQUIDATE_SELL_EQUIP',
@@ -504,7 +519,6 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       if (player.armorId) {
         return { type: 'LIQUIDATE_SELL_EQUIP', playerId, slot: 'ARMOR' };
       }
-      // 3. 店舗売却
       const ownShop = state.tileOrder.find((id) => state.tiles[id].ownerId === playerId);
       if (ownShop) {
         return { type: 'LIQUIDATE_SELL_SHOP', playerId, tileId: ownShop };

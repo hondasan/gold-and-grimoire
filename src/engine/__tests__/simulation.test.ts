@@ -62,7 +62,7 @@ describe('Full 4-CPU Automated Game Simulation', () => {
 
       let state = createInitialGameState(settings, slots, 12345 + map.id.length);
       let steps = 0;
-      const maxSteps = 5000;
+      const maxSteps = 15000;
 
       while (state.phase !== 'GAME_OVER' && steps < maxSteps) {
         steps += 1;
@@ -73,7 +73,10 @@ describe('Full 4-CPU Automated Game Simulation', () => {
         expect(action, `No CPU action for phase ${state.phase}`).not.toBeNull();
 
         const res = reduceGameState(state, action!);
-        expect(res.state.seq).toBeGreaterThan(state.seq);
+        expect(
+          res.state.seq,
+          `State seq did not advance at step ${steps}, phase=${state.phase}, action=${JSON.stringify(action)}`,
+        ).toBeGreaterThan(state.seq);
         state = res.state;
 
         for (const p of state.players) {
@@ -87,7 +90,7 @@ describe('Full 4-CPU Automated Game Simulation', () => {
       );
       expect(state.winnerId).not.toBeNull();
     }
-  });
+  }, 20000);
 
   it('completes a TARGET_NET_WORTH game cleanly when target is reachable', () => {
     const slots: LobbyPlayerSlot[] = [
@@ -144,7 +147,7 @@ describe('Full 4-CPU Automated Game Simulation', () => {
 
     let state = createInitialGameState(settings, slots, 9999);
     let steps = 0;
-    while (state.phase !== 'GAME_OVER' && steps < 6000) {
+    while (state.phase !== 'GAME_OVER' && steps < 18000) {
       steps += 1;
       const actors = getExpectedActorIds(state);
       const action = computeCpuAction(state, actors[0]);

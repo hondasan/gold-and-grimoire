@@ -62,7 +62,8 @@ function makeTestState() {
 describe('RPG & Battle Mechanics', () => {
   it('levels up randomly according to job growth and unlocks advanced jobs', () => {
     let state = makeTestState();
-    state = grantExpAndLevelUp(state, 'p1', 1200, []);
+    expect(state.players[0].weaponId).toBe('w_iron_blade');
+    state = grantExpAndLevelUp(state, 'p1', 600, []);
     expect(state.players[0].level).toBeGreaterThanOrEqual(4);
     expect(isJobUnlocked(state.players[0], 'KNIGHT')).toBe(true);
 

@@ -73,9 +73,14 @@ class SoundEngine {
   }
 
   playDice() {
-    for (let i = 0; i < 4; i++) {
-      this.playTone(320 + i * 75, 0.05, 'triangle', 0.1, i * 0.045);
+    for (let i = 0; i < 6; i++) {
+      this.playTone(280 + (i % 3) * 110, 0.045, 'triangle', 0.11, i * 0.06);
     }
+    this.playTone(740, 0.14, 'sine', 0.12, 0.42);
+  }
+
+  playStep() {
+    this.playTone(480, 0.055, 'sine', 0.08, 0, 620);
   }
 
   playCoin() {
@@ -111,6 +116,9 @@ class SoundEngine {
     switch (type) {
       case 'DICE_ROLLED':
         this.playDice();
+        break;
+      case 'PLAYER_MOVED':
+        this.playStep();
         break;
       case 'SALARY_PAID':
       case 'DIVIDEND_PAID':

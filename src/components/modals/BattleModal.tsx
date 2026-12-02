@@ -279,6 +279,21 @@ export const BattleModal: React.FC<BattleModalProps> = ({
           </div>
         )}
 
+        {/* 三すくみ相性早見バー */}
+        <div className="bg-indigo-950/70 border border-indigo-400/30 rounded-xl px-3 py-1.5 text-[10px] sm:text-[11px] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-indigo-100">
+          <span>
+            <strong className="text-rose-300">💥必殺</strong> ＞{' '}
+            <strong className="text-sky-300">🛡防御</strong> ＞{' '}
+            <strong className="text-blue-200">⚔通常</strong> ＞{' '}
+            <strong className="text-amber-300">⚡カウンター</strong> ＞{' '}
+            <strong className="text-rose-300">💥必殺</strong>
+          </span>
+          <span className="text-indigo-400">|</span>
+          <span>
+            <strong className="text-purple-300">✨魔法</strong>（防御/カウンター貫通・<strong className="text-violet-300">🔮障壁</strong>に弱い）
+          </span>
+        </div>
+
         {/* コマンド選択 */}
         {!canControl ? (
           <div className="text-center py-4 text-sm font-bold text-sky-200 animate-pulse">

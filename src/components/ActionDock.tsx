@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Dices,
   Handshake,
+  Navigation,
   ScrollText,
   Sparkles,
   TrendingDown,
@@ -19,7 +20,7 @@ interface ActionDockProps {
   muted: boolean;
   onToggleMute: () => void;
   onRollDice: () => void;
-  onChoosePath: (tileId: string) => void;
+  onSelectBranchDirection: (nextTileId: string) => void;
   onOpenStockSell: () => void;
   onOpenMagicItems: () => void;
   onOpenNegotiation: () => void;
@@ -36,7 +37,7 @@ export const ActionDock: React.FC<ActionDockProps> = ({
   muted,
   onToggleMute,
   onRollDice,
-  onChoosePath,
+  onSelectBranchDirection,
   onOpenStockSell,
   onOpenMagicItems,
   onOpenNegotiation,
@@ -50,8 +51,7 @@ export const ActionDock: React.FC<ActionDockProps> = ({
   const magicItemCount = (me?.fieldSpells.length ?? 0) + (me?.items.length ?? 0);
 
   return (
-    <div className="bg-white/95 backdrop-blur border-t border-sky-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30 shadow-lg">
-      {/* 左：手番・フェーズ表示＆メインアクション */}
+    <div className="bg-white/95 backdrop-blur border-t border-sky-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30 shadow-lg shrink-0">
       <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-xs">
           <span className="font-bold text-sky-700">Turn {state.turn}</span>
@@ -110,28 +110,32 @@ export const ActionDock: React.FC<ActionDockProps> = ({
           </>
         )}
 
-        {isMyTurn && state.phase === 'CHOOSING_PATH' && (
+        {isMyTurn && state.phase === 'MOVING' && state.stepMove?.awaitingBranchChoice && (
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-black text-amber-700 bg-amber-100 px-2 py-1 rounded-lg">
-              🎲 {state.rolledDice?.join(' + ')} ={' '}
-              {state.rolledDice?.reduce((a, b) => a + b, 0)}歩！ 行き先を選択:
+            <span className="text-xs font-black text-amber-800 bg-amber-100 px-2.5 py-1 rounded-lg flex items-center gap-1">
+              <Navigation className="w-3.5 h-3.5" />
+              分岐点（残り{state.stepMove.remainingSteps}歩）進行先を選択：
             </span>
-            {state.pathOptions.map((opt) => (
+            {state.stepMove.validNextTileIds.map((nextId) => (
               <button
-                key={opt.targetTileId}
+                key={nextId}
                 type="button"
-                onClick={() => onChoosePath(opt.targetTileId)}
-                className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm transition"
+                onClick={() => onSelectBranchDirection(nextId)}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow-sm transition active:scale-95"
               >
-                {state.tiles[opt.targetTileId]?.name}
-                {opt.passedBank ? ' 🏦' : ''}
-                {opt.passedMarks.length > 0 ? ' ★' : ''}
+                ➡ {state.tiles[nextId]?.name} 方面
               </button>
             ))}
           </div>
         )}
 
-        {!isMyTurn && state.phase !== 'GAME_OVER' && (
+        {state.phase === 'MOVING' && !state.stepMove?.awaitingBranchChoice && (
+          <span className="text-xs font-black text-indigo-700 animate-pulse px-2">
+            🏃 {current?.name} 移動中…（残り {state.stepMove?.remainingSteps ?? 0} 歩）
+          </span>
+        )}
+
+        {!isMyTurn && state.phase !== 'MOVING' && state.phase !== 'GAME_OVER' && (
           <span className="text-xs font-bold text-slate-500 px-2">
             {current?.isCpu
               ? `${current.name} (CPU) が行動中…`
@@ -140,7 +144,6 @@ export const ActionDock: React.FC<ActionDockProps> = ({
         )}
       </div>
 
-      {/* 右：サブメニュー */}
       <div className="flex items-center gap-1.5">
         <button
           type="button"

@@ -16,14 +16,78 @@ export function recalculateAreaStockPrice(
   const areaTiles = area.tileIds.map((id) => tiles[id]).filter(Boolean);
   const count = Math.max(1, areaTiles.length);
   const sumValue = areaTiles.reduce((sum, t) => sum + (t.shopValue ?? t.basePrice ?? 250), 0);
-  const basePrice = Math.floor(sumValue / (15 * count));
+  const basePrice = Math.floor(sumValue / (11 * count));
+
+  const firstOwner = areaTiles[0]?.ownerId ?? null;
+  const isMonopoly =
+    firstOwner !== null && areaTiles.every((t) => t.ownerId === firstOwner);
+  const monopolyBonus = isMonopoly ? Math.max(4, Math.floor(basePrice * 0.15)) : 0;
+
   const cursedCount = areaTiles.filter((t) => (t.cursedTurns ?? 0) > 0).length;
   const cursePenalty = cursedCount * Math.max(5, Math.floor(basePrice * 0.15));
-  const stockPrice = Math.max(5, basePrice + area.tradeDelta + area.eventDelta - cursePenalty);
+  const stockPrice = Math.max(
+    5,
+    basePrice + monopolyBonus + area.tradeDelta + area.eventDelta - cursePenalty,
+  );
   return {
     ...area,
     prevStockPrice: area.stockPrice,
     stockPrice,
+  };
+}
+
+export function previewInvestImpact(
+  state: GameState,
+  tileId: string,
+  investAmount: number,
+  playerId: string,
+) {
+  const tile = state.tiles[tileId];
+  const player = state.players.find((p) => p.id === playerId);
+  if (!tile || !player) {
+    return {
+      oldFee: 0,
+      newFee: 0,
+      oldStockPrice: 0,
+      newStockPrice: 0,
+      stockGainForPlayer: 0,
+      actualCost: 0,
+    };
+  }
+  const actualCost = player.halfPriceInvestReady
+    ? Math.floor(investAmount * 0.5)
+    : investAmount;
+
+  const tempTile: TileState = {
+    ...tile,
+    ownerId: tile.ownerId ?? playerId,
+    shopValue: (tile.shopValue ?? tile.basePrice ?? 250) + investAmount,
+  };
+  const tempTiles = { ...state.tiles, [tileId]: tempTile };
+  const tempState = { ...state, tiles: tempTiles };
+
+  const oldFee = getShopFee(state, { ...tile, ownerId: tile.ownerId ?? playerId }, 1500);
+  const newFee = getShopFee(tempState, tempTile, 1500);
+
+  let oldStockPrice = 0;
+  let newStockPrice = 0;
+  let stockGainForPlayer = 0;
+  if (tile.areaId && state.areas[tile.areaId]) {
+    const area = state.areas[tile.areaId];
+    oldStockPrice = area.stockPrice;
+    const updatedArea = recalculateAreaStockPrice(area, tempTiles);
+    newStockPrice = updatedArea.stockPrice;
+    const shares = player.stocks[tile.areaId] ?? 0;
+    stockGainForPlayer = (newStockPrice - oldStockPrice) * shares;
+  }
+
+  return {
+    oldFee,
+    newFee,
+    oldStockPrice,
+    newStockPrice,
+    stockGainForPlayer,
+    actualCost,
   };
 }
 

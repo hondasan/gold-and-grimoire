@@ -439,7 +439,7 @@ export function resolveBattleExchange(
       const dropRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = dropRoll.nextState;
 
-      if (mDef && dropRoll.value <= 40) {
+      if (mDef && dropRoll.value <= 65) {
         const dropPool = [...mDef.dropItemIds, ...mDef.dropWeaponIds, ...mDef.dropArmorIds];
         if (dropPool.length > 0) {
           const dp = pickOne(nextState.rngState, dropPool);
@@ -495,7 +495,7 @@ export function resolveBattleExchange(
           p.id === player.id
             ? {
                 ...p,
-                downTurns: p.stats.hp <= 0 ? 2 : 0,
+                downTurns: p.stats.hp <= 0 ? 1 : 0,
                 positionTileId: p.stats.hp <= 0 ? bankId : p.positionTileId,
                 prevTileId: null,
               }
@@ -503,6 +503,7 @@ export function resolveBattleExchange(
         ),
         logs: [...nextState.logs, `${player.name}は「${battle.monster.name}」に敗北した…。`],
       };
+      nextState = grantExpAndLevelUp(nextState, player.id, 30, events);
     }
 
     events.push({
@@ -512,6 +513,8 @@ export function resolveBattleExchange(
       detail: `${battle.monster.name}との戦いが決着！`,
       actorId: player.id,
       accentColor: winnerId === player.id ? '#10b981' : '#64748b',
+      floatingText: winnerId === player.id ? `+${battle.monster.rewardGold}G!` : 'ダウン…',
+      tileId: player.positionTileId,
     });
 
     return {
@@ -529,10 +532,10 @@ export function resolveBattleExchange(
     // 魔王撃破懸賞金
     let bountyText = '';
     let bountyCash = 0;
-    let bountyExp = 120;
+    let bountyExp = 160;
     if (loser.darkLordTurns > 0) {
       bountyCash = 2000;
-      bountyExp = 300;
+      bountyExp = 350;
       bountyText = '【勇者懸賞金 2,000G 獲得！】';
     }
 
@@ -549,7 +552,7 @@ export function resolveBattleExchange(
         if (p.id === loser.id) {
           return {
             ...p,
-            downTurns: p.stats.hp <= 0 ? 2 : 0,
+            downTurns: p.stats.hp <= 0 ? 1 : 0,
             positionTileId: p.stats.hp <= 0 ? bankId : p.positionTileId,
             prevTileId: null,
             darkLordTurns: 0,
@@ -564,6 +567,7 @@ export function resolveBattleExchange(
     };
 
     nextState = grantExpAndLevelUp(nextState, winner.id, bountyExp, events);
+    nextState = grantExpAndLevelUp(nextState, loser.id, 40, events);
 
     events.push({
       id: `evt_${state.seq}_pvp_end`,

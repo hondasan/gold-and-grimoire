@@ -85,6 +85,7 @@ export class PeerHostTransport implements GameTransport {
   private state: GameState | null = null;
   private cpuTimer: number | null = null;
   private turnTimer: number | null = null;
+  private speedMult: 1 | 2 = 1;
   private destroyed = false;
 
   constructor(
@@ -369,6 +370,10 @@ export class PeerHostTransport implements GameTransport {
     }
   }
 
+  setSpeed(mult: 1 | 2) {
+    this.speedMult = mult;
+  }
+
   private scheduleAutomation() {
     this.clearTimers();
     if (!this.state || this.destroyed || this.state.phase === 'GAME_OVER') return;
@@ -378,8 +383,32 @@ export class PeerHostTransport implements GameTransport {
     const actor = this.state.players.find((p) => p.id === actorIds[0]);
     if (!actor) return;
 
+    const div = this.speedMult;
+
+    if (
+      this.state.phase === 'MOVING' &&
+      this.state.stepMove &&
+      !this.state.stepMove.awaitingBranchChoice &&
+      this.state.stepMove.validNextTileIds.length === 1
+    ) {
+      const isFirstStepAfterDice = this.state.stepMove.trail.length <= 1;
+      const delay = isFirstStepAfterDice ? Math.floor(850 / div) : Math.floor(250 / div);
+      const nextTileId = this.state.stepMove.validNextTileIds[0];
+      this.cpuTimer = window.setTimeout(() => {
+        if (!this.state || this.destroyed) return;
+        this.applyValidatedAction({ type: 'STEP_FORWARD', playerId: actor.id, nextTileId });
+      }, delay);
+      return;
+    }
+
     if (actor.isCpu || actor.isDisconnected) {
-      const delay = this.state.phase === 'BATTLE' ? 650 : 480;
+      const baseDelay =
+        this.state.phase === 'BATTLE'
+          ? 650
+          : this.state.phase === 'MOVING' && (this.state.stepMove?.trail.length ?? 0) <= 1
+            ? 850
+            : 460;
+      const delay = Math.floor(baseDelay / div);
       this.cpuTimer = window.setTimeout(() => {
         if (!this.state || this.destroyed) return;
         const act = computeCpuAction(this.state, actor.id);

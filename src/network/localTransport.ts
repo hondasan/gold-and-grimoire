@@ -45,6 +45,7 @@ export class LocalTransport implements GameTransport {
   private callbacks: TransportCallbacks;
   private cpuTimer: number | null = null;
   private turnTimer: number | null = null;
+  private speedMult: 1 | 2 = 1;
   private destroyed = false;
 
   constructor(
@@ -57,6 +58,10 @@ export class LocalTransport implements GameTransport {
     this.state = initialState ?? createInitialGameState(settings, slots, Date.now());
     this.emitState([]);
     this.scheduleNextAutomation();
+  }
+
+  setSpeed(mult: 1 | 2) {
+    this.speedMult = mult;
   }
 
   private emitState(events: GameEvent[]) {
@@ -85,8 +90,33 @@ export class LocalTransport implements GameTransport {
     const actor = this.state.players.find((p) => p.id === actorIds[0]);
     if (!actor) return;
 
+    const div = this.speedMult;
+
+    // ステップ移動中で一本道（分岐なし）の場合は人間・CPU問わず1マスずつ自動歩行
+    if (
+      this.state.phase === 'MOVING' &&
+      this.state.stepMove &&
+      !this.state.stepMove.awaitingBranchChoice &&
+      this.state.stepMove.validNextTileIds.length === 1
+    ) {
+      const isFirstStepAfterDice = this.state.stepMove.trail.length <= 1;
+      const delay = isFirstStepAfterDice ? Math.floor(850 / div) : Math.floor(250 / div);
+      const nextTileId = this.state.stepMove.validNextTileIds[0];
+      this.cpuTimer = window.setTimeout(() => {
+        if (this.destroyed) return;
+        this.sendAction({ type: 'STEP_FORWARD', playerId: actor.id, nextTileId });
+      }, delay);
+      return;
+    }
+
     if (actor.isCpu || actor.isDisconnected) {
-      const delay = this.state.phase === 'BATTLE' ? 650 : 480;
+      const baseDelay =
+        this.state.phase === 'BATTLE'
+          ? 650
+          : this.state.phase === 'MOVING' && (this.state.stepMove?.trail.length ?? 0) <= 1
+            ? 850
+            : 460;
+      const delay = Math.floor(baseDelay / div);
       this.cpuTimer = window.setTimeout(() => {
         if (this.destroyed) return;
         const action = computeCpuAction(this.state, actor.id);

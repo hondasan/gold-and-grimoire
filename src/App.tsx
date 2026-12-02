@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LogOut, Trophy } from 'lucide-react';
+import { Gauge, HelpCircle, LogOut, Trophy } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { ActionDock } from './components/ActionDock';
-import { BoardView } from './components/BoardView';
+import { BoardView, FloatingPopup } from './components/BoardView';
 import { CharPortrait } from './components/CharPortrait';
+import { DiceOverlay } from './components/DiceOverlay';
+import { HelpGuideModal } from './components/HelpGuideModal';
 import { LobbyScreen } from './components/LobbyScreen';
 import { PlayerHud } from './components/PlayerHud';
 import { StockTicker } from './components/StockTicker';
@@ -40,14 +42,24 @@ export function App() {
   const [roomStatus, setRoomStatus] = useState<RoomStatus | null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [cutinEvent, setCutinEvent] = useState<GameEvent | null>(null);
+  const [diceTrigger, setDiceTrigger] = useState<{
+    key: string;
+    rolls: number[];
+    playerName: string;
+    playerColor: string;
+    isDarkLord: boolean;
+  } | null>(null);
+  const [floatingPopups, setFloatingPopups] = useState<FloatingPopup[]>([]);
   const [recentStamps, setRecentStamps] = useState<StampMessage[]>([]);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
+  const [speedMult, setSpeedMult] = useState<1 | 2>(1);
 
   // モーダル／UIローカル状態
   const [showStockBoard, setShowStockBoard] = useState(false);
   const [showStockSellModal, setShowStockSellModal] = useState(false);
   const [showMagicItemModal, setShowMagicItemModal] = useState(false);
   const [showNegotiationBuilder, setShowNegotiationBuilder] = useState(false);
+  const [showHelpGuide, setShowHelpGuide] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
   const [showLogs, setShowLogs] = useState(false);
   const [tileSelectPrompt, setTileSelectPrompt] = useState<{
@@ -70,10 +82,39 @@ export function App() {
     };
   }, []);
 
-  const handleEvents = (events: GameEvent[]) => {
+  const handleEvents = (nextState: GameState, events: GameEvent[]) => {
     for (const ev of events) {
       soundEngine.playForEvent(ev.type);
     }
+
+    const diceEv = events.find((e) => e.type === 'DICE_ROLLED');
+    if (diceEv && nextState.rolledDice) {
+      const actor = nextState.players.find((p) => p.id === diceEv.actorId);
+      setDiceTrigger({
+        key: `${nextState.seq}_${diceEv.id}`,
+        rolls: nextState.rolledDice,
+        playerName: actor?.name ?? '',
+        playerColor: actor?.color ?? '#3b82f6',
+        isDarkLord: (actor?.darkLordTurns ?? 0) > 0,
+      });
+    }
+
+    const pops: FloatingPopup[] = events
+      .filter((e) => e.floatingText && e.tileId)
+      .map((e, idx) => ({
+        id: `${nextState.seq}_${e.id}_${idx}`,
+        tileId: e.tileId!,
+        text: e.floatingText!,
+        color: e.accentColor ?? '#1e293b',
+      }));
+    if (pops.length > 0) {
+      setFloatingPopups((prev) => [...prev, ...pops]);
+      const ids = new Set(pops.map((p) => p.id));
+      window.setTimeout(() => {
+        setFloatingPopups((prev) => prev.filter((p) => !ids.has(p.id)));
+      }, 1550);
+    }
+
     const big = [...events].reverse().find((e) => e.isCutin);
     if (big) {
       setCutinEvent(big);
@@ -94,7 +135,7 @@ export function App() {
     onRoomStatus: (status: RoomStatus) => setRoomStatus(status),
     onGameState: (nextState: GameState, events: GameEvent[]) => {
       setGameState(nextState);
-      handleEvents(events);
+      handleEvents(nextState, events);
     },
     onStamp: handleStamp,
   };
@@ -102,12 +143,16 @@ export function App() {
   const startLocal = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
     cleanupTransport();
     setRoomStatus(null);
-    transportRef.current = new LocalTransport(settings, slots, callbacks);
+    const tr = new LocalTransport(settings, slots, callbacks);
+    tr.setSpeed(speedMult);
+    transportRef.current = tr;
   };
 
   const createOnlineRoom = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
     cleanupTransport();
-    transportRef.current = new PeerHostTransport(settings, slots, callbacks);
+    const tr = new PeerHostTransport(settings, slots, callbacks);
+    tr.setSpeed(speedMult);
+    transportRef.current = tr;
   };
 
   const updateOnlineRoom = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
@@ -165,20 +210,24 @@ export function App() {
         jobId: p.jobId,
         reconnectToken: p.reconnectToken,
       }));
-      transportRef.current = new PeerHostTransport(
+      const tr = new PeerHostTransport(
         snapshot.settings,
         dummySlots,
         callbacks,
         snapshot,
       );
+      tr.setSpeed(speedMult);
+      transportRef.current = tr;
     } else {
       setRoomStatus(null);
-      transportRef.current = new LocalTransport(
+      const tr = new LocalTransport(
         snapshot.settings,
         [],
         callbacks,
         snapshot,
       );
+      tr.setSpeed(speedMult);
+      transportRef.current = tr;
     }
   };
 
@@ -191,12 +240,21 @@ export function App() {
     setShowStockSellModal(false);
     setShowMagicItemModal(false);
     setShowNegotiationBuilder(false);
+    setShowHelpGuide(false);
     setInspectedPlayerId(null);
     setTileSelectPrompt(null);
+    setDiceTrigger(null);
+    setFloatingPopups([]);
   };
 
   const dispatchAction = (action: GameAction) => {
     transportRef.current?.sendAction(action);
+  };
+
+  const toggleSpeed = () => {
+    const next: 1 | 2 = speedMult === 1 ? 2 : 1;
+    setSpeedMult(next);
+    transportRef.current?.setSpeed?.(next);
   };
 
   if (!gameState) {
@@ -223,7 +281,6 @@ export function App() {
     );
   }
 
-  // このブラウザで操作可能なプレイヤーID一覧
   const controlledPlayerIds =
     roomStatus?.mode === 'CLIENT'
       ? roomStatus.myPlayerId
@@ -237,57 +294,86 @@ export function App() {
   const isMyTurn = controlledPlayerIds.includes(currentPlayer?.id);
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-sky-50">
-      {/* 上部バー：マップ名・勝利条件・ルームID・退室 */}
-      <header className="bg-gradient-to-r from-indigo-700 via-sky-700 to-indigo-800 text-white px-3 py-1.5 flex items-center justify-between gap-2 text-xs shrink-0 shadow">
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-sky-100">
+      {/* スリム上部ヘッダー */}
+      <header className="bg-gradient-to-r from-indigo-800 via-sky-700 to-indigo-900 text-white px-2.5 py-1 flex items-center justify-between gap-2 text-xs shrink-0 shadow">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-black text-sm truncate">🎲 {gameState.mapName}</span>
-          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 font-bold">
-            <Trophy className="w-3.5 h-3.5 text-amber-300" />
+          <span className="font-black text-xs sm:text-sm truncate">🎲 {gameState.mapName}</span>
+          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 font-bold text-[11px]">
+            <Trophy className="w-3 h-3 text-amber-300" />
             {gameState.settings.victoryMode === 'TARGET_NET_WORTH'
               ? `目標 ${gameState.settings.targetNetWorth.toLocaleString()}G`
               : `${gameState.turn} / ${gameState.settings.turnLimit} ターン`}
           </span>
           {roomStatus?.roomId && (
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300/50 font-mono font-bold">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300/50 font-mono font-bold text-[11px]">
               ROOM: {roomStatus.roomId}
             </span>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={returnToLobby}
-          className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-bold flex items-center gap-1 transition"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">ロビーへ</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={toggleSpeed}
+            className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
+              speedMult === 2
+                ? 'bg-amber-400 text-slate-950'
+                : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+            title="進行速度切替"
+          >
+            <Gauge className="w-3.5 h-3.5" />
+            {speedMult}x
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowHelpGuide(true)}
+            className="px-2 py-1 rounded-lg bg-sky-500/40 hover:bg-sky-500/60 font-black text-[11px] flex items-center gap-1 transition"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">遊び方</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={returnToLobby}
+            className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-bold text-[11px] flex items-center gap-1 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">ロビー</span>
+          </button>
+        </div>
       </header>
 
-      {/* 株価ティッカー */}
+      {/* 折りたたみ可能な株価ティッカー */}
       <StockTicker
         state={gameState}
         onOpenStockBoard={() => setShowStockBoard(true)}
       />
 
-      {/* 4人ステータスHUD */}
+      {/* 極スリム 4人ステータスHUD */}
       <PlayerHud
         state={gameState}
         myPlayerId={roomStatus?.myPlayerId ?? controlledPlayerIds[0] ?? null}
         onInspectPlayer={(pid) => setInspectedPlayerId(pid)}
       />
 
-      {/* 盤面メインエリア */}
+      {/* フルスクリーン盤面エリア */}
       <main className="relative flex-1 min-h-0">
         <BoardView
           state={gameState}
-          canChoosePath={isMyTurn && gameState.phase === 'CHOOSING_PATH'}
-          onSelectPathTile={(tileId) =>
+          canChooseBranch={
+            isMyTurn &&
+            gameState.phase === 'MOVING' &&
+            Boolean(gameState.stepMove?.awaitingBranchChoice)
+          }
+          onSelectBranchDirection={(nextTileId) =>
             dispatchAction({
-              type: 'CHOOSE_PATH',
+              type: 'STEP_FORWARD',
               playerId: currentPlayer.id,
-              targetTileId: tileId,
+              nextTileId,
             })
           }
           selectingTargetTile={Boolean(tileSelectPrompt)}
@@ -297,11 +383,23 @@ export function App() {
               setTileSelectPrompt(null);
             }
           }}
+          floatingPopups={floatingPopups}
         />
+
+        {/* 上部中央の大型状況テロップバナー */}
+        <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92vw]">
+          <div className="bg-slate-900/85 backdrop-blur-md text-white px-4 py-1.5 rounded-full shadow-lg border border-white/25 text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: currentPlayer?.color }}
+            />
+            <span className="truncate">{gameState.lastBannerText}</span>
+          </div>
+        </div>
 
         {/* マス選択プロンプト */}
         {tileSelectPrompt && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 bg-purple-900 text-white px-4 py-2 rounded-2xl shadow-xl border-2 border-purple-300 flex items-center gap-3 text-xs font-black">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-purple-900 text-white px-4 py-2 rounded-2xl shadow-xl border-2 border-purple-300 flex items-center gap-3 text-xs font-black">
             <span>{tileSelectPrompt.prompt}</span>
             <button
               type="button"
@@ -351,11 +449,11 @@ export function App() {
         onRollDice={() =>
           dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
         }
-        onChoosePath={(tileId) =>
+        onSelectBranchDirection={(nextTileId) =>
           dispatchAction({
-            type: 'CHOOSE_PATH',
+            type: 'STEP_FORWARD',
             playerId: currentPlayer.id,
-            targetTileId: tileId,
+            nextTileId,
           })
         }
         onOpenStockSell={() => setShowStockSellModal(true)}
@@ -368,6 +466,20 @@ export function App() {
         onSendStamp={(stampId, text) => transportRef.current?.sendStamp(stampId, text)}
         recentStamps={recentStamps}
       />
+
+      {/* 3Dサイコロオーバーレイ */}
+      {diceTrigger && (
+        <DiceOverlay
+          diceKey={diceTrigger.key}
+          rolls={diceTrigger.rolls}
+          playerName={diceTrigger.playerName}
+          playerColor={diceTrigger.playerColor}
+          isDarkLord={diceTrigger.isDarkLord}
+        />
+      )}
+
+      {/* 遊び方図解モーダル */}
+      <HelpGuideModal open={showHelpGuide} onClose={() => setShowHelpGuide(false)} />
 
       {/* モーダル群 */}
       <BattleModal
@@ -402,7 +514,7 @@ export function App() {
         onReturnToLobby={returnToLobby}
       />
 
-      {/* 中二カットイン演出オーバーレイ */}
+      {/* カットイン演出オーバーレイ */}
       {cutinEvent && (
         <div className="fixed inset-x-0 top-1/3 z-[60] pointer-events-none flex justify-center px-4">
           <div

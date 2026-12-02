@@ -41,7 +41,7 @@ export type GamePhase =
   | 'TURN_START'
   | 'DARK_LORD_OFFER'
   | 'PRE_ROLL'
-  | 'CHOOSING_PATH'
+  | 'MOVING'
   | 'PASSING_BANK'
   | 'TILE_ACTION'
   | 'SHOP_ACTION'
@@ -56,6 +56,13 @@ export type GamePhase =
   | 'AUCTION'
   | 'TURN_END'
   | 'GAME_OVER';
+
+export interface StepMoveState {
+  remainingSteps: number;
+  validNextTileIds: string[];
+  trail: string[];
+  awaitingBranchChoice: boolean;
+}
 
 export interface PlayerStats {
   maxHp: number;
@@ -415,8 +422,10 @@ export interface BankPassContext {
   isStoppedOnBank: boolean;
   canBuyStock: boolean;
   canChangeJob: boolean;
+  canInvestOwnShop: boolean;
+  canBuyEquipment: boolean;
+  hasBankInvested: boolean;
   remainingSteps: number;
-  remainingPathEndTileId?: string;
 }
 
 export interface PendingShopContext {
@@ -520,6 +529,8 @@ export interface GameEvent {
   targetId?: string;
   accentColor?: string;
   isCutin?: boolean;
+  floatingText?: string;
+  tileId?: string;
 }
 
 export interface GameState {
@@ -540,10 +551,10 @@ export interface GameState {
   areas: Record<string, AreaState>;
   areaOrder: string[];
   logs: string[];
+  lastBannerText: string;
   // Phase-specific contexts
   rolledDice: number[] | null;
-  pathOptions: PathOption[];
-  selectedPath: PathOption | null;
+  stepMove: StepMoveState | null;
   bankPass: BankPassContext | null;
   pendingShop: PendingShopContext | null;
   pendingVacantTileId: string | null;
@@ -564,7 +575,7 @@ export interface GameState {
 export type GameAction =
   | { type: 'ACCEPT_DARK_LORD'; playerId: string; accept: boolean }
   | { type: 'ROLL_DICE'; playerId: string }
-  | { type: 'CHOOSE_PATH'; playerId: string; targetTileId: string }
+  | { type: 'STEP_FORWARD'; playerId: string; nextTileId: string }
   | { type: 'USE_FIELD_SPELL'; playerId: string; spellId: string; targetPlayerId?: string; targetTileId?: string; targetAreaId?: string }
   | { type: 'USE_FIELD_ITEM'; playerId: string; itemId: string; targetTileId?: string }
   | { type: 'USE_DARK_LORD_POWER'; playerId: string; power: 'CATASTROPHE' | 'ABYSS_DRAIN'; targetAreaId?: string }

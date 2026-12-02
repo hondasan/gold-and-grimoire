@@ -38,7 +38,7 @@ export function getEffectiveStats(player: PlayerState): PlayerStats {
 }
 
 export function expForNextLevel(level: number): number {
-  return Math.floor(80 + level * 45 + level * level * 8);
+  return Math.floor(45 + level * 28 + level * level * 4);
 }
 
 export function grantExpAndLevelUp(
@@ -115,6 +115,8 @@ export function grantExpAndLevelUp(
       actorId: player.id,
       accentColor: player.color,
       isCutin: Boolean(awakenedStat),
+      floatingText: `Lv.${player.level} UP!`,
+      tileId: player.positionTileId,
     });
   }
 

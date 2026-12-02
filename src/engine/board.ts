@@ -16,6 +16,46 @@ export function getCheckpointToll(tile: TileState): number {
   return Math.max(40, Math.floor(base * 0.35));
 }
 
+export function getValidNextTiles(
+  tiles: Record<string, TileState>,
+  currentTileId: string,
+  prevTileId: string | null,
+): string[] {
+  const current = tiles[currentTileId];
+  if (!current) return [];
+  const valid = current.neighbors.filter((n) => n !== prevTileId);
+  return valid.length > 0 ? valid : [...current.neighbors];
+}
+
+export function getBranchPreviewTargets(
+  tiles: Record<string, TileState>,
+  currentTileId: string,
+  nextTileId: string,
+  remainingSteps: number,
+  playerId: string,
+  playersHolidayMap: Record<string, boolean>,
+): string[] {
+  if (remainingSteps <= 1) return [nextTileId];
+  const nextTile = tiles[nextTileId];
+  if (!nextTile) return [];
+
+  const startFrom =
+    nextTile.type === 'WARP' && nextTile.warpTargetId && tiles[nextTile.warpTargetId]
+      ? nextTile.warpTargetId
+      : nextTileId;
+  const prevFrom = startFrom === nextTileId ? currentTileId : null;
+
+  const opts = getReachablePaths(
+    tiles,
+    startFrom,
+    prevFrom,
+    remainingSteps - 1,
+    playerId,
+    playersHolidayMap,
+  );
+  return opts.map((o) => o.targetTileId);
+}
+
 export function getReachablePaths(
   tiles: Record<string, TileState>,
   startTileId: string,

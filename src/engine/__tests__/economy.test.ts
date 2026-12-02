@@ -5,6 +5,7 @@ import {
   distributeDividends,
   getChainMultiplier,
   getShopFee,
+  previewInvestImpact,
   recalculateAllAreas,
   sellStockShares,
 } from '../economy';
@@ -130,5 +131,21 @@ describe('Economy & Stock System', () => {
     expect(next.tiles.s2.ownerId).toBe('p1');
     expect(next.players[0].cash).toBe(1300);
     expect(next.players[1].cash).toBe(1700);
+  });
+
+  it('gives monopoly stock bonus and previews invest before/after impact', () => {
+    let state = makeTestState();
+    state.players[0] = { ...state.players[0], stocks: { area_dawn: 10 } };
+    const beforeMonopoly = state.areas.area_dawn.stockPrice;
+    // Own all 3 shops in area_dawn -> monopoly bonus
+    state.tiles.s1 = { ...state.tiles.s1, ownerId: 'p1' };
+    state.tiles.s2 = { ...state.tiles.s2, ownerId: 'p1' };
+    state.tiles.s3 = { ...state.tiles.s3, ownerId: 'p1' };
+    state = { ...state, areas: recalculateAllAreas(state) };
+    expect(state.areas.area_dawn.stockPrice).toBeGreaterThan(beforeMonopoly);
+
+    const preview = previewInvestImpact(state, 's1', 200, 'p1');
+    expect(preview.newFee).toBeGreaterThan(preview.oldFee);
+    expect(preview.newStockPrice).toBeGreaterThanOrEqual(preview.oldStockPrice);
   });
 });
