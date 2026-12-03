@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Shield, Sparkles, Swords, Zap } from 'lucide-react';
 import { PRANK_TITLES } from '../../data/characters';
+import { JOBS } from '../../data/jobs';
 import { MONSTERS } from '../../data/monsters';
 import {
   getArmor,
@@ -113,13 +114,14 @@ export const BattleModal: React.FC<BattleModalProps> = ({
               onClick={() =>
                 onDispatch({ type: 'ACK_BATTLE_RESULT', playerId: res.ackPlayerId })
               }
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg"
+              className="dq-cmd font-dq w-full py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white flex items-center justify-center gap-1"
             >
-              {res.isPvp && !res.endedByFlee ? '次へ（戦利品フェーズ）' : 'OK（次へ進む）'}
+              <span className="dq-cursor text-slate-950">▶</span>
+              <span>{res.isPvp && !res.endedByFlee ? 'つぎへ（戦利品をえらぶ）' : 'ＯＫ（つぎへすすむ）'}</span>
             </button>
           ) : (
-            <div className="text-xs font-bold text-slate-300">
-              {ackPlayer?.name ?? ''} が確認しています…
+            <div className="font-dq text-xs font-bold text-slate-300">
+              {ackPlayer?.name ?? ''} が かくにんしています…
             </div>
           )}
         </div>
@@ -136,17 +138,15 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
         <div
-          className={`rounded-3xl max-w-md w-full p-6 shadow-2xl border-4 text-center space-y-4 ${
-            isLoserViewing
-              ? 'bg-gradient-to-b from-slate-900 to-rose-950 border-rose-400 text-white'
-              : 'bg-gradient-to-b from-slate-900 to-indigo-950 border-amber-400 text-white'
+          className={`rounded-2xl max-w-md w-full p-6 text-center space-y-4 ${
+            isLoserViewing ? 'dq-window border-rose-500' : 'dq-window-gold'
           }`}
         >
-          <div className="text-xs font-black tracking-widest text-rose-300">
-            {isLoserViewing ? '戦利品を奪われた…' : '戦利品を獲得！'}
+          <div className="font-dq text-xs font-black tracking-widest text-rose-300">
+            {isLoserViewing ? '戦利品を うばわれた…' : '戦利品を かくとく！'}
           </div>
-          <h2 className="text-xl font-black">{sum.title}</h2>
-          <p className="text-sm text-sky-100 bg-slate-950/60 p-3 rounded-2xl border border-white/15">
+          <h2 className="font-dq text-xl font-black text-amber-200">{sum.title}</h2>
+          <p className="font-dq text-sm text-sky-100 bg-slate-900 p-3 rounded-xl border border-white/30">
             {sum.detail}
           </p>
           {canAck ? (
@@ -155,12 +155,13 @@ export const BattleModal: React.FC<BattleModalProps> = ({
               onClick={() =>
                 onDispatch({ type: 'ACK_PVP_REWARD_RESULT', playerId: sum.ackPlayerId })
               }
-              className="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg"
+              className="dq-cmd font-dq w-full py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white flex items-center justify-center gap-1"
             >
-              確認した
+              <span className="dq-cursor text-slate-950">▶</span>
+              <span>かくにんした</span>
             </button>
           ) : (
-            <div className="text-xs font-bold text-slate-300">確認待ち…</div>
+            <div className="font-dq text-xs font-bold text-slate-300">かくにんまち…</div>
           )}
         </div>
       </div>
@@ -180,15 +181,15 @@ export const BattleModal: React.FC<BattleModalProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-amber-400 space-y-3.5 max-h-[90vh] overflow-y-auto">
-          <div className="text-center border-b border-slate-800 pb-2.5">
-            <div className="text-xs font-black text-amber-400 uppercase tracking-widest">
+        <div className="dq-window-gold rounded-2xl max-w-lg w-full p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
+          <div className="text-center border-b border-white/25 pb-2.5">
+            <div className="font-dq text-xs font-black text-amber-300 uppercase tracking-widest">
               VICTORY REWARD
             </div>
-            <h2 className="text-xl font-black text-white mt-0.5">
-              🏆 {winner.name} の勝利！戦利品を選ぼう
+            <h2 className="font-dq text-xl font-black text-white mt-0.5">
+              🏆 {winner.name} の 勝利！ 戦利品をえらぼう
             </h2>
-            <p className="text-xs text-slate-300 mt-0.5">
+            <p className="font-dq text-xs text-slate-300 mt-0.5">
               敗者：{loser.name}（所持金 {loser.cash.toLocaleString()}G）
             </p>
           </div>
@@ -441,12 +442,19 @@ export const BattleModal: React.FC<BattleModalProps> = ({
 
   const atkWeapon = getWeapon(playerA.weaponId);
   const atkArmor = getArmor(playerA.armorId);
+  const atkSpellA = getAttackSpell(playerA.attackSpellId);
+  const defSpellA = getDefenseSpell(playerA.defenseSpellId);
+  const defWeaponB = playerB ? getWeapon(playerB.weaponId) : null;
+  const defArmorB = playerB ? getArmor(playerB.armorId) : null;
+  const atkSpellB = playerB ? getAttackSpell(playerB.attackSpellId) : null;
+  const defSpellB = playerB ? getDefenseSpell(playerB.defenseSpellId) : null;
   const powA = calculateCombatPower(playerA);
   const rankA = getPowerRank(powA);
   const powB = playerB
     ? calculateCombatPower(playerB)
     : Math.round(statsB.maxHp * 0.45 + statsB.at * 2.4 + statsB.df * 1.8 + statsB.mg * 2.2 + statsB.sp * 1.4);
   const rankB = getPowerRank(powB);
+  const firstTurnId = b.turnOrder[0];
   const monsterRelLabel =
     powA >= powB * 1.15 ? '有利' : powB >= powA * 1.15 ? '強敵!' : '互角';
   const monsterRelCls =
@@ -459,6 +467,46 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   const enemyLevel = playerB
     ? playerB.level
     : getScaledMonsterLevelDisplay(monsterDef?.tier ?? 1, state.turn);
+
+  const renderStatChips = (
+    mine: typeof statsA,
+    other: typeof statsB,
+  ) => {
+    const items: { key: keyof typeof statsA; label: string; icon: string; tone: string }[] = [
+      { key: 'at', label: 'こうげき', icon: '⚔', tone: 'text-rose-200' },
+      { key: 'df', label: 'しゅび', icon: '🛡', tone: 'text-sky-200' },
+      { key: 'mg', label: 'まりょく', icon: '✨', tone: 'text-purple-200' },
+      { key: 'sp', label: 'すばやさ', icon: '💨', tone: 'text-amber-200' },
+    ];
+    return (
+      <div className="grid grid-cols-2 gap-1.5 w-full">
+        {items.map((st) => {
+          const val = mine[st.key];
+          const oppVal = other[st.key];
+          const isHigher = val > oppVal;
+          return (
+            <div
+              key={st.key}
+              className={`rounded-lg px-2 py-1 border flex items-center justify-between gap-1 ${
+                isHigher
+                  ? 'bg-emerald-950/75 border-emerald-400/80 shadow-[inset_0_0_8px_rgba(16,185,129,0.22)]'
+                  : 'bg-slate-900/95 border-white/25'
+              }`}
+            >
+              <span className={`font-dq text-[10px] sm:text-[11px] font-bold ${st.tone}`}>
+                {st.icon}
+                {st.label}
+              </span>
+              <span className="font-dq text-xs sm:text-sm font-black tabular-nums text-white flex items-center gap-0.5">
+                {val}
+                {isHigher && <span className="text-[10px] text-emerald-300">▲</span>}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
@@ -485,74 +533,114 @@ export const BattleModal: React.FC<BattleModalProps> = ({
             /* モンスター戦：中央に大型ドットモンスター＋右上に敵ステータス、左下に自分 */
             <div className="relative z-10 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
               {/* 自分側ステータス＋キャラ */}
-              <div className="sm:col-span-5 dq-window rounded-xl p-2.5 flex items-center gap-2.5 order-2 sm:order-1">
-                <CharacterPixelSprite
-                  characterId={playerA.characterId}
-                  jobId={playerA.jobId}
-                  playerColor={playerA.color}
-                  isDarkLord={playerA.darkLordTurns > 0}
-                  animated
-                  size={56}
-                />
-                <div className="min-w-0 flex-1 space-y-1">
+              <div className="sm:col-span-6 dq-window rounded-xl p-2.5 flex items-start gap-2.5 order-2 sm:order-1">
+                <div className="flex flex-col items-center gap-1 shrink-0">
+                  <CharacterPixelSprite
+                    characterId={playerA.characterId}
+                    jobId={playerA.jobId}
+                    playerColor={playerA.color}
+                    isDarkLord={playerA.darkLordTurns > 0}
+                    animated
+                    size={54}
+                  />
+                  <span className="font-dq text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-white/30 text-sky-200">
+                    {JOBS[playerA.jobId].name}
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-center gap-1 flex-wrap">
-                    <span className="font-dq font-black text-xs text-white truncate">{playerA.name}</span>
-                    <span className="font-dq px-1 rounded bg-amber-400/20 border border-amber-300 text-[10px] text-amber-200">
+                    <span className="font-dq font-black text-xs sm:text-sm text-white truncate">
+                      {playerA.name}
+                    </span>
+                    <span className="font-dq px-1.5 rounded bg-amber-400/20 border border-amber-300 text-[10px] text-amber-200">
                       Lv.{playerA.level}
                     </span>
-                    <span className={`font-dq px-1 rounded text-[10px] font-black ${rankA.badgeClass}`}>
+                    <span className={`font-dq px-1.5 rounded text-[10px] font-black ${rankA.badgeClass}`}>
                       ⚔{powA}[{rankA.rank}]
                     </span>
-                  </div>
-                  <div className="flex justify-between text-[11px] font-dq text-emerald-300">
-                    <span>HP {statsA.hp}/{statsA.maxHp}</span>
-                  </div>
-                  <div className="h-2 bg-slate-800 rounded-full overflow-hidden border border-white/25">
-                    <div
-                      className="h-full bg-emerald-400 transition-all"
-                      style={{ width: `${(statsA.hp / Math.max(1, statsA.maxHp)) * 100}%` }}
-                    />
-                  </div>
-                  <div className="font-dq text-[10px] text-slate-300">
-                    AT:{statsA.at} DF:{statsA.df} MG:{statsA.mg} SP:{statsA.sp}
-                  </div>
-                  {atkWeapon && (
-                    <div className="text-[10px] text-amber-300 font-bold flex items-center gap-1 truncate">
-                      <span className={`px-1 rounded text-[8px] font-black ${getItemRarity(atkWeapon).badgeClass}`}>
-                        {getItemRarity(atkWeapon).label}
+                    {firstTurnId === playerA.id && (
+                      <span className="font-dq px-1 rounded bg-sky-500/30 border border-sky-300 text-[9px] text-sky-200">
+                        ⚡先攻
                       </span>
-                      <span className="truncate">🗡{atkWeapon.name}</span>
+                    )}
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="flex justify-between items-center text-xs font-dq font-black text-emerald-300">
+                      <span>HP</span>
+                      <span className="tabular-nums text-sm">
+                        {statsA.hp} / {statsA.maxHp}
+                      </span>
+                    </div>
+                    <div className="h-2.5 bg-slate-900 rounded-full overflow-hidden border border-white/35">
+                      <div
+                        className="h-full bg-emerald-400 transition-all"
+                        style={{ width: `${(statsA.hp / Math.max(1, statsA.maxHp)) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                  {renderStatChips(statsA, statsB)}
+                  {(atkWeapon || atkArmor) && (
+                    <div className="text-[10px] text-amber-200 font-bold flex flex-wrap items-center gap-1.5">
+                      {atkWeapon && (
+                        <span className="inline-flex items-center gap-0.5 truncate">
+                          <span className={`px-1 rounded text-[8px] font-black ${getItemRarity(atkWeapon).badgeClass}`}>
+                            {getItemRarity(atkWeapon).label}
+                          </span>
+                          🗡{atkWeapon.name}
+                        </span>
+                      )}
+                      {atkArmor && (
+                        <span className="inline-flex items-center gap-0.5 truncate text-sky-200">
+                          🛡{atkArmor.name}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
 
               {/* 中央〜右：モンスター立ち絵＋敵ステータス */}
-              <div className="sm:col-span-7 flex flex-col items-center order-1 sm:order-2 space-y-1.5">
-                <div className="dq-window rounded-lg px-3 py-1.5 w-full flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-dq font-black text-sm text-rose-200 truncate">
-                      {b.monster.name}
-                    </span>
-                    <span className="font-dq px-1 rounded bg-rose-500/25 border border-rose-400 text-[10px] text-rose-200 shrink-0">
-                      Lv.{enemyLevel}
-                    </span>
-                    <span className={`font-dq px-1 rounded text-[10px] font-black shrink-0 ${rankB.badgeClass}`}>
-                      ⚔{powB}[{rankB.rank}]
-                    </span>
-                    <span className={`font-dq px-1 rounded border text-[9px] font-black shrink-0 ${monsterRelCls}`}>
-                      {monsterRelLabel}
+              <div className="sm:col-span-6 flex flex-col items-center order-1 sm:order-2 space-y-1.5">
+                <div className="dq-window rounded-xl px-3 py-2 w-full space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                      <span className="font-dq font-black text-sm text-rose-200 truncate">
+                        {b.monster.name}
+                      </span>
+                      <span className="font-dq px-1 rounded bg-rose-500/25 border border-rose-400 text-[10px] text-rose-200 shrink-0">
+                        Lv.{enemyLevel}
+                      </span>
+                      <span className={`font-dq px-1 rounded text-[10px] font-black shrink-0 ${rankB.badgeClass}`}>
+                        ⚔{powB}[{rankB.rank}]
+                      </span>
+                      <span className={`font-dq px-1 rounded border text-[9px] font-black shrink-0 ${monsterRelCls}`}>
+                        {monsterRelLabel}
+                      </span>
+                    </div>
+                    <span className="font-dq text-xs sm:text-sm font-black tabular-nums text-rose-300 shrink-0">
+                      HP {statsB.hp}/{statsB.maxHp}
                     </span>
                   </div>
-                  <span className="font-dq text-xs text-rose-300 shrink-0">
-                    HP {statsB.hp}/{statsB.maxHp}
-                  </span>
-                </div>
-                <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-white/40">
-                  <div
-                    className="h-full bg-rose-500 transition-all"
-                    style={{ width: `${(statsB.hp / Math.max(1, statsB.maxHp)) * 100}%` }}
-                  />
+                  <div className="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-white/40">
+                    <div
+                      className="h-full bg-rose-500 transition-all"
+                      style={{ width: `${(statsB.hp / Math.max(1, statsB.maxHp)) * 100}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 text-center font-dq text-[10px] font-black">
+                    <span className="bg-slate-900 rounded py-0.5 border border-white/20 text-rose-200">
+                      AT {statsB.at}
+                    </span>
+                    <span className="bg-slate-900 rounded py-0.5 border border-white/20 text-sky-200">
+                      DF {statsB.df}
+                    </span>
+                    <span className="bg-slate-900 rounded py-0.5 border border-white/20 text-purple-200">
+                      MG {statsB.mg}
+                    </span>
+                    <span className="bg-slate-900 rounded py-0.5 border border-white/20 text-amber-200">
+                      SP {statsB.sp}
+                    </span>
+                  </div>
                 </div>
                 <div
                   key={`mon_hit_${b.logs.length}`}
@@ -564,7 +652,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                 >
                   <MonsterPixelSprite
                     monsterId={b.monster.defId}
-                    size={104}
+                    size={98}
                     className="drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]"
                   />
                   <div className="w-24 h-3 rounded-full bg-black/55 -mt-2" />
@@ -572,93 +660,168 @@ export const BattleModal: React.FC<BattleModalProps> = ({
               </div>
             </div>
           ) : (
-            /* PvP直接対決：双方のドット絵キャラが対峙 */
-            <div className="relative z-10 grid grid-cols-2 gap-3 items-center">
-              <div className="flex flex-col items-center text-center space-y-1.5">
-                <CharacterPixelSprite
-                  characterId={playerA.characterId}
-                  jobId={playerA.jobId}
-                  playerColor={playerA.color}
-                  isDarkLord={playerA.darkLordTurns > 0}
-                  animated
-                  size={76}
-                />
-                <div className="font-dq font-black text-sm flex items-center gap-1 flex-wrap justify-center">
-                  <span>{playerA.name}</span>
-                  <span className="px-1 rounded bg-amber-400/20 border border-amber-300 text-[10px] text-amber-200">
-                    Lv.{playerA.level}
-                  </span>
-                  <span className={`px-1 rounded text-[10px] font-black ${rankA.badgeClass}`}>
-                    ⚔{powA}[{rankA.rank}]
-                  </span>
+            /* PvP直接対決：双方の見やすいドラクエ風ステータスウィンドウ＋対峙スプライト */
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
+              {/* プレイヤーA（先攻・仕掛側） */}
+              <div
+                className={`dq-window rounded-xl p-2.5 sm:p-3 flex flex-col gap-2 ${
+                  atkActorId === playerA.id ? 'border-amber-300 ring-2 ring-amber-400/40' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="rounded-xl p-1 border border-white/40 bg-slate-900/80 shrink-0"
+                    style={{ boxShadow: `0 0 12px ${playerA.color}44` }}
+                  >
+                    <CharacterPixelSprite
+                      characterId={playerA.characterId}
+                      jobId={playerA.jobId}
+                      playerColor={playerA.color}
+                      isDarkLord={playerA.darkLordTurns > 0}
+                      animated
+                      size={56}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="font-dq font-black text-sm text-white truncate">
+                        {playerA.name}
+                      </span>
+                      <span className="font-dq px-1.5 py-0.2 rounded bg-amber-400/20 border border-amber-300 text-[10px] text-amber-200 font-black">
+                        Lv.{playerA.level}
+                      </span>
+                      {firstTurnId === playerA.id && (
+                        <span className="font-dq px-1.5 rounded bg-sky-500/30 border border-sky-300 text-[9px] text-sky-200 font-black">
+                          ⚡先攻
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-dq text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-white/30 text-sky-200">
+                        {JOBS[playerA.jobId].name}
+                      </span>
+                      <span className={`font-dq px-1.5 py-0.5 rounded text-[10px] font-black ${rankA.badgeClass}`}>
+                        ⚔戦闘力 {powA}[{rankA.rank}]
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="w-full max-w-[160px] space-y-0.5">
-                  <div className="font-dq flex justify-between text-[11px] font-bold text-emerald-300">
+
+                {/* HPバー */}
+                <div className="space-y-0.5">
+                  <div className="font-dq flex justify-between items-center text-xs font-black text-emerald-300">
                     <span>HP</span>
-                    <span>
+                    <span className="text-sm sm:text-base tabular-nums">
                       {statsA.hp} / {statsA.maxHp}
                     </span>
                   </div>
-                  <div className="h-2 bg-slate-800 rounded-full overflow-hidden border border-white/25">
+                  <div className="h-3 bg-slate-900 rounded-full overflow-hidden border border-white/40">
                     <div
-                      className="h-full bg-emerald-500 transition-all"
+                      className="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all"
                       style={{ width: `${(statsA.hp / Math.max(1, statsA.maxHp)) * 100}%` }}
                     />
                   </div>
                 </div>
-                <div className="font-dq text-[10px] text-slate-300">
-                  AT:{statsA.at} DF:{statsA.df} MG:{statsA.mg} SP:{statsA.sp}
-                </div>
-                {(atkWeapon || atkArmor) && atkWeapon && (
-                  <div className="text-[10px] text-amber-300 font-bold truncate max-w-full flex items-center gap-1 justify-center">
-                    <span className={`px-1 rounded text-[8px] font-black ${getItemRarity(atkWeapon).badgeClass}`}>
-                      {getItemRarity(atkWeapon).label}
-                    </span>
-                    <span className="truncate">🗡{atkWeapon.name}</span>
-                  </div>
-                )}
-              </div>
 
-              <div className="flex flex-col items-center text-center space-y-1.5">
-                {playerB && (
-                  <CharacterPixelSprite
-                    characterId={playerB.characterId}
-                    jobId={playerB.jobId}
-                    playerColor={playerB.color}
-                    isDarkLord={playerB.darkLordTurns > 0}
-                    animated
-                    size={76}
-                  />
-                )}
-                <div className="font-dq font-black text-sm flex items-center gap-1 flex-wrap justify-center">
-                  <span>{playerB?.name}</span>
-                  {playerB && (
-                    <span className="px-1 rounded bg-amber-400/20 border border-amber-300 text-[10px] text-amber-200">
-                      Lv.{playerB.level}
-                    </span>
-                  )}
-                  <span className={`px-1 rounded text-[10px] font-black ${rankB.badgeClass}`}>
-                    ⚔{powB}[{rankB.rank}]
+                {/* 4大ステータス比較チップ */}
+                {renderStatChips(statsA, statsB)}
+
+                {/* 装備一覧 */}
+                <div className="text-[10px] text-slate-200 bg-slate-900/90 border border-white/20 rounded-lg px-2 py-1 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                  <span className="text-amber-200 truncate">
+                    🗡 {atkWeapon ? atkWeapon.name : '素手'}
+                  </span>
+                  <span className="text-sky-200 truncate">
+                    🛡 {atkArmor ? atkArmor.name : '普段着'}
+                  </span>
+                  <span className="text-purple-200 truncate">
+                    ✨ {atkSpellA ? atkSpellA.name : '魔力弾'}
+                  </span>
+                  <span className="text-indigo-200 truncate">
+                    🔮 {defSpellA ? defSpellA.name : '基本障壁'}
                   </span>
                 </div>
-                <div className="w-full max-w-[160px] space-y-0.5">
-                  <div className="font-dq flex justify-between text-[11px] font-bold text-rose-300">
-                    <span>HP</span>
-                    <span>
-                      {statsB.hp} / {statsB.maxHp}
+              </div>
+
+              {/* プレイヤーB（迎撃側） */}
+              {playerB && (
+                <div
+                  className={`dq-window rounded-xl p-2.5 sm:p-3 flex flex-col gap-2 ${
+                    atkActorId === playerB.id ? 'border-amber-300 ring-2 ring-amber-400/40' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="rounded-xl p-1 border border-white/40 bg-slate-900/80 shrink-0"
+                      style={{ boxShadow: `0 0 12px ${playerB.color}44` }}
+                    >
+                      <CharacterPixelSprite
+                        characterId={playerB.characterId}
+                        jobId={playerB.jobId}
+                        playerColor={playerB.color}
+                        isDarkLord={playerB.darkLordTurns > 0}
+                        animated
+                        size={56}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="font-dq font-black text-sm text-white truncate">
+                          {playerB.name}
+                        </span>
+                        <span className="font-dq px-1.5 py-0.2 rounded bg-amber-400/20 border border-amber-300 text-[10px] text-amber-200 font-black">
+                          Lv.{playerB.level}
+                        </span>
+                        {firstTurnId === playerB.id && (
+                          <span className="font-dq px-1.5 rounded bg-sky-500/30 border border-sky-300 text-[9px] text-sky-200 font-black">
+                            ⚡先攻
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-dq text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-white/30 text-rose-200">
+                          {JOBS[playerB.jobId].name}
+                        </span>
+                        <span className={`font-dq px-1.5 py-0.5 rounded text-[10px] font-black ${rankB.badgeClass}`}>
+                          ⚔戦闘力 {powB}[{rankB.rank}]
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <div className="font-dq flex justify-between items-center text-xs font-black text-rose-300">
+                      <span>HP</span>
+                      <span className="text-sm sm:text-base tabular-nums">
+                        {statsB.hp} / {statsB.maxHp}
+                      </span>
+                    </div>
+                    <div className="h-3 bg-slate-900 rounded-full overflow-hidden border border-white/40">
+                      <div
+                        className="h-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all"
+                        style={{ width: `${(statsB.hp / Math.max(1, statsB.maxHp)) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {renderStatChips(statsB, statsA)}
+
+                  <div className="text-[10px] text-slate-200 bg-slate-900/90 border border-white/20 rounded-lg px-2 py-1 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                    <span className="text-amber-200 truncate">
+                      🗡 {defWeaponB ? defWeaponB.name : '素手'}
+                    </span>
+                    <span className="text-sky-200 truncate">
+                      🛡 {defArmorB ? defArmorB.name : '普段着'}
+                    </span>
+                    <span className="text-purple-200 truncate">
+                      ✨ {atkSpellB ? atkSpellB.name : '魔力弾'}
+                    </span>
+                    <span className="text-indigo-200 truncate">
+                      🔮 {defSpellB ? defSpellB.name : '基本障壁'}
                     </span>
                   </div>
-                  <div className="h-2 bg-slate-800 rounded-full overflow-hidden border border-white/25">
-                    <div
-                      className="h-full bg-rose-500 transition-all"
-                      style={{ width: `${(statsB.hp / Math.max(1, statsB.maxHp)) * 100}%` }}
-                    />
-                  </div>
                 </div>
-                <div className="font-dq text-[10px] text-slate-300">
-                  AT:{statsB.at} DF:{statsB.df} MG:{statsB.mg} SP:{statsB.sp}
-                </div>
-              </div>
+              )}
             </div>
           )}
         </div>

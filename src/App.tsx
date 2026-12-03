@@ -131,18 +131,28 @@ export function App() {
     const lvEv = [...events].reverse().find((e) => e.levelUpInfo);
     if (lvEv?.levelUpInfo) {
       const actor = nextState.players.find((p) => p.id === lvEv.levelUpInfo!.playerId);
-      if (actor && !actor.isCpu) {
-        setLevelUpBannerInfo(lvEv.levelUpInfo);
-        if (levelUpTimerRef.current !== null) window.clearTimeout(levelUpTimerRef.current);
-        levelUpTimerRef.current = window.setTimeout(() => setLevelUpBannerInfo(null), 2850);
-      }
+      const isHuman = Boolean(actor && !actor.isCpu);
+      setLevelUpBannerInfo(lvEv.levelUpInfo);
+      if (levelUpTimerRef.current !== null) window.clearTimeout(levelUpTimerRef.current);
+      levelUpTimerRef.current = window.setTimeout(
+        () => setLevelUpBannerInfo(null),
+        isHuman ? 4600 : 2100,
+      );
     }
 
     const big = [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
-    if (big) {
+    if (big && nextState.phase !== 'BATTLE' && nextState.phase !== 'PVP_REWARD') {
       setCutinEvent(big);
       if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
-      cutinTimerRef.current = window.setTimeout(() => setCutinEvent(null), 2200);
+      const isCelebration =
+        big.type === 'AREA_MONOPOLY' ||
+        big.type === 'SHOP_ROYAL_EVOLVE' ||
+        big.type === 'RARE_LOOT' ||
+        big.type === 'JOB_CHANGED';
+      cutinTimerRef.current = window.setTimeout(
+        () => setCutinEvent(null),
+        isCelebration ? 3200 : 2300,
+      );
     }
   };
 
@@ -572,9 +582,9 @@ export function App() {
               )}
           </div>
 
-          {/* 盤面中央下の大型フローティングサイコロボタン（1行維持・Spaceキー対応） */}
+          {/* 盤面中央下の大型フローティングサイコロボタン（1行維持・Spaceキー対応・HUD非干渉） */}
           {isMyPreRoll && !anySubModalOpen && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30">
+            <div className="absolute bottom-4 left-1/2 sm:left-[calc(50%-120px)] lg:left-[calc(50%-80px)] xl:left-1/2 -translate-x-1/2 z-30">
               <button
                 type="button"
                 onClick={() =>
@@ -737,36 +747,78 @@ export function App() {
         onReturnToLobby={returnToLobby}
       />
 
-      {/* 操作を止めない大型レベルアップ光のバナー */}
-      {levelUpBannerInfo && <LevelUpBanner info={levelUpBannerInfo} />}
+      {/* レベルアップ演出（人間は中央フル祝賀・CPUは上部コンパクト） */}
+      {levelUpBannerInfo && (() => {
+        const lvActor = gameState.players.find((p) => p.id === levelUpBannerInfo.playerId);
+        return (
+          <LevelUpBanner
+            info={levelUpBannerInfo}
+            jobId={lvActor?.jobId}
+            isHumanPlayer={Boolean(lvActor && !lvActor.isCpu)}
+            onDismiss={() => setLevelUpBannerInfo(null)}
+          />
+        );
+      })()}
 
-      {/* カットイン演出オーバーレイ */}
-      {cutinEvent && (
-        <div className="fixed inset-x-0 top-1/3 z-[60] pointer-events-none flex justify-center px-4">
+      {/* ドラクエ風ビッグイベント・カットイン演出オーバーレイ */}
+      {cutinEvent && (() => {
+        const isCelebration =
+          cutinEvent.type === 'AREA_MONOPOLY' ||
+          cutinEvent.type === 'SHOP_ROYAL_EVOLVE' ||
+          cutinEvent.type === 'RARE_LOOT' ||
+          cutinEvent.type === 'JOB_CHANGED' ||
+          cutinEvent.type === 'SHOP_5X_BUYOUT' ||
+          cutinEvent.type === 'SALARY_PAID';
+        const actor = cutinEvent.actorId
+          ? gameState.players.find((p) => p.id === cutinEvent.actorId)
+          : null;
+        return (
           <div
-            className="animate-cutin bg-gradient-to-r from-slate-950/95 via-indigo-950/95 to-slate-950/95 text-white border-y-4 px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-4 max-w-xl w-full"
-            style={{ borderColor: cutinEvent.accentColor ?? '#f59e0b' }}
+            onClick={() => setCutinEvent(null)}
+            className="fixed inset-x-0 top-1/4 sm:top-1/3 z-[68] flex justify-center px-4 cursor-pointer"
           >
-            {cutinEvent.actorId && (() => {
-              const actor = gameState.players.find((p) => p.id === cutinEvent.actorId);
-              return (
-                <CharPortrait
-                  characterId={actor?.characterId ?? 'crow'}
-                  jobId={actor?.jobId ?? 'WARRIOR'}
-                  playerColor={actor?.color}
-                  size="md"
+            <div
+              className={`${
+                isCelebration ? 'dq-window-gold' : 'dq-window'
+              } animate-cutin relative rounded-2xl px-5 py-4 flex items-center gap-4 max-w-xl w-full overflow-hidden`}
+              style={
+                !isCelebration && cutinEvent.accentColor
+                  ? { borderColor: cutinEvent.accentColor }
+                  : undefined
+              }
+            >
+              {isCelebration && (
+                <div
+                  className="absolute left-1/2 top-1/2 w-96 h-96 pointer-events-none animate-dq-sunburst opacity-50"
+                  style={{
+                    background:
+                      'repeating-conic-gradient(from 0deg, rgba(251,191,36,0.22) 0deg 15deg, transparent 15deg 30deg)',
+                  }}
                 />
-              );
-            })()}
-            <div className="min-w-0">
-              <div className="text-lg sm:text-xl font-black tracking-wide text-amber-300 truncate">
-                {cutinEvent.title}
+              )}
+              {actor && (
+                <div className="relative shrink-0">
+                  <CharPortrait
+                    characterId={actor.characterId}
+                    jobId={actor.jobId}
+                    playerColor={actor.color}
+                    size="md"
+                    animated={isCelebration}
+                  />
+                </div>
+              )}
+              <div className="relative min-w-0 flex-1">
+                <div className="font-dq text-base sm:text-xl font-black tracking-wide text-amber-300 drop-shadow truncate">
+                  {isCelebration ? `✨ ${cutinEvent.title}` : cutinEvent.title}
+                </div>
+                <div className="font-dq text-xs sm:text-sm text-sky-100 mt-1 leading-snug">
+                  {cutinEvent.detail}
+                </div>
               </div>
-              <div className="text-xs sm:text-sm text-sky-100 mt-0.5">{cutinEvent.detail}</div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

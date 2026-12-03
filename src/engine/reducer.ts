@@ -4,6 +4,7 @@ import {
   ARMORS,
   getArmor,
   getFieldSpell,
+  isShopPurchasable,
   ITEM_BY_ID,
   WEAPONS,
 } from '../data/items';
@@ -40,9 +41,12 @@ import {
   buyStockShares,
   calculatePlayerNetWorth,
   distributeDividends,
+  getAreaChainCount,
   getBuyout5xCost,
+  getInvestActualCost,
   getMaxInvestAmount,
   getShopFee,
+  getShopPurchaseCost,
   getVacantFacilityCost,
   getVacantFacilityName,
   recalculateAllAreas,
@@ -67,12 +71,20 @@ const BASE_JOB_STATS: Record<JobId, PlayerState['stats']> = {
   MAGE: { maxHp: 60, hp: 60, at: 8, df: 8, mg: 17, sp: 11 },
   THIEF: { maxHp: 65, hp: 65, at: 12, df: 9, mg: 7, sp: 17 },
   PRIEST: { maxHp: 70, hp: 70, at: 10, df: 12, mg: 13, sp: 10 },
+  MARTIAL_ARTIST: { maxHp: 72, hp: 72, at: 16, df: 9, mg: 4, sp: 16 },
+  MERCHANT: { maxHp: 70, hp: 70, at: 11, df: 11, mg: 9, sp: 11 },
+  GADABOUT: { maxHp: 68, hp: 68, at: 10, df: 9, mg: 11, sp: 14 },
   KNIGHT: { maxHp: 90, hp: 90, at: 15, df: 16, mg: 7, sp: 10 },
   BATTLEMASTER: { maxHp: 85, hp: 85, at: 19, df: 11, mg: 5, sp: 13 },
   SAGE: { maxHp: 70, hp: 70, at: 10, df: 11, mg: 20, sp: 12 },
   NINJA: { maxHp: 72, hp: 72, at: 15, df: 10, mg: 10, sp: 21 },
   BISHOP: { maxHp: 78, hp: 78, at: 10, df: 14, mg: 16, sp: 11 },
+  ARMAMENTALIST: { maxHp: 82, hp: 82, at: 16, df: 13, mg: 15, sp: 13 },
+  PALADIN: { maxHp: 94, hp: 94, at: 14, df: 18, mg: 12, sp: 10 },
+  SUPERSTAR: { maxHp: 78, hp: 78, at: 11, df: 12, mg: 14, sp: 16 },
   HERO: { maxHp: 100, hp: 100, at: 18, df: 15, mg: 15, sp: 15 },
+  GODHAND: { maxHp: 102, hp: 102, at: 22, df: 15, mg: 8, sp: 18 },
+  DRUID: { maxHp: 80, hp: 80, at: 11, df: 13, mg: 24, sp: 15 },
 };
 
 const STARTER_GEAR: Partial<
@@ -82,6 +94,9 @@ const STARTER_GEAR: Partial<
   MAGE: { attackSpellId: 'as_hell_flame' },
   THIEF: { weaponId: 'w_shadow_dagger' },
   PRIEST: { defenseSpellId: 'ds_arc_barrier' },
+  MARTIAL_ARTIST: { weaponId: 'w_shadow_dagger' },
+  MERCHANT: { weaponId: 'w_iron_blade' },
+  GADABOUT: { attackSpellId: 'as_hell_flame' },
 };
 
 const MARK_SYMBOL: Record<SuitMark, string> = {
@@ -235,6 +250,30 @@ function getCurrentPlayer(state: GameState): PlayerState {
   return state.players[state.currentPlayerIndex];
 }
 
+function checkAndEmitMonopoly(
+  state: GameState,
+  areaId: string | undefined,
+  ownerId: string,
+  events: GameEvent[],
+) {
+  if (!areaId || !state.areas[areaId]) return;
+  const area = state.areas[areaId];
+  const chain = getAreaChainCount(state, areaId, ownerId);
+  if (chain > 0 && chain === area.tileIds.length) {
+    const owner = state.players.find((p) => p.id === ownerId);
+    if (!owner) return;
+    events.push({
+      id: `evt_${state.seq}_monopoly_${areaId}`,
+      type: 'AREA_MONOPOLY',
+      title: `エリア独占達成！`,
+      detail: `${owner.name}が「${area.name}」を完全独占！（買い物料3.4倍＆株価+15%）`,
+      actorId: ownerId,
+      accentColor: area.color,
+      isCutin: true,
+    });
+  }
+}
+
 function chargeOrLiquidate(
   state: GameState,
   payerId: string,
@@ -242,6 +281,7 @@ function chargeOrLiquidate(
   amount: number,
   reason: string,
   postAction: 'RETURN_TO_SHOP_OR_END' | 'TURN_END',
+  sourceAreaId: string | null = null,
 ): { paid: boolean; state: GameState } {
   const payer = state.players.find((p) => p.id === payerId);
   if (!payer || amount <= 0) return { paid: true, state };
@@ -269,6 +309,7 @@ function chargeOrLiquidate(
         owedAmount: amount,
         creditorId,
         reason,
+        sourceAreaId,
         postAction,
       },
       lastBannerText: `${payer.name} は資金不足！資産を売却して ${amount}G を支払おう`,
@@ -406,6 +447,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
 
   let nextIndex = state.currentPlayerIndex;
   let nextTurn = state.turn;
+  let roundAdvanced = false;
   let safety = 0;
 
   while (safety < 12) {
@@ -413,6 +455,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     nextIndex = (nextIndex + 1) % nextPlayers.length;
     if (nextIndex === 0) {
       nextTurn += 1;
+      roundAdvanced = true;
       if (
         state.settings.victoryMode === 'TURN_LIMIT' &&
         nextTurn > state.settings.turnLimit
@@ -477,10 +520,21 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     );
   }
 
+  if (roundAdvanced) {
+    for (const aid of state.areaOrder) {
+      const a = nextAreas[aid];
+      if (a.tradeDelta > 0) {
+        nextAreas[aid] = { ...a, tradeDelta: a.tradeDelta - 1 };
+      } else if (a.tradeDelta < 0) {
+        nextAreas[aid] = { ...a, tradeDelta: a.tradeDelta + 1 };
+      }
+    }
+  }
+
   const activeP = nextPlayers[nextIndex];
   const armor = getArmor(activeP.armorId);
   let regenRatio = 0;
-  if (activeP.jobId === 'PRIEST') regenRatio += 0.1;
+  if (activeP.jobId === 'PRIEST' || activeP.jobId === 'PALADIN') regenRatio += 0.1;
   if (activeP.jobId === 'BISHOP') regenRatio += 0.15;
   if (armor?.effect === 'REGEN') regenRatio += 0.08;
   if (regenRatio > 0) {
@@ -493,8 +547,38 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     );
   }
 
+  // 遊び人のきまぐれラック（18%の確率で小さなラッキー発動）
+  let nextRng = state.rngState;
+  if (activeP.jobId === 'GADABOUT') {
+    const luckRoll = randInt(nextRng, 1, 100);
+    nextRng = luckRoll.nextState;
+    if (luckRoll.value <= 18) {
+      const bonusPick = randInt(nextRng, 1, 3);
+      nextRng = bonusPick.nextState;
+      if (bonusPick.value === 1) {
+        const goldFound = 100 + (nextRng % 5) * 20;
+        nextPlayers = nextPlayers.map((p, idx) =>
+          idx === nextIndex ? { ...p, cash: p.cash + goldFound } : p,
+        );
+        logs.push(`【きまぐれラック】${activeP.name}は道端でキラキラした金貨 ${goldFound}G を拾った！`);
+      } else if (bonusPick.value === 2) {
+        const effMax = getEffectiveStats(activeP).maxHp;
+        nextPlayers = nextPlayers.map((p, idx) =>
+          idx === nextIndex ? { ...p, stats: { ...p.stats, hp: effMax } } : p,
+        );
+        logs.push(`【きまぐれラック】${activeP.name}はお昼寝でHPが全回復した！`);
+      } else {
+        nextPlayers = nextPlayers.map((p, idx) =>
+          idx === nextIndex ? { ...p, exp: p.exp + 35 } : p,
+        );
+        logs.push(`【きまぐれラック】${activeP.name}は不思議なひらめきで +35EXP を得た！`);
+      }
+    }
+  }
+
   let nextState: GameState = {
     ...state,
+    rngState: nextRng,
     turn: nextTurn,
     currentPlayerIndex: nextIndex,
     players: nextPlayers,
@@ -522,7 +606,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     darkLordOfferPlayerId: null,
   };
 
-  if (cursedChanged) {
+  if (cursedChanged || roundAdvanced) {
     nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
   }
 
@@ -644,6 +728,7 @@ function resolveLandingTile(
         fee,
         `「${tile.name}」の買い物料`,
         'RETURN_TO_SHOP_OR_END',
+        tile.areaId ?? null,
       );
       let nextState = paidRes.state;
       if (!paidRes.paid) {
@@ -985,7 +1070,7 @@ export function reduceGameState(
           floatingText: `落札 -${nextAuc.currentBid}G`,
           tileId: tile.id,
         });
-        const settled: GameState = {
+        let settled: GameState = {
           ...state,
           seq: state.seq + 1,
           players: nextPlayers,
@@ -993,6 +1078,8 @@ export function reduceGameState(
           auction: null,
           logs: [...logs, `【落札】${winner.name}が「${tile.name}」を ${nextAuc.currentBid}G で手に入れた！`],
         };
+        settled = { ...settled, areas: recalculateAllAreas(settled) };
+        checkAndEmitMonopoly(settled, tile.areaId, winner.id, events);
         return { state: startNextAuctionIfQueued(settled, events), events };
       } else {
         const settled: GameState = {
@@ -1536,11 +1623,16 @@ export function reduceGameState(
           const shopTotal = Object.values(nextState.tiles)
             .filter((t) => t.ownerId === currentPlayer.id)
             .reduce((s, t) => s + (t.shopValue ?? t.basePrice ?? 250), 0);
-          const bishopBonus = updatedPlayer.jobId === 'BISHOP' ? 1.15 : 1.0;
+          const salaryJobBonus =
+            updatedPlayer.jobId === 'BISHOP'
+              ? 1.15
+              : updatedPlayer.jobId === 'SUPERSTAR'
+                ? 1.1
+                : 1.0;
           const darkPenalty = updatedPlayer.darkLordTurns > 0 ? 0.5 : 1.0;
           salaryPaid = Math.floor(
-            (nextState.baseSalary + shopTotal * 0.15 + updatedPlayer.level * 80) *
-              bishopBonus *
+            (nextState.baseSalary + shopTotal * 0.12 + updatedPlayer.level * 55) *
+              salaryJobBonus *
               darkPenalty,
           );
           expGained = 160;
@@ -1749,12 +1841,13 @@ export function reduceGameState(
       if (!tile || tile.ownerId || tile.id !== state.pendingShop.tileId) {
         return { state, events };
       }
-      const price = tile.basePrice ?? 250;
+      const price = getShopPurchaseCost(tile, currentPlayer);
       if (currentPlayer.cash < price) return { state, events };
 
+      const baseShopVal = tile.basePrice ?? 250;
       const nextTiles = {
         ...state.tiles,
-        [tile.id]: { ...tile, ownerId: currentPlayer.id, shopValue: price },
+        [tile.id]: { ...tile, ownerId: currentPlayer.id, shopValue: baseShopVal },
       };
       const nextPlayers = state.players.map((p) =>
         p.id === currentPlayer.id ? { ...p, cash: p.cash - price } : p,
@@ -1779,6 +1872,7 @@ export function reduceGameState(
         logs: [...state.logs, `${currentPlayer.name}は「${tile.name}」を ${price}G で購入した！`],
       };
       updated = { ...updated, areas: recalculateAllAreas(updated) };
+      checkAndEmitMonopoly(updated, tile.areaId, currentPlayer.id, events);
       updated = grantExpAndLevelUp(updated, currentPlayer.id, 20, events);
       return { state: { ...updated, phase: 'TURN_END', seq: state.seq + 1 }, events };
     }
@@ -1804,12 +1898,14 @@ export function reduceGameState(
       const investAmt = Math.min(action.amount, maxInv);
       if (investAmt <= 0) return { state, events };
 
-      const cost = currentPlayer.halfPriceInvestReady
-        ? Math.floor(investAmt * 0.5)
-        : investAmt;
+      const cost = getInvestActualCost(investAmt, currentPlayer);
       if (currentPlayer.cash < cost) return { state, events };
 
-      const newShopVal = (tile.shopValue ?? tile.basePrice ?? 250) + investAmt;
+      const baseShopVal = tile.basePrice ?? 250;
+      const oldShopVal = tile.shopValue ?? baseShopVal;
+      const newShopVal = oldShopVal + investAmt;
+      const evolvedRoyal =
+        oldShopVal < baseShopVal * 2.8 && newShopVal >= baseShopVal * 2.8;
       const nextTiles = {
         ...state.tiles,
         [tile.id]: { ...tile, shopValue: newShopVal },
@@ -1846,6 +1942,18 @@ export function reduceGameState(
         floatingText: `増資 +${investAmt}G!`,
         tileId: tile.id,
       });
+      if (evolvedRoyal) {
+        events.push({
+          id: `evt_${state.seq}_royal_evolve`,
+          type: 'SHOP_ROYAL_EVOLVE',
+          title: `王宮ショップ進化！！`,
+          detail: `${currentPlayer.name}の「${tile.name}」が最高ランクの王宮へ進化した！`,
+          actorId: currentPlayer.id,
+          accentColor: '#facc15',
+          isCutin: !currentPlayer.isCpu,
+          tileId: tile.id,
+        });
+      }
       updatedState = grantExpAndLevelUp(updatedState, currentPlayer.id, 25, events);
 
       if (inBankPhase) {
@@ -1907,6 +2015,7 @@ export function reduceGameState(
         ],
       };
       updatedState = { ...updatedState, areas: recalculateAllAreas(updatedState) };
+      checkAndEmitMonopoly(updatedState, tile.areaId, currentPlayer.id, events);
       return { state: { ...updatedState, phase: 'TURN_END', seq: state.seq + 1 }, events };
     }
 
@@ -1976,7 +2085,7 @@ export function reduceGameState(
       if (!allowed) return { state, events };
 
       const item = ITEM_BY_ID[action.itemId];
-      if (!item) return { state, events };
+      if (!item || !isShopPurchasable(item)) return { state, events };
 
       const preview = previewEquipmentPurchase(currentPlayer, item.id);
       if (preview.isAlreadyEquipped) return { state, events };
@@ -2281,6 +2390,7 @@ export function reduceGameState(
               [tile.id]: { ...tile, ownerId: currentPlayer.id },
             };
             nextState.areas = recalculateAllAreas(nextState);
+            checkAndEmitMonopoly(nextState, tile.areaId, currentPlayer.id, events);
             logs.push(`空き店舗「${tile.name}」を無料で獲得した！`);
           } else {
             nextState.players = nextState.players.map((p) =>
@@ -2348,8 +2458,14 @@ export function reduceGameState(
           break;
         }
         case 'LUCKY_GEAR_UPGRADE': {
-          const targetTier = currentPlayer.level >= 5 ? 3 : currentPlayer.level >= 2 ? 2 : 1;
-          const gearPool = [...WEAPONS, ...ARMORS].filter((g) => g.tier === targetTier);
+          const targetTier = currentPlayer.level >= 4 ? 3 : 2;
+          const nonShopGears = [...WEAPONS, ...ARMORS].filter(
+            (g) => !isShopPurchasable(g) && g.tier <= targetTier,
+          );
+          const gearPool =
+            nonShopGears.length > 0
+              ? nonShopGears
+              : [...WEAPONS, ...ARMORS].filter((g) => g.tier === targetTier);
           if (gearPool.length > 0) {
             const gp = pickOne(rng, gearPool);
             rng = gp.nextState;
@@ -2365,6 +2481,17 @@ export function reduceGameState(
                 return { ...p, armorId: gear.id, cash: p.cash + refund };
               }
             });
+            if (!isShopPurchasable(gear)) {
+              events.push({
+                id: `evt_${state.seq}_chance_rare_gear`,
+                type: 'RARE_LOOT',
+                title: `伝説の非売品武具を入手！`,
+                detail: `${currentPlayer.name}が名工より「${gear.name}」を授かった！`,
+                actorId: currentPlayer.id,
+                accentColor: '#f59e0b',
+                isCutin: !currentPlayer.isCpu,
+              });
+            }
             logs.push(`伝説鍛冶師から「${gear.name}」が贈呈され装備した！`);
           }
           break;
@@ -2664,6 +2791,7 @@ export function reduceGameState(
       const nextPlayers = state.players.map((p) =>
         p.id === action.playerId ? { ...p, cash: p.cash + proceeds } : p,
       );
+      const payer = state.players.find((p) => p.id === action.playerId);
       let nextState: GameState = {
         ...state,
         players: nextPlayers,
@@ -2671,7 +2799,7 @@ export function reduceGameState(
         auctionQueue: [...state.auctionQueue, { tileId: tile.id, sellerId: action.playerId }],
         logs: [
           ...state.logs,
-          `${currentPlayer.name}は「${tile.name}」を ${proceeds}G で手放した（競売行き）。`,
+          `${payer?.name ?? currentPlayer.name}は「${tile.name}」を ${proceeds}G で手放した（競売行き）。`,
         ],
       };
       nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
@@ -2683,6 +2811,17 @@ export function reduceGameState(
       const liq = state.liquidation;
       const payer = state.players.find((p) => p.id === liq.playerId)!;
       const canPay = payer.cash >= liq.owedAmount;
+
+      const hasAnySellableAsset =
+        Object.values(payer.stocks).some((c) => c > 0) ||
+        Boolean(payer.weaponId || payer.armorId || payer.attackSpellId || payer.defenseSpellId) ||
+        payer.items.length > 0 ||
+        state.tileOrder.some((id) => state.tiles[id].ownerId === payer.id);
+
+      // 資産がまだ残っているのに破産確定して踏み倒す抜け道を防止
+      if (!canPay && hasAnySellableAsset) {
+        return { state, events };
+      }
 
       let nextState: GameState = {
         ...state,
@@ -2702,6 +2841,9 @@ export function reduceGameState(
           ...nextState.logs,
           `${payer.name}は資金を捻出し、${liq.owedAmount}G を完済した！`,
         ];
+        if (liq.sourceAreaId) {
+          nextState = distributeDividends(nextState, liq.sourceAreaId, liq.owedAmount, events);
+        }
       } else {
         const paidAvailable = Math.max(0, payer.cash);
         const bankId =

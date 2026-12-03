@@ -365,8 +365,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 />
               </label>
               <div>
-                <span className="text-xs font-bold text-slate-300">初期職業（見た目も変化！）</span>
-                <div className="mt-1 grid grid-cols-2 gap-1.5">
+                <span className="text-xs font-bold text-slate-300">初期職業・基本7職（見た目も変化！）</span>
+                <div className="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {BASIC_JOBS.map((jid) => {
                     const j = JOBS[jid];
                     const active = slots[0].jobId === jid;
@@ -382,11 +382,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                             : 'bg-slate-900 hover:bg-slate-800 border-white/30 font-bold text-slate-200'
                         }`}
                       >
-                        <div className="font-dq">
+                        <div className="font-dq truncate">
                           {active ? '▶ ' : ''}
                           {j.name}
                         </div>
-                        <div className={`text-[10px] ${active ? 'text-slate-800' : 'text-slate-400'}`}>
+                        <div className={`text-[9px] truncate ${active ? 'text-slate-800' : 'text-slate-400'}`}>
                           {j.passiveName}
                         </div>
                       </button>

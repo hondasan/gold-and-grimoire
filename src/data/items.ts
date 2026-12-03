@@ -963,6 +963,35 @@ export function getEquipmentSpecialBadge(item: EquipmentOrSpell): string | null 
   return null;
 }
 
+export const SHOP_ALLOWED_TIER2_WEAPON_IDS = new Set(['w_dainsleif', 'w_necronomicon']);
+export const SHOP_ALLOWED_TIER2_ARMOR_IDS = new Set(['a_abyss_coat', 'a_aegis_plate']);
+
+/** お店（武器屋・魔法屋・銀行出張ショップ）で通常購入できる品かどうか */
+export function isShopPurchasable(item: EquipmentOrSpell): boolean {
+  if (item.kind === 'FIELD_ITEM' || item.kind === 'FIELD_SPELL') return true;
+  if (item.kind === 'WEAPON') {
+    return item.tier === 1 || SHOP_ALLOWED_TIER2_WEAPON_IDS.has(item.id);
+  }
+  if (item.kind === 'ARMOR') {
+    return item.tier === 1 || SHOP_ALLOWED_TIER2_ARMOR_IDS.has(item.id);
+  }
+  if (item.kind === 'ATTACK_SPELL' || item.kind === 'DEFENSE_SPELL') {
+    return item.tier <= 2;
+  }
+  return true;
+}
+
+export const SHOP_WEAPONS: WeaponItem[] = WEAPONS.filter(isShopPurchasable);
+export const SHOP_ARMORS: ArmorItem[] = ARMORS.filter(isShopPurchasable);
+export const SHOP_ATTACK_SPELLS: AttackSpell[] = ATTACK_SPELLS.filter(isShopPurchasable);
+export const SHOP_DEFENSE_SPELLS: DefenseSpell[] = DEFENSE_SPELLS.filter(isShopPurchasable);
+export const RARE_NONSHOP_ITEMS: EquipmentOrSpell[] = [
+  ...WEAPONS,
+  ...ARMORS,
+  ...ATTACK_SPELLS,
+  ...DEFENSE_SPELLS,
+].filter((item) => !isShopPurchasable(item));
+
 export function getItemRarity(item: EquipmentOrSpell): {
   rarity: ItemRarity;
   label: string;

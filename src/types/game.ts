@@ -8,12 +8,20 @@ export type JobId =
   | 'MAGE'
   | 'THIEF'
   | 'PRIEST'
+  | 'MARTIAL_ARTIST'
+  | 'MERCHANT'
+  | 'GADABOUT'
   | 'KNIGHT'
   | 'BATTLEMASTER'
   | 'SAGE'
   | 'NINJA'
   | 'BISHOP'
-  | 'HERO';
+  | 'ARMAMENTALIST'
+  | 'PALADIN'
+  | 'SUPERSTAR'
+  | 'HERO'
+  | 'GODHAND'
+  | 'DRUID';
 
 export type SuitMark = 'SPADE' | 'HEART' | 'DIAMOND' | 'CLUB';
 
@@ -517,6 +525,7 @@ export interface PendingLiquidationContext {
   owedAmount: number;
   creditorId: string | null;
   reason: string;
+  sourceAreaId?: string | null;
   postAction: 'RETURN_TO_SHOP_OR_END' | 'TURN_END';
 }
 
@@ -580,6 +589,9 @@ export type GameEventType =
   | 'SHOP_INVESTED'
   | 'SHOP_PAID'
   | 'SHOP_5X_BUYOUT'
+  | 'AREA_MONOPOLY'
+  | 'SHOP_ROYAL_EVOLVE'
+  | 'RARE_LOOT'
   | 'VACANT_BUILT'
   | 'STOCK_MOVED'
   | 'DIVIDEND_PAID'

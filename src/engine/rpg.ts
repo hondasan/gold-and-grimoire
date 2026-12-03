@@ -6,7 +6,9 @@ import {
   getFieldItem,
   getFieldSpell,
   getWeapon,
+  isShopPurchasable,
   ITEM_BY_ID,
+  RARE_NONSHOP_ITEMS,
 } from '../data/items';
 import { ALL_JOB_IDS, isJobUnlocked, JOBS } from '../data/jobs';
 import {
@@ -291,13 +293,31 @@ export function rollRandomTreasure(
   }
 
   const maxTier = player.level >= 5 ? 3 : player.level >= 2 ? 2 : 1;
-  const candidates = ALL_CATALOG_ITEMS.filter((item) => {
-    if ('tier' in item) return item.tier <= maxTier;
-    return true;
-  });
-  const picked = pickOne(rng, candidates);
-  rng = picked.nextState;
-  const item = picked.value;
+  const rareRoll = randInt(rng, 1, 100);
+  rng = rareRoll.nextState;
+  const rareChance = player.jobId === 'GADABOUT' ? 60 : 40;
+  const rareMaxTier = player.level >= 5 ? 3 : player.level >= 3 ? 3 : 2;
+  const rarePool = RARE_NONSHOP_ITEMS.filter((item) =>
+    'tier' in item ? item.tier <= rareMaxTier : true,
+  );
+
+  let item = ALL_CATALOG_ITEMS[0];
+  let isRarePick = false;
+  if (rarePool.length > 0 && rareRoll.value <= rareChance) {
+    const picked = pickOne(rng, rarePool);
+    rng = picked.nextState;
+    item = picked.value;
+    isRarePick = true;
+  } else {
+    const candidates = ALL_CATALOG_ITEMS.filter((it) => {
+      if ('tier' in it) return it.tier <= maxTier;
+      return true;
+    });
+    const picked = pickOne(rng, candidates);
+    rng = picked.nextState;
+    item = picked.value;
+    isRarePick = !isShopPurchasable(item);
+  }
   const sellVal = Math.floor(item.price * 0.6);
 
   return {
@@ -307,8 +327,10 @@ export function rollRandomTreasure(
       itemId: item.id,
       goldAmount: 0,
       sellValue: sellVal,
-      headline: item.name,
-      description: item.flavor,
+      headline: isRarePick ? `✨非売品レア！ ${item.name}` : item.name,
+      description: isRarePick
+        ? `【お店では買えないお宝！】${item.flavor}`
+        : item.flavor,
     },
   };
 }
@@ -378,7 +400,7 @@ export function grantExpAndLevelUp(
     }
 
     player.stats.maxHp += dHp;
-    player.stats.hp = getEffectiveStats(player).maxHp + dHp;
+    player.stats.hp = getEffectiveStats(player).maxHp;
     player.stats.at += dAt;
     player.stats.df += dDf;
     player.stats.mg += dMg;
@@ -506,7 +528,16 @@ export function useFieldSpell(
   };
 
   const casterStats = getEffectiveStats(caster);
-  const mageBoost = caster.jobId === 'MAGE' || caster.jobId === 'SAGE' ? 1.2 : 1.0;
+  const mageBoost =
+    caster.jobId === 'DRUID'
+      ? 1.35
+      : caster.jobId === 'SAGE'
+        ? 1.25
+        : caster.jobId === 'MAGE'
+          ? 1.2
+          : caster.jobId === 'ARMAMENTALIST'
+            ? 1.15
+            : 1.0;
   let rng = nextState.rngState;
   const logs = [...nextState.logs];
 

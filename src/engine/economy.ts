@@ -36,6 +36,22 @@ export function recalculateAreaStockPrice(
   };
 }
 
+export function getShopPurchaseCost(tile: TileState, player: PlayerState): number {
+  const base = tile.basePrice ?? 250;
+  return player.jobId === 'MERCHANT' ? Math.max(50, Math.floor(base * 0.9)) : base;
+}
+
+export function getInvestActualCost(investAmount: number, player: PlayerState): number {
+  let cost = investAmount;
+  if (player.jobId === 'MERCHANT') {
+    cost = Math.floor(cost * 0.9);
+  }
+  if (player.halfPriceInvestReady) {
+    cost = Math.floor(investAmount * 0.5);
+  }
+  return Math.max(1, cost);
+}
+
 export function previewInvestImpact(
   state: GameState,
   tileId: string,
@@ -54,9 +70,7 @@ export function previewInvestImpact(
       actualCost: 0,
     };
   }
-  const actualCost = player.halfPriceInvestReady
-    ? Math.floor(investAmount * 0.5)
-    : investAmount;
+  const actualCost = getInvestActualCost(investAmount, player);
 
   const tempTile: TileState = {
     ...tile,
@@ -112,8 +126,8 @@ export function getAreaChainCount(
 export function getChainMultiplier(chainCount: number): number {
   if (chainCount <= 1) return 1.0;
   if (chainCount === 2) return 1.5;
-  if (chainCount === 3) return 2.2;
-  return 3.2;
+  if (chainCount === 3) return 2.3;
+  return 3.4;
 }
 
 export function getMaxShopTotalValue(
@@ -168,8 +182,9 @@ export function getShopFee(
   const value = tile.shopValue ?? tile.basePrice ?? 250;
   const chain = getAreaChainCount(state, tile.areaId, tile.ownerId);
   const mult = getChainMultiplier(chain);
+  const superstarMult = owner.jobId === 'SUPERSTAR' ? 1.15 : 1.0;
   const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
-  return Math.max(20, Math.floor(value * 0.2 * mult * cursedMult * darkLordMult));
+  return Math.max(20, Math.floor(value * 0.18 * mult * superstarMult * cursedMult * darkLordMult));
 }
 
 export function getBuyout5xCost(tile: TileState): number {
@@ -221,7 +236,7 @@ export function calculatePlayerNetWorth(state: GameState, playerId: string): num
 }
 
 export function getStockBuyUnitPrice(area: AreaState, player: PlayerState): number {
-  const discount = player.jobId === 'SAGE' ? 0.95 : 1.0;
+  const discount = player.jobId === 'SAGE' || player.jobId === 'DRUID' ? 0.95 : 1.0;
   return Math.max(4, Math.floor(area.stockPrice * discount));
 }
 
@@ -375,7 +390,8 @@ export function distributeDividends(
 
   for (const h of holders) {
     const cnt = h.stocks[areaId] ?? 0;
-    const div = Math.max(cnt, Math.floor((pool * cnt) / Math.max(10, totalShares)));
+    const baseDiv = Math.max(cnt, Math.floor((pool * cnt) / Math.max(10, totalShares)));
+    const div = h.jobId === 'MERCHANT' ? Math.floor(baseDiv * 1.2) : baseDiv;
     payouts[h.id] = div;
     details.push(`${h.name}+${div}G`);
   }

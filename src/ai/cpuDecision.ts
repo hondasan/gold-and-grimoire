@@ -1,6 +1,6 @@
 import { PRANK_TITLES } from '../data/characters';
-import { getFieldItem, getFieldSpell, ITEM_BY_ID } from '../data/items';
-import { ALL_JOB_IDS, isJobUnlocked } from '../data/jobs';
+import { getFieldItem, getFieldSpell, isShopPurchasable, ITEM_BY_ID } from '../data/items';
+import { ALL_JOB_IDS, isJobUnlocked, JOBS } from '../data/jobs';
 import {
   BattleAttackCommand,
   BattleDefenseCommand,
@@ -14,7 +14,9 @@ import { getReachablePaths } from '../engine/board';
 import {
   calculatePlayerNetWorth,
   getAreaChainCount,
+  getInvestActualCost,
   getMaxInvestAmount,
+  getShopPurchaseCost,
   getStockBuyUnitPrice,
   getVacantFacilityCost,
 } from '../engine/economy';
@@ -232,49 +234,26 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     }
 
     case 'PASSING_BANK': {
-      // 1. 未経験の上位職に転職（転職可能な場合のみ）
+      // 1. 未経験の上位職に転職（全18職対応・最上位優先）
       if (state.bankPass?.canChangeJob) {
         const tierRank = (tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE') =>
           tier === 'ULTIMATE' ? 3 : tier === 'ADVANCED' ? 2 : 1;
-        const curRank = tierRank(
-          player.jobId === 'HERO'
-            ? 'ULTIMATE'
-            : ['KNIGHT', 'BATTLEMASTER', 'SAGE', 'NINJA', 'BISHOP'].includes(player.jobId)
-              ? 'ADVANCED'
-              : 'BASIC',
-        );
+        const curRank = tierRank(JOBS[player.jobId].tier);
         const availableJobs = ALL_JOB_IDS.filter((jid) => {
           if (jid === player.jobId || player.masteredJobs.includes(jid)) return false;
-          const jTier =
-            jid === 'HERO'
-              ? 'ULTIMATE'
-              : ['KNIGHT', 'BATTLEMASTER', 'SAGE', 'NINJA', 'BISHOP'].includes(jid)
-                ? 'ADVANCED'
-                : 'BASIC';
-          return tierRank(jTier) > curRank && isJobUnlocked(player, jid);
+          return tierRank(JOBS[jid].tier) > curRank && isJobUnlocked(player, jid);
         });
-        const bestUpgrade = availableJobs.find((jid) => jid === 'HERO') ?? availableJobs[0];
+        const bestUpgrade =
+          availableJobs.find((jid) => JOBS[jid].tier === 'ULTIMATE') ?? availableJobs[0];
         if (bestUpgrade) {
           return { type: 'CHANGE_JOB', playerId, jobId: bestUpgrade };
         }
       }
 
-      // 2. 銀行での自店舗増資（1回限り・余裕資金がある場合）
-      if (state.bankPass?.canInvestOwnShop && !state.bankPass.hasBankInvested && player.cash > 700) {
-        const ownShop = state.tileOrder
-          .map((id) => state.tiles[id])
-          .find((t) => t.ownerId === playerId && getMaxInvestAmount(state, t, playerId) >= 100);
-        if (ownShop) {
-          const maxInv = getMaxInvestAmount(state, ownShop, playerId);
-          const amt = Math.min(maxInv, 200);
-          return { type: 'INVEST_SHOP', playerId, tileId: ownShop.id, amount: amt };
-        }
-      }
-
-      // 3. 株購入判定
-      if (state.bankPass?.canBuyStock && player.cash > 450) {
+      // 2. 王道いたストムーブ：株を買ってから増資！（自店舗があるエリアの株を優先購入）
+      if (state.bankPass?.canBuyStock && player.cash > 420) {
         const investBudget =
-          pers === 'INVESTOR' ? Math.floor(player.cash * 0.6) : Math.floor(player.cash * 0.4);
+          pers === 'INVESTOR' ? Math.floor(player.cash * 0.58) : Math.floor(player.cash * 0.38);
         const rankedAreas = [...state.areaOrder].sort((a, b) => {
           const myA = getAreaChainCount(state, a, playerId);
           const myB = getAreaChainCount(state, b, playerId);
@@ -284,10 +263,31 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
           const area = state.areas[aid];
           const unit = getStockBuyUnitPrice(area, player);
           const curHold = player.stocks[aid] ?? 0;
+          if (curHold >= 25 && diff !== 'HARD') continue;
           const maxCanBuy = Math.min(99 - curHold, Math.floor(investBudget / unit));
           const targetShares = maxCanBuy >= 10 ? 10 : maxCanBuy >= 5 ? 5 : 0;
           if (targetShares > 0 && player.cash - targetShares * unit >= 250) {
             return { type: 'BUY_STOCK', playerId, areaId: aid, shares: targetShares };
+          }
+        }
+      }
+
+      // 3. 銀行での自店舗増資（株を保有しているエリアの店舗を優先増資）
+      if (state.bankPass?.canInvestOwnShop && !state.bankPass.hasBankInvested && player.cash > 650) {
+        const ownShops = state.tileOrder
+          .map((id) => state.tiles[id])
+          .filter((t) => t.ownerId === playerId && getMaxInvestAmount(state, t, playerId) >= 100)
+          .sort(
+            (a, b) =>
+              (b.areaId ? player.stocks[b.areaId] ?? 0 : 0) -
+              (a.areaId ? player.stocks[a.areaId] ?? 0 : 0),
+          );
+        const ownShop = ownShops[0];
+        if (ownShop) {
+          const maxInv = getMaxInvestAmount(state, ownShop, playerId);
+          const amt = Math.min(maxInv, 200);
+          if (player.cash - getInvestActualCost(amt, player) >= 220) {
+            return { type: 'INVEST_SHOP', playerId, tileId: ownShop.id, amount: amt };
           }
         }
       }
@@ -302,7 +302,7 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       if (!tile) return { type: 'SKIP_SHOP_ACTION', playerId };
 
       if (ctx.mode === 'BUY_EMPTY') {
-        const price = tile.basePrice ?? 250;
+        const price = getShopPurchaseCost(tile, player);
         if (player.cash >= price) {
           return { type: 'BUY_SHOP', playerId, tileId: tile.id };
         }
@@ -310,7 +310,7 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
         const budget = Math.max(0, player.cash - 180);
         const rawAmt = Math.min(ctx.maxInvestAmount, Math.floor(budget * 0.6));
         const amt = Math.floor(rawAmt / 50) * 50;
-        if (amt >= 50) {
+        if (amt >= 50 && player.cash >= getInvestActualCost(amt, player)) {
           return { type: 'INVEST_SHOP', playerId, tileId: tile.id, amount: amt };
         }
       } else if (ctx.mode === 'PAID_FEE_BUYOUT_OPTION') {
@@ -349,6 +349,7 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     case 'EQUIPMENT_SHOP': {
       const shopType = state.pendingEquipShopType;
       const candidates = Object.values(ITEM_BY_ID).filter((item) => {
+        if (!isShopPurchasable(item)) return false;
         if (shopType === 'ARMORY') return item.kind === 'WEAPON' || item.kind === 'ARMOR';
         return (
           item.kind === 'ATTACK_SPELL' ||
@@ -527,16 +528,20 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     case 'LIQUIDATION': {
       const liq = state.liquidation;
       if (!liq || liq.playerId !== playerId) return null;
-      if (player.cash >= liq.owedAmount) {
+      const short = Math.max(0, liq.owedAmount - player.cash);
+      if (short === 0) {
         return { type: 'LIQUIDATE_CONFIRM', playerId };
       }
       const stockArea = Object.keys(player.stocks).find((aid) => (player.stocks[aid] ?? 0) > 0);
       if (stockArea) {
+        const held = player.stocks[stockArea] ?? 0;
+        const unitPrice = Math.max(1, state.areas[stockArea]?.stockPrice ?? 10);
+        const neededShares = Math.max(1, Math.ceil(short / unitPrice));
         return {
           type: 'LIQUIDATE_SELL_STOCK',
           playerId,
           areaId: stockArea,
-          shares: Math.min(10, player.stocks[stockArea]),
+          shares: Math.min(held, neededShares),
         };
       }
       if (player.items.length > 0) {
@@ -546,6 +551,12 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
           slot: 'ITEM',
           itemId: player.items[0],
         };
+      }
+      if (player.attackSpellId) {
+        return { type: 'LIQUIDATE_SELL_EQUIP', playerId, slot: 'ATTACK_SPELL' };
+      }
+      if (player.defenseSpellId) {
+        return { type: 'LIQUIDATE_SELL_EQUIP', playerId, slot: 'DEFENSE_SPELL' };
       }
       if (player.weaponId) {
         return { type: 'LIQUIDATE_SELL_EQUIP', playerId, slot: 'WEAPON' };

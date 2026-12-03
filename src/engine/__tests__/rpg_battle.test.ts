@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { getShopBuildingTier } from '../../components/PixelSprites';
-import { getItemRarity, ITEM_BY_ID, WEAPONS, ARMORS, ATTACK_SPELLS, DEFENSE_SPELLS } from '../../data/items';
+import {
+  ALL_JOB_IDS,
+  isJobUnlocked,
+  JOBS,
+} from '../../data/jobs';
+import {
+  ARMORS,
+  ATTACK_SPELLS,
+  DEFENSE_SPELLS,
+  getItemRarity,
+  isShopPurchasable,
+  ITEM_BY_ID,
+  WEAPONS,
+} from '../../data/items';
 import { MONSTERS } from '../../data/monsters';
-import { isJobUnlocked } from '../../data/jobs';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
 import { getActionHint } from '../hints';
@@ -11,6 +23,7 @@ import {
   acceptDarkLordContract,
   changePlayerJob,
   getBattleEra,
+  getEffectiveStats,
   grantExpAndLevelUp,
   previewEquipmentPurchase,
 } from '../rpg';
@@ -215,5 +228,50 @@ describe('RPG & Battle Mechanics', () => {
     expect(ATTACK_SPELLS.every((s) => s.name.length > 0)).toBe(true);
     expect(DEFENSE_SPELLS.every((s) => s.name.length > 0)).toBe(true);
     expect(MONSTERS.every((m) => m.name.length > 0)).toBe(true);
+  });
+
+  it('supports 18 DQ-inspired jobs, prevents HP overflow on level up, and blocks buying non-shop rare weapons', () => {
+    expect(ALL_JOB_IDS.length).toBe(18);
+    expect(JOBS.GADABOUT.name).toBe('遊び人');
+    expect(JOBS.GODHAND.name).toBe('ゴッドハンド');
+    expect(JOBS.DRUID.name).toBe('天地雷鳴士');
+
+    let state = makeTestState();
+    // 遊び人 Lv4 -> 賢者・スーパースター解放 / 武闘家 Lv7 -> ゴッドハンド解放確認
+    state.players[0] = {
+      ...state.players[0],
+      jobId: 'GADABOUT',
+      level: 4,
+    };
+    expect(isJobUnlocked(state.players[0], 'SAGE')).toBe(true);
+    expect(isJobUnlocked(state.players[0], 'SUPERSTAR')).toBe(true);
+
+    state.players[0] = {
+      ...state.players[0],
+      jobId: 'MARTIAL_ARTIST',
+      level: 7,
+    };
+    expect(isJobUnlocked(state.players[0], 'PALADIN')).toBe(true);
+    expect(isJobUnlocked(state.players[0], 'GODHAND')).toBe(true);
+
+    // レベルアップ後の HP が有効最大HPを超過しない
+    state = grantExpAndLevelUp(state, 'p1', 500, []);
+    const effAfter = getEffectiveStats(state.players[0]);
+    expect(state.players[0].stats.hp).toBeLessThanOrEqual(effAfter.maxHp);
+
+    // レア武具は非売品で、BUY_EQUIPMENT を直接送っても購入拒否される
+    expect(isShopPurchasable(ITEM_BY_ID.w_ragnarok_star)).toBe(false);
+    expect(isShopPurchasable(ITEM_BY_ID.w_tempest_twin)).toBe(false);
+    expect(isShopPurchasable(ITEM_BY_ID.w_dainsleif)).toBe(true);
+
+    state = { ...state, phase: 'EQUIPMENT_SHOP', pendingEquipShopType: 'ARMORY' };
+    state.players[0] = { ...state.players[0], cash: 10000 };
+    const res = reduceGameState(state, {
+      type: 'BUY_EQUIPMENT',
+      playerId: 'p1',
+      itemId: 'w_ragnarok_star',
+    });
+    expect(res.state.players[0].weaponId).not.toBe('w_ragnarok_star');
+    expect(res.state.players[0].cash).toBe(10000);
   });
 });

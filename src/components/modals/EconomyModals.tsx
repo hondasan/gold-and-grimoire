@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
 import {
-  ARMORS,
-  ATTACK_SPELLS,
-  DEFENSE_SPELLS,
   FIELD_ITEMS,
   FIELD_SPELLS,
   getEquipmentSpecialBadge,
@@ -10,12 +7,22 @@ import {
   getFieldSpell,
   getItemRarity,
   ITEM_BY_ID,
-  WEAPONS,
+  SHOP_ARMORS,
+  SHOP_ATTACK_SPELLS,
+  SHOP_DEFENSE_SPELLS,
+  SHOP_WEAPONS,
 } from '../../data/items';
-import { ALL_JOB_IDS, isJobUnlocked, JOBS } from '../../data/jobs';
+import {
+  ADVANCED_JOBS,
+  BASIC_JOBS,
+  isJobUnlocked,
+  JOBS,
+  ULTIMATE_JOBS,
+} from '../../data/jobs';
 import {
   getAreaChainCount,
   getMaxInvestAmount,
+  getShopPurchaseCost,
   getStockBuyUnitPrice,
   getVacantFacilityCost,
   getVacantFacilityName,
@@ -36,6 +43,7 @@ import {
 } from '../../types/game';
 import { CharPortrait } from '../CharPortrait';
 import {
+  CharacterPixelSprite,
   getShopBuildingTier,
   getShopBuildingTierLabel,
   ShopBuildingSprite,
@@ -262,14 +270,16 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
   const [bankGearTab, setBankGearTab] = useState<BankGearTab>('WEAPON');
   const [pendingSpellId, setPendingSpellId] = useState<string | null>(null);
 
-  // 1. 株価ボード（連動店舗チップ＆記号タグ表示）
+  // 1. 株価ボード（連動店舗チップ＆記号タグ表示・DQウィンドウ統一）
   if (showStockBoard) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3 max-h-[86vh] flex flex-col">
-          <div className="shrink-0 flex items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 space-y-3 max-h-[86vh] flex flex-col">
+          <div className="shrink-0 flex items-center justify-between gap-2 border-b border-white/25 pb-2.5">
             <div>
-              <h2 className="font-black text-base sm:text-lg text-amber-300">📈 全エリア株価 ＆ 連動店舗マップ</h2>
+              <h2 className="font-dq font-black text-base sm:text-lg text-amber-300">
+                📈 全エリア株価 ＆ 連動店舗マップ
+              </h2>
               <p className="text-[11px] text-slate-300">
                 ※ 下に並ぶ「連動店舗」が増資・連鎖するほど株価が急上昇＆買い物料の20%が株主に配当！
               </p>
@@ -277,9 +287,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             <button
               type="button"
               onClick={onCloseStockBoard}
-              className="shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
+              className="dq-cmd font-dq shrink-0 whitespace-nowrap px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/60 font-bold text-xs"
             >
-              閉じる
+              ▶ とじる
             </button>
           </div>
           <div className="overflow-y-auto space-y-2 pr-1">
@@ -292,15 +302,15 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               return (
                 <div
                   key={aid}
-                  className="p-3 rounded-2xl border border-slate-700 bg-slate-800/80 space-y-1"
+                  className="p-3 rounded-xl border border-white/30 bg-slate-900 space-y-1"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400/60 text-amber-300 font-black text-xs">
+                      <span className="font-dq px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400/70 text-amber-300 font-black text-xs">
                         {tag}
                       </span>
                       <div>
-                        <div className="font-black text-sm text-white">
+                        <div className="font-dq font-black text-sm text-white">
                           {area.name}
                           {cursed > 0 && (
                             <span className="ml-2 px-1.5 py-0.5 rounded bg-purple-900/90 border border-purple-400/50 text-purple-200 text-[10px]">
@@ -309,7 +319,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                           )}
                         </div>
                         <div className="text-[11px] text-slate-300">
-                          現在株価 <span className="font-black text-amber-300">{area.stockPrice}G</span>
+                          現在株価 <span className="font-dq font-black text-amber-300">{area.stockPrice}G</span>
                         </div>
                       </div>
                     </div>
@@ -317,10 +327,10 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       {state.players.map((p) => (
                         <div
                           key={p.id}
-                          className="px-2 py-0.5 rounded-lg bg-slate-950/80 border border-slate-700 font-bold"
+                          className="px-2 py-0.5 rounded-lg bg-slate-950 border border-white/25 font-bold"
                         >
                           <span style={{ color: p.color }}>{p.name.replace('(CPU)', '').slice(0, 4)}</span>:{' '}
-                          <span className="text-white">{p.stocks[aid] ?? 0}株</span>
+                          <span className="font-dq text-white">{p.stocks[aid] ?? 0}株</span>
                         </div>
                       ))}
                     </div>
@@ -443,25 +453,25 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 3. 株売却モーダル（PRE_ROLL時）
+  // 3. 株売却モーダル（PRE_ROLL時・DQウィンドウ統一）
   if (showStockSellModal && isMyTurn && state.phase === 'PRE_ROLL') {
     const heldAreas = state.areaOrder.filter((aid) => (current.stocks[aid] ?? 0) > 0);
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-emerald-400/70 space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <h2 className="font-black text-lg text-emerald-300">📉 保有株の売却</h2>
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window rounded-2xl border-emerald-400 max-w-lg w-full p-5 space-y-3">
+          <div className="flex items-center justify-between border-b border-white/25 pb-2">
+            <h2 className="font-dq font-black text-lg text-emerald-300">📉 ほゆう株の ばいきゃく</h2>
             <button
               type="button"
               onClick={onCloseStockSellModal}
-              className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
+              className="dq-cmd font-dq px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/60 font-bold text-xs"
             >
-              閉じる
+              ▶ とじる
             </button>
           </div>
           {heldAreas.length === 0 ? (
-            <div className="py-6 text-center text-sm text-slate-400 font-bold">
-              現在保有している株はありません。
+            <div className="font-dq py-6 text-center text-sm text-slate-300 font-bold">
+              いま もっている 株は ありません。
             </div>
           ) : (
             <div className="space-y-2 max-h-80 overflow-y-auto">
@@ -472,16 +482,16 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 return (
                   <div
                     key={aid}
-                    className="p-3 rounded-2xl border border-slate-700 bg-slate-800/80 flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl border border-white/30 bg-slate-900 flex items-center justify-between gap-2 flex-wrap"
                   >
                     <div>
-                      <div className="font-black text-sm text-white flex items-center gap-1.5">
-                        <span className="px-1 rounded bg-slate-950 border border-amber-400/50 text-amber-300 text-[10px]">
+                      <div className="font-dq font-black text-sm text-white flex items-center gap-1.5">
+                        <span className="px-1 rounded bg-slate-950 border border-amber-400/60 text-amber-300 text-[10px]">
                           {tag}
                         </span>
                         {area.name}
                       </div>
-                      <div className="text-xs text-slate-300">
+                      <div className="font-dq text-xs text-slate-300">
                         株価 <span className="text-amber-300 font-bold">{area.stockPrice}G</span> / 保有 {cnt}株
                       </div>
                     </div>
@@ -499,7 +509,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                               shares: n,
                             })
                           }
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white text-xs font-black"
+                          className="dq-cmd font-dq px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 border border-emerald-300 text-white text-xs font-black"
                         >
                           {idx === 2 ? '全売り' : `${n}株売`}
                         </button>
@@ -515,24 +525,24 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 4. 魔法・アイテム使用モーダル（PRE_ROLL時）
+  // 4. 魔法・アイテム使用モーダル（PRE_ROLL時・DQウィンドウ統一）
   if (showMagicItemModal && isMyTurn && state.phase === 'PRE_ROLL') {
     const selectedSpell = pendingSpellId ? getFieldSpell(pendingSpellId) : null;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-purple-400/80 space-y-3 max-h-[85vh] overflow-y-auto">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <h2 className="font-black text-lg text-purple-300">✨ フィールド魔法 ＆ アイテム</h2>
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window rounded-2xl border-purple-400 max-w-lg w-full p-5 space-y-3 max-h-[85vh] overflow-y-auto">
+          <div className="flex items-center justify-between border-b border-white/25 pb-2">
+            <h2 className="font-dq font-black text-lg text-purple-300">✨ フィールドじゅもん ＆ どうぐ</h2>
             <button
               type="button"
               onClick={() => {
                 setPendingSpellId(null);
                 onCloseMagicItemModal();
               }}
-              className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
+              className="dq-cmd font-dq px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/60 font-bold text-xs"
             >
-              閉じる
+              ▶ とじる
             </button>
           </div>
 
@@ -808,12 +818,12 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
 
     const gearCatalog =
       bankGearTab === 'WEAPON'
-        ? WEAPONS.filter((w) => w.tier <= 2)
+        ? SHOP_WEAPONS
         : bankGearTab === 'ARMOR'
-          ? ARMORS.filter((a) => a.tier <= 2)
+          ? SHOP_ARMORS
           : [
-              ...ATTACK_SPELLS.filter((s) => s.tier <= 2),
-              ...DEFENSE_SPELLS.filter((s) => s.tier <= 2),
+              ...SHOP_ATTACK_SPELLS,
+              ...SHOP_DEFENSE_SPELLS,
               ...FIELD_ITEMS.slice(0, 4),
             ];
 
@@ -1103,57 +1113,86 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 )}
 
                 {bankTab === 'JOB' && bp.canChangeJob && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {ALL_JOB_IDS.map((jid) => {
-                      const j = JOBS[jid];
-                      const unlocked = isJobUnlocked(current, jid);
-                      const isCur = current.jobId === jid;
-                      return (
-                        <div
-                          key={jid}
-                          className={`p-3 rounded-2xl border ${
-                            isCur
-                              ? 'border-indigo-400 bg-indigo-950/60'
-                              : unlocked
-                                ? 'border-emerald-400/60 bg-emerald-950/40'
-                                : 'border-slate-700 bg-slate-800/60 opacity-60'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-black text-sm text-white">{j.name}</span>
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-950 border border-slate-600 text-amber-300">
-                              {j.tier === 'ULTIMATE'
-                                ? '最上位'
-                                : j.tier === 'ADVANCED'
-                                  ? '上位職'
-                                  : '基本職'}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-300 mt-0.5">{j.passiveDesc}</div>
-                          <div className="text-[10px] text-slate-400 mt-1">条件: {j.unlockDesc}</div>
-                          {!isCur && unlocked && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onDispatch({
-                                  type: 'CHANGE_JOB',
-                                  playerId: current.id,
-                                  jobId: jid,
-                                })
-                              }
-                              className="mt-2 w-full py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs"
-                            >
-                              この職業に転職する
-                            </button>
-                          )}
+                  <div className="space-y-3">
+                    {(
+                      [
+                        ['基本職 (初期からも選択可能)', BASIC_JOBS],
+                        ['上級職 (Lv.4〜5以上＆前提職で解放)', ADVANCED_JOBS],
+                        ['最上位職 (Lv.7〜8以上＆上級職で解放)', ULTIMATE_JOBS],
+                      ] as const
+                    ).map(([groupTitle, jobList]) => (
+                      <div key={groupTitle} className="space-y-1.5">
+                        <div className="font-dq text-xs font-black text-amber-300 border-b border-white/20 pb-0.5">
+                          ▶ {groupTitle}
                         </div>
-                      );
-                    })}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {jobList.map((jid) => {
+                            const j = JOBS[jid];
+                            const unlocked = isJobUnlocked(current, jid);
+                            const isCur = current.jobId === jid;
+                            const isMastered = current.masteredJobs.includes(jid);
+                            return (
+                              <div
+                                key={jid}
+                                className={`p-2.5 rounded-xl border-2 flex items-start gap-2.5 ${
+                                  isCur
+                                    ? 'border-amber-400 bg-indigo-950/75'
+                                    : unlocked
+                                      ? 'border-emerald-400/70 bg-slate-900'
+                                      : 'border-slate-700 bg-slate-900/60 opacity-60'
+                                }`}
+                              >
+                                <div className="shrink-0 rounded-lg bg-slate-950 border border-white/25 p-0.5">
+                                  <CharacterPixelSprite
+                                    characterId={current.characterId}
+                                    jobId={jid}
+                                    playerColor={current.color}
+                                    size={38}
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-dq font-black text-sm text-white truncate">
+                                      {j.name}
+                                    </span>
+                                    <span className="font-dq text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-950 border border-white/30 text-amber-300 shrink-0">
+                                      {isCur ? '現在' : isMastered ? '経験済' : j.tier === 'ULTIMATE' ? '最上位' : j.tier === 'ADVANCED' ? '上級' : '基本'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-emerald-200 mt-0.5 leading-snug">
+                                    {j.passiveName}: {j.passiveDesc}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 mt-0.5">条件: {j.unlockDesc}</div>
+                                  {!isCur && unlocked && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onDispatch({
+                                          type: 'CHANGE_JOB',
+                                          playerId: current.id,
+                                          jobId: jid,
+                                        })
+                                      }
+                                      className="dq-cmd font-dq mt-1.5 w-full py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs"
+                                    >
+                                      ▶ 転職する
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
 
                 {bankTab === 'GEAR' && bp.canBuyEquipment && (
                   <div className="space-y-2">
+                    <div className="font-dq text-[11px] bg-amber-950/50 border border-amber-400/50 rounded-xl p-2 text-amber-200">
+                      ✨ SSR・URなど激レア武具は お店では買えません！宝箱・モンスター討伐・チャンス・カジノで手に入れよう！
+                    </div>
                     <div className="flex gap-1.5">
                       {(
                         [
@@ -1166,10 +1205,10 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                           key={tid}
                           type="button"
                           onClick={() => setBankGearTab(tid)}
-                          className={`px-3 py-1 rounded-xl text-xs font-black ${
+                          className={`font-dq px-3 py-1 rounded-lg text-xs font-black border ${
                             bankGearTab === tid
-                              ? 'bg-amber-400 text-slate-950'
-                              : 'bg-slate-800 text-slate-300'
+                              ? 'bg-amber-400 text-slate-950 border-white'
+                              : 'bg-slate-900 text-slate-300 border-white/30'
                           }`}
                         >
                           {lbl}
@@ -1213,7 +1252,8 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
   if (state.phase === 'SHOP_ACTION' && state.pendingShop) {
     const ctx = state.pendingShop;
     const landedTile = state.tiles[ctx.tileId];
-    const price = landedTile.basePrice ?? 250;
+    const price = getShopPurchaseCost(landedTile, current);
+    const baseShopPrice = landedTile.basePrice ?? 250;
 
     const sameAreaOwnShops =
       ctx.mode === 'INVEST_OWN' && landedTile.areaId
@@ -1269,9 +1309,18 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               )}
               {ctx.mode === 'BUY_EMPTY' && (
                 <div className="space-y-3">
-                  <div className="p-3.5 rounded-2xl bg-slate-800/90 border border-slate-700 text-center space-y-1">
-                    <div className="text-xs text-slate-300">購入価格（購入で +20EXP！）</div>
-                    <div className="text-3xl font-black text-amber-300">{price}G</div>
+                  <div className="p-3.5 rounded-xl bg-slate-900 border border-white/30 text-center space-y-1">
+                    <div className="font-dq text-xs text-slate-300">
+                      こうにゅうかかく（こうにゅうで +20EXP！）
+                    </div>
+                    <div className="font-dq text-3xl font-black text-amber-300">
+                      {price}G
+                      {price < baseShopPrice && (
+                        <span className="ml-2 text-xs text-emerald-300">
+                          (商人10%OFF! 元値{baseShopPrice}G)
+                        </span>
+                      )}
+                    </div>
                     {landedTile.areaId && (
                       <div className="text-[11px] font-bold text-sky-300">
                         [{String.fromCharCode(65 + state.areaOrder.indexOf(landedTile.areaId))}] {' '}
@@ -1287,18 +1336,18 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       onClick={() =>
                         onDispatch({ type: 'BUY_SHOP', playerId: current.id, tileId: landedTile.id })
                       }
-                      className="py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 disabled:opacity-40 text-slate-950 font-black text-sm shadow"
+                      className="dq-cmd font-dq py-3 rounded-xl bg-amber-400 hover:brightness-110 disabled:opacity-40 text-slate-950 border-2 border-white font-black text-sm shadow"
                     >
-                      購入する ({price}G)
+                      ▶ 購入する ({price}G)
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         onDispatch({ type: 'SKIP_SHOP_ACTION', playerId: current.id })
                       }
-                      className="py-3 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-black text-sm"
+                      className="dq-cmd font-dq py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/40 text-white font-black text-sm"
                     >
-                      見送る
+                      ▶ 見送る
                     </button>
                   </div>
                 </div>
@@ -1493,7 +1542,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 7. 空き地改築モーダル
+  // 7. 空き地改築モーダル（DQウィンドウ統一）
   if (state.phase === 'VACANT_BUILD' && state.pendingVacantTileId) {
     const tid = state.pendingVacantTileId;
     const facilities: VacantFacilityType[] = [
@@ -1503,14 +1552,14 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
       'GUILD_BRANCH',
     ];
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-emerald-400/70 space-y-3">
-          <h2 className="font-black text-lg text-emerald-300">
-            🏗 {state.tiles[tid]?.name} に施設を建設（+20EXP）
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window rounded-2xl border-emerald-400 max-w-md w-full p-5 space-y-3">
+          <h2 className="font-dq font-black text-lg text-emerald-300 border-b border-white/25 pb-2">
+            🏗 {state.tiles[tid]?.name} に しせつを けんせつ（+20EXP）
           </h2>
           {!isMyTurn ? (
-            <div className="py-6 text-center text-sm font-bold text-slate-300">
-              {current.name} が建設する施設を選んでいます…
+            <div className="font-dq py-6 text-center text-sm font-bold text-slate-300">
+              {current.name} が しせつを えらんでいます…
             </div>
           ) : (
             <div className="space-y-2">
@@ -1529,10 +1578,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         facilityType: f,
                       })
                     }
-                    className="w-full p-3 rounded-2xl border border-emerald-400/50 bg-slate-800 hover:bg-emerald-950/60 disabled:opacity-40 text-left flex justify-between items-center"
+                    className="dq-cmd font-dq w-full p-3 rounded-xl border-2 border-emerald-400/60 bg-slate-900 hover:bg-emerald-950/60 disabled:opacity-40 text-left flex justify-between items-center"
                   >
-                    <span className="font-black text-xs text-white">
-                      {getVacantFacilityName(f)}
+                    <span className="font-black text-xs text-white flex items-center gap-1">
+                      <span className="dq-cursor">▶</span>
+                      <span>{getVacantFacilityName(f)}</span>
                     </span>
                     <span className="font-black text-sm text-amber-300">{cost}G</span>
                   </button>
@@ -1543,9 +1593,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'SKIP_VACANT_BUILD', playerId: current.id })
                 }
-                className="w-full py-2.5 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs"
+                className="dq-cmd font-dq w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/40 text-white font-bold text-xs"
               >
-                建設しない
+                ▶ けんせつしない
               </button>
             </div>
           )}
@@ -1554,7 +1604,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 8. 武器防具屋 / 魔導書＆道具屋（現在装備比較・50%自動下取り・カテゴリタブ）
+  // 8. 町の武器・防具屋 / 魔法と道具のお店（市販品のみ・レア装備はドロップ/宝箱/カジノ案内）
   if (state.phase === 'EQUIPMENT_SHOP' && state.pendingEquipShopType) {
     const isArmory = state.pendingEquipShopType === 'ARMORY';
     const curPower = calculateCombatPower(current);
@@ -1565,26 +1615,26 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
 
     const catalog: EquipmentOrSpell[] = isArmory
       ? armoryTab === 'WEAPON'
-        ? WEAPONS
-        : ARMORS
+        ? SHOP_WEAPONS
+        : SHOP_ARMORS
       : arcaneTab === 'ATTACK_SPELL'
-        ? ATTACK_SPELLS
+        ? SHOP_ATTACK_SPELLS
         : arcaneTab === 'DEFENSE_SPELL'
-          ? DEFENSE_SPELLS
+          ? SHOP_DEFENSE_SPELLS
           : arcaneTab === 'FIELD_SPELL'
             ? FIELD_SPELLS
             : FIELD_ITEMS;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
         <div className="dq-window rounded-2xl max-w-3xl w-full p-5 space-y-3 max-h-[88vh] flex flex-col">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+          <div className="flex items-center justify-between border-b border-white/25 pb-2.5">
             <div>
-              <h2 className="font-black text-lg text-amber-300">
-                {isArmory ? '🗡 伝説の武器・防具屋' : '📖 禁忌の魔導書 ＆ 道具屋'}
+              <h2 className="font-dq font-black text-lg text-amber-300">
+                {isArmory ? '🗡 町の武器・防具屋' : '📖 魔法と道具のお店'}
               </h2>
               <div className="text-xs text-slate-300 font-bold">
-                所持金: <span className="text-amber-300 font-black">{current.cash.toLocaleString()}G</span>
+                所持金: <span className="font-dq text-amber-300 font-black">{current.cash.toLocaleString()}G</span>
                 <span className="ml-2 text-emerald-300">（※旧装備は50%で自動下取り・差額で購入OK）</span>
               </div>
             </div>
@@ -1594,17 +1644,21 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'CLOSE_EQUIPMENT_SHOP', playerId: current.id })
                 }
-                className="px-4 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-black text-xs"
+                className="dq-cmd font-dq px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/60 text-white font-black text-xs"
               >
-                店を出る
+                ▶ みせを でる
               </button>
             )}
           </div>
 
+          <div className="font-dq text-[11px] bg-amber-950/45 border border-amber-400/50 rounded-xl px-3 py-1.5 text-amber-200">
+            ✨ 伝説の激レア武具・呪文（SR特別品 / SSR / UR）は非売品です！ 宝箱・モンスター討伐・チャンス・カジノで手に入れよう！
+          </div>
+
           {/* 現在の装備サマリー固定バー */}
-          <div className="bg-slate-950/80 border border-slate-700 rounded-2xl px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
-            <div className="font-black text-amber-300">
-              現在の戦闘力: ⚔{curPower}
+          <div className="bg-slate-900 border border-white/30 rounded-xl px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+            <div className="font-dq font-black text-amber-300">
+              げんざいの戦闘力: ⚔{curPower}
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-slate-300">
               {isArmory ? (
@@ -1622,8 +1676,8 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
           </div>
 
           {!isMyTurn ? (
-            <div className="py-8 text-center text-sm font-bold text-slate-300">
-              {current.name} が品定めをしています…
+            <div className="font-dq py-8 text-center text-sm font-bold text-slate-300">
+              {current.name} が しなさだめを しています…
             </div>
           ) : (
             <>
@@ -1636,18 +1690,18 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 {isArmory
                   ? (
                       [
-                        ['WEAPON', `🗡 武器 (${WEAPONS.length})`],
-                        ['ARMOR', `🛡 防具 (${ARMORS.length})`],
+                        ['WEAPON', `🗡 武器 (${SHOP_WEAPONS.length})`],
+                        ['ARMOR', `🛡 防具 (${SHOP_ARMORS.length})`],
                       ] as const
                     ).map(([id, label]) => (
                       <button
                         key={id}
                         type="button"
                         onClick={() => setArmoryTab(id)}
-                        className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition ${
+                        className={`font-dq px-3.5 py-1.5 rounded-lg text-xs font-black border transition ${
                           armoryTab === id
-                            ? 'bg-amber-400 text-slate-950 shadow'
-                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            ? 'bg-amber-400 text-slate-950 border-white shadow'
+                            : 'bg-slate-900 text-slate-300 border-white/30 hover:bg-slate-800'
                         }`}
                       >
                         {label}
@@ -1655,8 +1709,8 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                     ))
                   : (
                       [
-                        ['ATTACK_SPELL', `🔥 攻撃魔法 (${ATTACK_SPELLS.length})`],
-                        ['DEFENSE_SPELL', `🔮 防御魔法 (${DEFENSE_SPELLS.length})`],
+                        ['ATTACK_SPELL', `🔥 攻撃魔法 (${SHOP_ATTACK_SPELLS.length})`],
+                        ['DEFENSE_SPELL', `🔮 防御魔法 (${SHOP_DEFENSE_SPELLS.length})`],
                         ['FIELD_SPELL', `✨ フィールド魔法 (${FIELD_SPELLS.length})`],
                         ['FIELD_ITEM', `🎒 道具 (${FIELD_ITEMS.length})`],
                       ] as const
@@ -1665,10 +1719,10 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         key={id}
                         type="button"
                         onClick={() => setArcaneTab(id)}
-                        className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black transition ${
+                        className={`font-dq shrink-0 px-3 py-1.5 rounded-lg text-xs font-black border transition ${
                           arcaneTab === id
-                            ? 'bg-amber-400 text-slate-950 shadow'
-                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            ? 'bg-amber-400 text-slate-950 border-white shadow'
+                            : 'bg-slate-900 text-slate-300 border-white/30 hover:bg-slate-800'
                         }`}
                       >
                         {label}

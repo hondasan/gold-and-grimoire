@@ -1,4 +1,4 @@
-import { ARMORS, WEAPONS } from '../data/items';
+import { SHOP_ARMORS, SHOP_WEAPONS } from '../data/items';
 import { ALL_JOB_IDS, isJobUnlocked } from '../data/jobs';
 import { GameState } from '../types/game';
 import { getBranchPreviewTargets } from './board';
@@ -111,7 +111,7 @@ export function getActionHint(state: GameState, playerId: string | null): string
   if (state.phase === 'EQUIPMENT_SHOP') {
     const isArmory = state.pendingEquipShopType === 'ARMORY';
     if (isArmory) {
-      const hasUpgrade = [...WEAPONS, ...ARMORS].some((item) => {
+      const hasUpgrade = [...SHOP_WEAPONS, ...SHOP_ARMORS].some((item) => {
         const pv = previewEquipmentPurchase(player, item.id);
         return pv.verdict === 'UPGRADE' && player.cash >= pv.netCost;
       });

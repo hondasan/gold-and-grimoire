@@ -222,19 +222,37 @@ class SoundEngine {
   }
 
   playLevelUp() {
-    // レトロ王道レベルアップファンファーレ
+    // レトロ王道レベルアップファンファーレ（豪華3和音＋上昇アルペジオ）
     const melody: [number, number, number][] = [
-      [523.25, 0.09, 0],
-      [523.25, 0.09, 0.1],
-      [523.25, 0.09, 0.2],
-      [659.25, 0.14, 0.32],
-      [587.33, 0.11, 0.48],
-      [659.25, 0.11, 0.61],
-      [783.99, 0.42, 0.74],
+      [523.25, 0.085, 0],
+      [523.25, 0.085, 0.095],
+      [523.25, 0.085, 0.19],
+      [659.25, 0.13, 0.31],
+      [587.33, 0.11, 0.46],
+      [659.25, 0.11, 0.59],
+      [783.99, 0.14, 0.72],
+      [1046.5, 0.48, 0.86],
+    ];
+    melody.forEach(([freq, dur, delay]) => {
+      this.playTone(freq, dur, 'square', 0.085, delay);
+      this.playTone(freq * 0.5, dur, 'triangle', 0.1, delay);
+    });
+  }
+
+  playBigCelebration() {
+    // 転職・独占・王宮進化・激レア武具獲得時の豪華祝祭ファンファーレ
+    const melody: [number, number, number][] = [
+      [523.25, 0.08, 0],
+      [659.25, 0.08, 0.085],
+      [783.99, 0.08, 0.17],
+      [1046.5, 0.18, 0.26],
+      [987.77, 0.1, 0.46],
+      [1046.5, 0.1, 0.57],
+      [1318.51, 0.46, 0.69],
     ];
     melody.forEach(([freq, dur, delay]) => {
       this.playTone(freq, dur, 'square', 0.08, delay);
-      this.playTone(freq / 2, dur, 'triangle', 0.09, delay);
+      this.playTone(freq * 0.75, dur, 'triangle', 0.08, delay);
     });
   }
 
@@ -265,9 +283,14 @@ class SoundEngine {
         break;
       case 'LEVEL_UP':
       case 'BLOOD_AWAKENING':
-      case 'JOB_CHANGED':
       case 'GAME_WON':
         this.playLevelUp();
+        break;
+      case 'JOB_CHANGED':
+      case 'AREA_MONOPOLY':
+      case 'SHOP_ROYAL_EVOLVE':
+      case 'RARE_LOOT':
+        this.playBigCelebration();
         break;
       case 'BATTLE_START':
       case 'BATTLE_CLASH':

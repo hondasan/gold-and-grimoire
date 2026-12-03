@@ -5,11 +5,12 @@ import {
   distributeDividends,
   getChainMultiplier,
   getShopFee,
+  getShopPurchaseCost,
   previewInvestImpact,
   recalculateAllAreas,
   sellStockShares,
 } from '../economy';
-import { createInitialGameState } from '../reducer';
+import { createInitialGameState, reduceGameState } from '../reducer';
 import { useFieldSpell } from '../rpg';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
 
@@ -147,5 +148,79 @@ describe('Economy & Stock System', () => {
     const preview = previewInvestImpact(state, 'nw1', 200, 'p1');
     expect(preview.newFee).toBeGreaterThan(preview.oldFee);
     expect(preview.newStockPrice).toBeGreaterThanOrEqual(preview.oldStockPrice);
+  });
+
+  it('allows selling 1 share at a time during liquidation, blocks premature bankruptcy, and pays dividends on settle', () => {
+    let state = makeTestState();
+    const areaId = 'area_dawn';
+    const unit = state.areas[areaId].stockPrice;
+    state.players[0] = { ...state.players[0], cash: 50, stocks: { [areaId]: 10 } };
+    state.players[2] = { ...state.players[2], stocks: { [areaId]: 10 } };
+    state = {
+      ...state,
+      phase: 'LIQUIDATION',
+      liquidation: {
+        playerId: 'p1',
+        owedAmount: 100,
+        creditorId: 'p2',
+        reason: 'テスト買い物料',
+        sourceAreaId: areaId,
+        postAction: 'TURN_END',
+      },
+    };
+
+    // 資産が残っているので未完済のまま破産確定できない
+    const blocked = reduceGameState(state, { type: 'LIQUIDATE_CONFIRM', playerId: 'p1' });
+    expect(blocked.state.phase).toBe('LIQUIDATION');
+    expect(blocked.state.players[0].isEliminated).toBe(false);
+
+    // 1株だけ売却
+    const afterOne = reduceGameState(state, {
+      type: 'LIQUIDATE_SELL_STOCK',
+      playerId: 'p1',
+      areaId,
+      shares: 1,
+    });
+    expect(afterOne.state.players[0].stocks[areaId]).toBe(9);
+    expect(afterOne.state.players[0].cash).toBe(50 + unit);
+
+    // 必要株数を追加で売って支払い確定 → 完済し、p3（株主）へ相乗り配当が発生
+    let cur = afterOne.state;
+    while (cur.players[0].cash < 100) {
+      cur = reduceGameState(cur, {
+        type: 'LIQUIDATE_SELL_STOCK',
+        playerId: 'p1',
+        areaId,
+        shares: 1,
+      }).state;
+    }
+    const p3CashBefore = cur.players[2].cash;
+    const settled = reduceGameState(cur, { type: 'LIQUIDATE_CONFIRM', playerId: 'p1' });
+    expect(settled.state.liquidation).toBeNull();
+    expect(settled.state.players[2].cash).toBeGreaterThan(p3CashBefore);
+  });
+
+  it('applies MERCHANT discounts/dividend bonus, SUPERSTAR fee bonus, and decays tradeDelta over rounds', () => {
+    let state = makeTestState();
+    state.players[0] = { ...state.players[0], jobId: 'MERCHANT', stocks: { area_dawn: 10 } };
+    state.players[1] = { ...state.players[1], jobId: 'SUPERSTAR' };
+    state.tiles.nw1 = { ...state.tiles.nw1, ownerId: 'p2', shopValue: 500 };
+
+    // 商人 10%OFF
+    expect(getShopPurchaseCost(state.tiles.nw1, state.players[0])).toBe(
+      Math.floor((state.tiles.nw1.basePrice ?? 250) * 0.9),
+    );
+
+    // スーパースター買い物料 +15%
+    const superstarFee = getShopFee(state, state.tiles.nw1, 1500);
+    state.players[1] = { ...state.players[1], jobId: 'WARRIOR' };
+    const normalFee = getShopFee(state, state.tiles.nw1, 1500);
+    expect(superstarFee).toBeGreaterThan(normalFee);
+
+    // tradeDelta はラウンド一周（currentPlayerIndex が 0 に戻る）で自然減衰する
+    state.areas.area_dawn = { ...state.areas.area_dawn, tradeDelta: 4 };
+    state = { ...state, currentPlayerIndex: 3, phase: 'TURN_END' };
+    const nextRound = reduceGameState(state, { type: 'END_TURN', playerId: 'p4' });
+    expect(nextRound.state.areas.area_dawn.tradeDelta).toBe(3);
   });
 });

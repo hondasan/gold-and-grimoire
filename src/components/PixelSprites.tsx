@@ -142,7 +142,7 @@ export interface CharacterPixelSpriteProps {
 
 /**
  * 16x18 ドラクエ風ドット絵キャラスプライト
- * キャラ固有(髪型/髪色) × プレイヤーカラー(青/赤/緑/金) × 職業(10種＋魔王) を合成描画
+ * キャラ固有(髪型/髪色) × プレイヤーカラー(青/赤/緑/金) × 職業(18種＋魔王) を合成描画
  */
 export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
   characterId,
@@ -158,10 +158,6 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
   const pDark = darkenHex(pCol, 0.68);
 
   // 16x18 ベースグリッド組み立て
-  // 文字キー:
-  // O: 黒縁取り, H: 髪, h: 髪影, S: 肌, s: 肌影, E: 目
-  // C: プレイヤーカラー主, c: プレイヤーカラー影, G: 金装飾, W: 白/銀, I: 鉄/鎧, L: 茶革
-  // R: 赤アクセント, B: 武器刃/杖宝玉, P: 木柄
   const grid: string[][] = Array.from({ length: 18 }, () => Array(16).fill('.'));
   const put = (x: number, y: number, ch: string) => {
     if (x >= 0 && x < 16 && y >= 0 && y < 18) grid[y][x] = ch;
@@ -172,9 +168,21 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     }
   };
 
-  // 1) 基本体＋足（職業別に鎧・ローブ・軽装切替）
-  const isRobeJob = jobId === 'MAGE' || jobId === 'PRIEST' || jobId === 'SAGE' || jobId === 'BISHOP';
-  const isHeavyArmor = jobId === 'WARRIOR' || jobId === 'KNIGHT' || jobId === 'HERO';
+  // 1) 基本体＋足（職業別にローブ・重鎧・道着・豪華衣装・軽装を切替）
+  const isRobeJob =
+    jobId === 'MAGE' ||
+    jobId === 'PRIEST' ||
+    jobId === 'SAGE' ||
+    jobId === 'BISHOP' ||
+    jobId === 'DRUID';
+  const isHeavyArmor =
+    jobId === 'WARRIOR' ||
+    jobId === 'KNIGHT' ||
+    jobId === 'HERO' ||
+    jobId === 'PALADIN' ||
+    jobId === 'ARMAMENTALIST';
+  const isMartialJob = jobId === 'MARTIAL_ARTIST' || jobId === 'GODHAND';
+  const isShowyJob = jobId === 'GADABOUT' || jobId === 'SUPERSTAR';
 
   // 頭部土台 (y=4..10)
   drawRow(4, 4, 'OOOOOOOO');
@@ -297,28 +305,97 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     drawRow(2, 4, 'OGGGGGGO');
     drawRow(3, 3, 'OGGBBBBGGO');
     drawRow(4, 3, 'OHGGGGGGHO');
+  } else if (jobId === 'MARTIAL_ARTIST') {
+    // ハチマキ＆結び目
+    drawRow(3, 3, 'ORRRRRRRRO');
+    drawRow(4, 3, 'ORRRRRRRRO');
+    put(13, 3, 'R');
+    put(14, 4, 'R');
+  } else if (jobId === 'MERCHANT') {
+    // 羽根つき緑の商人ベレー帽
+    drawRow(1, 10, 'WW');
+    drawRow(2, 4, 'OGGGGGGO');
+    drawRow(3, 3, 'OCCCCCCCCO');
+    drawRow(4, 3, 'OCCGGGGCCO');
+  } else if (jobId === 'GADABOUT') {
+    // 遊び人ウサ耳＆ピエロ帽
+    drawRow(0, 4, 'OO....OO');
+    drawRow(1, 4, 'OYO..OYO');
+    drawRow(2, 4, 'OYO..OYO');
+    drawRow(3, 3, 'OYYGYYGYYO');
+    drawRow(4, 3, 'OCCYYYYCCO');
+  } else if (jobId === 'ARMAMENTALIST') {
+    // 魔法戦士の魔導サーキュレット＆羽根兜
+    drawRow(1, 4, 'OB....BO');
+    drawRow(2, 4, 'OBCCCCBO');
+    drawRow(3, 3, 'OICBBBBICO');
+    drawRow(4, 3, 'OIIWWWWIIO');
+  } else if (jobId === 'PALADIN') {
+    // パラディンの純白聖騎士ヘルム
+    drawRow(0, 6, 'OGGO');
+    drawRow(1, 5, 'OWWWWO');
+    drawRow(2, 4, 'OWWWWWWO');
+    drawRow(3, 3, 'OWWGWWGWWO');
+    drawRow(4, 3, 'OWWBBBBWWO');
+  } else if (jobId === 'SUPERSTAR') {
+    // スーパースターの煌びやかスタークラウン
+    drawRow(1, 5, 'OG.YY.GO');
+    drawRow(2, 4, 'OGGGGGGO');
+    drawRow(3, 3, 'OYGWWWWGYO');
+  } else if (jobId === 'GODHAND') {
+    // ゴッドハンドの黄金闘気＋王冠鉢巻
+    drawRow(0, 3, 'G.G..G.G');
+    drawRow(1, 5, 'OG..GO');
+    drawRow(2, 4, 'OGGGGGGO');
+    drawRow(3, 3, 'ORRGGGGRRO');
+    drawRow(4, 3, 'ORRRRRRRRO');
+  } else if (jobId === 'DRUID') {
+    // 天地雷鳴士の神官烏帽子＆精霊宝冠
+    drawRow(0, 6, 'OVVO');
+    drawRow(1, 5, 'OGVVGO');
+    drawRow(2, 4, 'OVVGGVVO');
+    drawRow(3, 3, 'OWGGGGGGWO');
+    drawRow(4, 3, 'OVVBBBBVVO');
   }
 
   // 3) 胴体＆マント（プレイヤーカラー C / c で誰が見てもわかる！）
   if (isRobeJob) {
     drawRow(11, 3, 'OCCCCCCCCO');
-    drawRow(12, 2, 'OCcGGGGcCCO');
-    drawRow(13, 2, 'OCCCCGCCCCO');
-    drawRow(14, 3, 'OCCCcGcCCCO');
+    drawRow(12, 2, jobId === 'DRUID' ? 'OVVGGGGVVO' : 'OCcGGGGcCCO');
+    drawRow(13, 2, jobId === 'DRUID' ? 'OVVVGGVVVVO' : 'OCCCCGCCCCO');
+    drawRow(14, 3, jobId === 'DRUID' ? 'OWWVGGVVWO' : 'OCCCcGcCCCO');
     drawRow(15, 3, 'OCCCCCCCCO');
     drawRow(16, 4, 'OLL..LLO');
     drawRow(17, 4, 'OOO..OOO');
   } else if (isHeavyArmor) {
-    drawRow(11, 2, 'OIIICCCCIIIO');
-    drawRow(12, 2, 'OICCCCCCCICO');
-    drawRow(13, 3, 'OIGGGGGGO');
+    drawRow(11, 2, jobId === 'PALADIN' ? 'OWWWCCCCWWWO' : 'OIIICCCCIIIO');
+    drawRow(12, 2, jobId === 'PALADIN' ? 'OWCCCCCCCCWO' : 'OICCCCCCCICO');
+    drawRow(13, 3, jobId === 'ARMAMENTALIST' ? 'OBBGGGGBBO' : 'OIGGGGGGO');
     drawRow(14, 3, 'OICcCCcCO');
     drawRow(15, 4, 'OII..IIO');
     drawRow(16, 4, 'OLL..LLO');
     drawRow(17, 4, 'OOO..OOO');
+  } else if (isMartialJob) {
+    // 道着＆黒帯／黄金帯
+    drawRow(11, 3, 'OCCCCCCCCO');
+    drawRow(12, 3, jobId === 'GODHAND' ? 'ORRGGGGGRRO' : 'OCCRLLRCCO');
+    drawRow(13, 3, jobId === 'GODHAND' ? 'OGGGGGGGGO' : 'OCCCCCCCCO');
+    drawRow(14, 4, 'OCCO..OCCO');
+    drawRow(15, 4, 'OCCC..CCCO');
+    drawRow(16, 4, 'OWW....WWO');
+    drawRow(17, 4, 'OOO....OOO');
+  } else if (isShowyJob) {
+    // 華やかな衣装＆リボン
+    drawRow(11, 3, 'OYYCCCCYYO');
+    drawRow(12, 2, 'OGYYYYGGGGYO');
+    drawRow(13, 3, 'OCCCCCCCCO');
+    drawRow(14, 4, 'OYYG..GYYO');
+    drawRow(15, 4, 'OLL....LLO');
+    drawRow(16, 4, 'OLL....LLO');
+    drawRow(17, 4, 'OOO....OOO');
   } else {
     drawRow(11, 3, 'OCCCCCCCCO');
-    drawRow(12, 3, 'OCCLLLLCCO');
+    drawRow(12, 3, jobId === 'MERCHANT' ? 'OCCGGGGCCO' : 'OCCLLLLCCO');
     drawRow(13, 3, 'OCCGLLGCCO');
     drawRow(14, 4, 'OCCCCCCCO');
     drawRow(15, 4, 'OLL..LLO');
@@ -337,27 +414,52 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
   }
 
   // 4) 右手(画面右側 x=13..15)＆左手(x=0..2)の職業武器・盾
-  if (jobId === 'WARRIOR' || jobId === 'KNIGHT' || jobId === 'HERO') {
-    // 右手に剣・左手に盾(KNIGHT/HERO)
-    put(14, 6, 'O');
-    put(14, 7, 'W');
-    put(14, 8, 'W');
-    put(14, 9, 'W');
-    put(14, 10, 'W');
+  if (
+    jobId === 'WARRIOR' ||
+    jobId === 'KNIGHT' ||
+    jobId === 'HERO' ||
+    jobId === 'ARMAMENTALIST' ||
+    jobId === 'PALADIN'
+  ) {
+    // 右手に剣/魔法剣/聖槍・左手に盾
+    const bladeCh = jobId === 'ARMAMENTALIST' ? 'B' : 'W';
+    put(14, 5, jobId === 'PALADIN' ? 'O' : '.');
+    put(14, 6, jobId === 'PALADIN' ? 'W' : 'O');
+    put(14, 7, bladeCh);
+    put(14, 8, bladeCh);
+    put(14, 9, bladeCh);
+    put(14, 10, bladeCh);
     put(13, 11, 'G');
     put(14, 11, 'G');
     put(15, 11, 'G');
     put(14, 12, 'P');
-    if (jobId === 'KNIGHT' || jobId === 'HERO') {
+    if (jobId === 'KNIGHT' || jobId === 'HERO' || jobId === 'PALADIN') {
       drawRow(10, 0, 'OWWO');
-      drawRow(11, 0, 'OGCO');
-      drawRow(12, 0, 'OCCO');
+      drawRow(11, 0, jobId === 'PALADIN' ? 'OGWO' : 'OGCO');
+      drawRow(12, 0, jobId === 'PALADIN' ? 'OWGO' : 'OCCO');
       drawRow(13, 0, 'OGGO');
     }
-  } else if (jobId === 'MAGE' || jobId === 'PRIEST' || jobId === 'SAGE' || jobId === 'BISHOP') {
-    // 魔導杖・聖杖
+  } else if (
+    jobId === 'MAGE' ||
+    jobId === 'PRIEST' ||
+    jobId === 'SAGE' ||
+    jobId === 'BISHOP' ||
+    jobId === 'DRUID' ||
+    jobId === 'SUPERSTAR'
+  ) {
+    // 魔導杖・聖杖・精霊宝珠・スターステッキ
     put(14, 5, 'O');
-    put(14, 6, jobId === 'PRIEST' || jobId === 'BISHOP' ? 'G' : 'B');
+    put(
+      14,
+      6,
+      jobId === 'PRIEST' || jobId === 'BISHOP'
+        ? 'G'
+        : jobId === 'SUPERSTAR'
+          ? 'Y'
+          : jobId === 'DRUID'
+            ? 'V'
+            : 'B',
+    );
     put(13, 6, 'G');
     put(15, 6, 'G');
     put(14, 7, 'G');
@@ -375,6 +477,27 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
       put(1, 10, 'W');
       put(1, 11, 'G');
     }
+  } else if (jobId === 'MARTIAL_ARTIST' || jobId === 'GODHAND') {
+    // 鉄のツメ / 黄金ナックル
+    const fistCh = jobId === 'GODHAND' ? 'G' : 'I';
+    drawRow(11, 13, `${fistCh}${fistCh}`);
+    drawRow(12, 13, `W${fistCh}`);
+    drawRow(11, 1, `${fistCh}${fistCh}`);
+    drawRow(12, 1, `${fistCh}W`);
+  } else if (jobId === 'MERCHANT') {
+    // そろばん＆金貨袋
+    drawRow(11, 13, 'GG');
+    drawRow(12, 13, 'GG');
+    drawRow(11, 0, 'PPP');
+    drawRow(12, 0, 'GGG');
+  } else if (jobId === 'GADABOUT') {
+    // ポンポン/ステッキ
+    put(14, 9, 'Y');
+    put(13, 10, 'Y');
+    put(15, 10, 'G');
+    put(14, 11, 'P');
+    put(1, 10, 'Y');
+    put(0, 11, 'G');
   }
 
   const palette: Record<string, string> = {
@@ -393,6 +516,8 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     R: '#ef4444',
     B: '#38bdf8',
     P: '#92400e',
+    Y: '#ec4899',
+    V: '#7c3aed',
   };
 
   const rows = grid.map((r) => r.join(''));
@@ -678,6 +803,10 @@ const MONSTER_TEMPLATES: Record<string, MonsterTemplate> = {
   m_ancient_dragon: {
     rows: DRAGON_ROWS,
     palette: { O: '#090d16', A: '#15803d', C: '#facc15', E: '#ef4444', W: '#ffffff' },
+  },
+  m_dragon_lord_purple: {
+    rows: DRAGON_ROWS,
+    palette: { O: '#090d16', A: '#7e22ce', C: '#a855f7', E: '#facc15', W: '#f8fafc' },
   },
 };
 

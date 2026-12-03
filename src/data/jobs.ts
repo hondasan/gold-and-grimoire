@@ -65,6 +65,54 @@ export const JOBS: Record<JobId, JobDefinition> = {
     },
     unlockDesc: '初期選択可能',
   },
+  MARTIAL_ARTIST: {
+    id: 'MARTIAL_ARTIST',
+    name: '武闘家',
+    tier: 'BASIC',
+    description: '素早い身のこなしと鋭い一撃で会心を連発する格闘職。',
+    passiveName: '会心の一撃',
+    passiveDesc: '物理ダメ +10%・会心率 +15%・素早さ判定 +10%',
+    growthRanges: {
+      hp: [9, 14],
+      at: [4, 6],
+      df: [1, 3],
+      mg: [0, 1],
+      sp: [4, 7],
+    },
+    unlockDesc: '初期選択可能',
+  },
+  MERCHANT: {
+    id: 'MERCHANT',
+    name: '商人',
+    tier: 'BASIC',
+    description: '商売の達人。店舗購入と増資を安く抑え、配当も伸ばす経済職。',
+    passiveName: '目利きの商才',
+    passiveDesc: '店舗購入・増資 10%OFF ＆ 相乗り配当受取額 +20%',
+    growthRanges: {
+      hp: [8, 13],
+      at: [2, 4],
+      df: [2, 4],
+      mg: [1, 3],
+      sp: [2, 4],
+    },
+    unlockDesc: '初期選択可能',
+  },
+  GADABOUT: {
+    id: 'GADABOUT',
+    name: '遊び人',
+    tier: 'BASIC',
+    description: '運任せだが爆発力あり！レア装備やカジノ大勝に強い異色の道化職。',
+    passiveName: 'きまぐれラック',
+    passiveDesc: 'カジノ払戻 1.3倍・レアドロップ率UP・時々幸運イベント',
+    growthRanges: {
+      hp: [7, 12],
+      at: [1, 4],
+      df: [1, 3],
+      mg: [2, 4],
+      sp: [3, 6],
+    },
+    unlockDesc: '初期選択可能（Lv4で賢者・スーパースターへの近道！）',
+  },
   KNIGHT: {
     id: 'KNIGHT',
     name: 'ナイト',
@@ -79,7 +127,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
       mg: [1, 3],
       sp: [1, 3],
     },
-    unlockDesc: '戦士でLv4以上（または戦士を習得）',
+    unlockDesc: 'Lv4以上 かつ 戦士を経験',
   },
   BATTLEMASTER: {
     id: 'BATTLEMASTER',
@@ -87,7 +135,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'ADVANCED',
     description: '攻撃に特化した上級職。力強い一撃で敵を倒す。',
     passiveName: '渾身の一撃',
-    passiveDesc: '通常攻撃・必殺技のダメージ +20%＆撃破時HP15%回復',
+    passiveDesc: '通常攻撃・必殺技のダメージ +20% ＆ 撃破時HP15%回復',
     growthRanges: {
       hp: [12, 18],
       at: [5, 8],
@@ -95,7 +143,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
       mg: [0, 2],
       sp: [2, 5],
     },
-    unlockDesc: 'Lv5以上 かつ 戦士または盗賊を経験',
+    unlockDesc: 'Lv5以上 かつ 戦士／武闘家／盗賊のいずれかを経験',
   },
   SAGE: {
     id: 'SAGE',
@@ -111,7 +159,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
       mg: [5, 9],
       sp: [2, 4],
     },
-    unlockDesc: 'Lv4以上 かつ 魔法使いまたは僧侶を経験',
+    unlockDesc: 'Lv4以上 かつ 魔法使い／僧侶／遊び人のいずれかを経験',
   },
   NINJA: {
     id: 'NINJA',
@@ -119,7 +167,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'ADVANCED',
     description: '極限の素早さで相手より先に動く隠密職。',
     passiveName: '影分身',
-    passiveDesc: '素早さ判定+20% ＆ 逃走/先制で優位',
+    passiveDesc: '素早さ判定 +20% ＆ 逃走/先制で優位',
     growthRanges: {
       hp: [9, 15],
       at: [3, 6],
@@ -145,6 +193,54 @@ export const JOBS: Record<JobId, JobDefinition> = {
     },
     unlockDesc: 'Lv4以上 かつ 僧侶を経験',
   },
+  ARMAMENTALIST: {
+    id: 'ARMAMENTALIST',
+    name: '魔法戦士',
+    tier: 'ADVANCED',
+    description: '剣と魔法の力を融合させ、物理も呪文も高水準でこなす万能騎士。',
+    passiveName: 'フォース剣技',
+    passiveDesc: '通常攻撃・必殺技・攻撃/フィールド魔法すべて +15%',
+    growthRanges: {
+      hp: [11, 17],
+      at: [4, 7],
+      df: [3, 5],
+      mg: [4, 7],
+      sp: [2, 5],
+    },
+    unlockDesc: 'Lv4以上 かつ 戦士または魔法使いを経験',
+  },
+  PALADIN: {
+    id: 'PALADIN',
+    name: 'パラディン',
+    tier: 'ADVANCED',
+    description: '聖なる慈愛と鋼の肉体であらゆる攻撃を受け止める守護騎士。',
+    passiveName: 'はくあいの盾',
+    passiveDesc: 'すべての被ダメ -15% ＆ 毎ターン開始時HP10%回復',
+    growthRanges: {
+      hp: [15, 23],
+      at: [3, 5],
+      df: [5, 8],
+      mg: [2, 5],
+      sp: [1, 3],
+    },
+    unlockDesc: 'Lv5以上 かつ 武闘家／僧侶／ナイトのいずれかを経験',
+  },
+  SUPERSTAR: {
+    id: 'SUPERSTAR',
+    name: 'スーパースター',
+    tier: 'ADVANCED',
+    description: '輝くオーラで客を引き寄せ、店の売上もサラリーも底上げする人気者。',
+    passiveName: 'ミリオンスマイル',
+    passiveDesc: '自店舗の買い物料 +15% ＆ 銀行サラリー +10%',
+    growthRanges: {
+      hp: [10, 16],
+      at: [2, 4],
+      df: [3, 5],
+      mg: [3, 6],
+      sp: [4, 7],
+    },
+    unlockDesc: 'Lv4以上 かつ 遊び人または商人を経験',
+  },
   HERO: {
     id: 'HERO',
     name: '勇者',
@@ -159,12 +255,66 @@ export const JOBS: Record<JobId, JobDefinition> = {
       mg: [4, 7],
       sp: [4, 7],
     },
-    unlockDesc: 'Lv8以上 かつ 上位職を1つ以上経験',
+    unlockDesc: 'Lv8以上 かつ 上級職を1つ以上経験',
+  },
+  GODHAND: {
+    id: 'GODHAND',
+    name: 'ゴッドハンド',
+    tier: 'ULTIMATE',
+    description: '拳を極めし伝説の闘神。圧倒的な物理破壊力と会心連撃を誇る。',
+    passiveName: '神の鉄拳',
+    passiveDesc: '物理与ダメ +25%・会心率 +20%・撃破時HP20%回復',
+    growthRanges: {
+      hp: [16, 25],
+      at: [6, 9],
+      df: [4, 7],
+      mg: [1, 3],
+      sp: [5, 8],
+    },
+    unlockDesc: 'Lv7以上 かつ バトルマスター／パラディン／武闘家のいずれかを経験',
+  },
+  DRUID: {
+    id: 'DRUID',
+    name: '天地雷鳴士',
+    tier: 'ULTIMATE',
+    description: '天地の精霊を操る大魔導の頂点。究極呪文と経済眼を併せ持つ。',
+    passiveName: '天地招来',
+    passiveDesc: 'バトル/フィールド魔法威力 +35% ＆ 株購入5%割引',
+    growthRanges: {
+      hp: [11, 18],
+      at: [2, 4],
+      df: [3, 6],
+      mg: [6, 10],
+      sp: [4, 7],
+    },
+    unlockDesc: 'Lv7以上 かつ 賢者／魔法戦士／ビショップのいずれかを経験',
   },
 };
 
-export const BASIC_JOBS: JobId[] = ['WARRIOR', 'MAGE', 'THIEF', 'PRIEST'];
-export const ALL_JOB_IDS: JobId[] = Object.keys(JOBS) as JobId[];
+export const BASIC_JOBS: JobId[] = [
+  'WARRIOR',
+  'MAGE',
+  'THIEF',
+  'PRIEST',
+  'MARTIAL_ARTIST',
+  'MERCHANT',
+  'GADABOUT',
+];
+
+export const ADVANCED_JOBS: JobId[] = [
+  'KNIGHT',
+  'BATTLEMASTER',
+  'SAGE',
+  'NINJA',
+  'BISHOP',
+  'ARMAMENTALIST',
+  'PALADIN',
+  'SUPERSTAR',
+];
+
+export const ULTIMATE_JOBS: JobId[] = ['HERO', 'GODHAND', 'DRUID'];
+
+export const ALL_JOB_IDS: JobId[] = [...BASIC_JOBS, ...ADVANCED_JOBS, ...ULTIMATE_JOBS];
 
 export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
   const mastered = new Set<JobId>([...player.masteredJobs, player.jobId]);
@@ -173,22 +323,48 @@ export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
     case 'MAGE':
     case 'THIEF':
     case 'PRIEST':
+    case 'MARTIAL_ARTIST':
+    case 'MERCHANT':
+    case 'GADABOUT':
       return true;
     case 'KNIGHT':
       return player.level >= 4 && mastered.has('WARRIOR');
     case 'BATTLEMASTER':
-      return player.level >= 5 && (mastered.has('WARRIOR') || mastered.has('THIEF'));
+      return (
+        player.level >= 5 &&
+        (mastered.has('WARRIOR') || mastered.has('MARTIAL_ARTIST') || mastered.has('THIEF'))
+      );
     case 'SAGE':
-      return player.level >= 4 && (mastered.has('MAGE') || mastered.has('PRIEST'));
+      return (
+        player.level >= 4 &&
+        (mastered.has('MAGE') || mastered.has('PRIEST') || mastered.has('GADABOUT'))
+      );
     case 'NINJA':
       return player.level >= 4 && mastered.has('THIEF');
     case 'BISHOP':
       return player.level >= 4 && mastered.has('PRIEST');
-    case 'HERO': {
-      const hasAdvanced = (['KNIGHT', 'BATTLEMASTER', 'SAGE', 'NINJA', 'BISHOP'] as JobId[]).some((j) =>
-        mastered.has(j),
+    case 'ARMAMENTALIST':
+      return player.level >= 4 && (mastered.has('WARRIOR') || mastered.has('MAGE'));
+    case 'PALADIN':
+      return (
+        player.level >= 5 &&
+        (mastered.has('MARTIAL_ARTIST') || mastered.has('PRIEST') || mastered.has('KNIGHT'))
       );
+    case 'SUPERSTAR':
+      return player.level >= 4 && (mastered.has('GADABOUT') || mastered.has('MERCHANT'));
+    case 'HERO': {
+      const hasAdvanced = ADVANCED_JOBS.some((j) => mastered.has(j));
       return player.level >= 8 && hasAdvanced;
     }
+    case 'GODHAND':
+      return (
+        player.level >= 7 &&
+        (mastered.has('BATTLEMASTER') || mastered.has('PALADIN') || mastered.has('MARTIAL_ARTIST'))
+      );
+    case 'DRUID':
+      return (
+        player.level >= 7 &&
+        (mastered.has('SAGE') || mastered.has('ARMAMENTALIST') || mastered.has('BISHOP'))
+      );
   }
 }

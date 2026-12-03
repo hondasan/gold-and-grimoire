@@ -304,11 +304,13 @@ export const BoardView: React.FC<BoardViewProps> = ({
     if (!el) return;
     const w = el.clientWidth;
     const h = el.clientHeight;
-    const fit = Math.min(w / (W + 30), h / (H + 30));
-    const clamped = Math.max(0.28, Math.min(1.15, fit));
+    // PCでは右下PlayerHud(w-[348px])と右上実況窓に右下マスが隠れにくいよう左寄りフィット
+    const hudReserveX = w >= 1024 ? 190 : w >= 768 ? 140 : 0;
+    const fit = Math.min((w - hudReserveX - 24) / W, (h - 32) / H);
+    const clamped = Math.max(0.28, Math.min(1.12, fit));
     setScale(clamped);
     setPan({
-      x: (w - W * clamped) / 2,
+      x: Math.max(12, (w - hudReserveX - W * clamped) / 2),
       y: (h - H * clamped) / 2,
     });
   };

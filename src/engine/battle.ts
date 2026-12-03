@@ -4,7 +4,9 @@ import {
   getAttackSpell,
   getDefenseSpell,
   getWeapon,
+  isShopPurchasable,
   ITEM_BY_ID,
+  RARE_NONSHOP_ITEMS,
 } from '../data/items';
 import { MONSTERS } from '../data/monsters';
 import {
@@ -112,8 +114,20 @@ export function initPvpBattle(
 ): GameState {
   const a = state.players.find((p) => p.id === attackerId)!;
   const d = state.players.find((p) => p.id === defenderId)!;
-  const aSp = getEffectiveStats(a).sp * (a.jobId === 'NINJA' ? 1.2 : 1.0);
-  const dSp = getEffectiveStats(d).sp * (d.jobId === 'NINJA' ? 1.2 : 1.0);
+  const aSpeedMult =
+    a.jobId === 'NINJA'
+      ? 1.2
+      : a.jobId === 'MARTIAL_ARTIST' || a.jobId === 'GODHAND'
+        ? 1.1
+        : 1.0;
+  const dSpeedMult =
+    d.jobId === 'NINJA'
+      ? 1.2
+      : d.jobId === 'MARTIAL_ARTIST' || d.jobId === 'GODHAND'
+        ? 1.1
+        : 1.0;
+  const aSp = getEffectiveStats(a).sp * aSpeedMult;
+  const dSp = getEffectiveStats(d).sp * dSpeedMult;
   const firstId = aSp >= dSp ? a.id : d.id;
   const secondId = firstId === a.id ? d.id : a.id;
 
@@ -182,7 +196,13 @@ export function initMonsterBattle(
   const scaledExp = Math.round(monster.rewardExp * era.rewardMult);
 
   const player = state.players.find((p) => p.id === playerId)!;
-  const pSp = getEffectiveStats(player).sp * (player.jobId === 'NINJA' ? 1.2 : 1.0);
+  const pSpeedMult =
+    player.jobId === 'NINJA'
+      ? 1.2
+      : player.jobId === 'MARTIAL_ARTIST' || player.jobId === 'GODHAND'
+        ? 1.1
+        : 1.0;
+  const pSp = getEffectiveStats(player).sp * pSpeedMult;
   const firstId = pSp >= scaledStats.sp ? player.id : monster.id;
   const secondId = firstId === player.id ? monster.id : player.id;
 
@@ -306,13 +326,28 @@ export function resolveBattleExchange(
     let variance = varRoll.value / 100;
 
     let atkJobMult = 1.0;
+    let jobCritBonus = 0;
     if (atkPlayer) {
       if (atkPlayer.jobId === 'WARRIOR' && atkCmd === 'SPECIAL') atkJobMult *= 1.15;
+      if (atkPlayer.jobId === 'MARTIAL_ARTIST' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
+        atkJobMult *= 1.1;
+        jobCritBonus += 15;
+      }
       if (atkPlayer.jobId === 'BATTLEMASTER' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
         atkJobMult *= 1.2;
       }
-      if ((atkPlayer.jobId === 'MAGE' || atkPlayer.jobId === 'SAGE') && atkCmd === 'MAGIC') {
-        atkJobMult *= atkPlayer.jobId === 'SAGE' ? 1.25 : 1.2;
+      if (atkPlayer.jobId === 'GODHAND' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
+        atkJobMult *= 1.25;
+        jobCritBonus += 20;
+      }
+      if (atkPlayer.jobId === 'ARMAMENTALIST') {
+        atkJobMult *= 1.15;
+      }
+      if (
+        (atkPlayer.jobId === 'MAGE' || atkPlayer.jobId === 'SAGE' || atkPlayer.jobId === 'DRUID') &&
+        atkCmd === 'MAGIC'
+      ) {
+        atkJobMult *= atkPlayer.jobId === 'DRUID' ? 1.35 : atkPlayer.jobId === 'SAGE' ? 1.25 : 1.2;
       }
       if (atkPlayer.jobId === 'HERO') atkJobMult *= 1.15;
       if (
@@ -333,17 +368,23 @@ export function resolveBattleExchange(
       rng = gambleRoll.nextState;
       variance = gambleRoll.value / 100;
     } else if (
-      (atkWeapon?.effect === 'CRIT_BOOST' || atkWeapon?.effect === 'TRIPLE_BREAKER') &&
-      atkCmd !== 'MAGIC'
+      atkCmd !== 'MAGIC' &&
+      (atkWeapon?.effect === 'CRIT_BOOST' ||
+        atkWeapon?.effect === 'TRIPLE_BREAKER' ||
+        jobCritBonus > 0)
     ) {
+      const critChance =
+        (atkWeapon?.effect === 'CRIT_BOOST' || atkWeapon?.effect === 'TRIPLE_BREAKER' ? 28 : 0) +
+        jobCritBonus;
       const critRoll = randInt(rng, 1, 100);
       rng = critRoll.nextState;
-      if (critRoll.value <= 28) {
+      if (critRoll.value <= Math.min(60, critChance)) {
         atkJobMult *= 1.35;
       }
     }
 
-    const defJobReduce = defPlayer?.jobId === 'HERO' ? 0.9 : 1.0;
+    const defJobReduce =
+      defPlayer?.jobId === 'PALADIN' ? 0.85 : defPlayer?.jobId === 'HERO' ? 0.9 : 1.0;
     const isPierce =
       atkWeapon?.effect === 'PIERCE_DF' ||
       atkWeapon?.effect === 'TRIPLE_BREAKER' ||
@@ -637,7 +678,23 @@ export function resolveBattleExchange(
       const dropRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = dropRoll.nextState;
 
-      if (mDef && dropRoll.value <= 65) {
+      const dropChance = player.jobId === 'GADABOUT' ? 80 : 65;
+      const rareRoll = randInt(nextState.rngState, 1, 100);
+      nextState.rngState = rareRoll.nextState;
+      const rareChance =
+        player.jobId === 'GADABOUT' ? 28 : (mDef?.tier ?? 1) >= 3 ? 30 : (mDef?.tier ?? 1) === 2 ? 18 : 10;
+
+      if (rareRoll.value <= rareChance && RARE_NONSHOP_ITEMS.length > 0) {
+        const maxRareTier = (mDef?.tier ?? 1) >= 3 || player.level >= 5 ? 3 : 2;
+        const rarePool = RARE_NONSHOP_ITEMS.filter((it) =>
+          'tier' in it ? it.tier <= maxRareTier : true,
+        );
+        if (rarePool.length > 0) {
+          const dp = pickOne(nextState.rngState, rarePool);
+          nextState.rngState = dp.nextState;
+          droppedId = dp.value.id;
+        }
+      } else if (mDef && dropRoll.value <= dropChance) {
         const dropPool = [...mDef.dropItemIds, ...mDef.dropWeaponIds, ...mDef.dropArmorIds];
         if (dropPool.length > 0) {
           const dp = pickOne(nextState.rngState, dropPool);
@@ -646,32 +703,85 @@ export function resolveBattleExchange(
         }
       }
 
+      let rareLootName: string | null = null;
       nextState = {
         ...nextState,
         players: nextState.players.map((p) => {
           if (p.id !== player.id) return p;
           const updated: PlayerState = { ...p, cash: p.cash + rewardGold };
-          if (p.jobId === 'BATTLEMASTER') {
+          if (p.jobId === 'BATTLEMASTER' || p.jobId === 'GODHAND') {
             const maxHp = getEffectiveStats(updated).maxHp;
+            const healRate = p.jobId === 'GODHAND' ? 0.2 : 0.15;
             updated.stats = {
               ...updated.stats,
-              hp: Math.min(maxHp, updated.stats.hp + Math.floor(maxHp * 0.15)),
+              hp: Math.min(maxHp, updated.stats.hp + Math.floor(maxHp * healRate)),
             };
           }
           if (droppedId) {
             const dropped = ITEM_BY_ID[droppedId];
+            if (dropped && !isShopPurchasable(dropped)) {
+              rareLootName = dropped.name;
+            }
             if (dropped?.kind === 'FIELD_ITEM') {
               updated.items = [...updated.items, droppedId];
               droppedItemName = dropped.name;
               bonusText += ` ＋ ${dropped.name}`;
-            } else if (dropped?.kind === 'WEAPON' && !updated.weaponId) {
-              updated.weaponId = droppedId;
-              droppedItemName = `${dropped.name}(自動装備)`;
-              bonusText += ` ＋ ${dropped.name}(装備)`;
-            } else if (dropped?.kind === 'ARMOR' && !updated.armorId) {
-              updated.armorId = droppedId;
-              droppedItemName = `${dropped.name}(自動装備)`;
-              bonusText += ` ＋ ${dropped.name}(装備)`;
+            } else if (dropped?.kind === 'WEAPON') {
+              const curW = updated.weaponId ? ITEM_BY_ID[updated.weaponId] : null;
+              if (!curW || dropped.price > curW.price) {
+                const tradeIn = curW ? Math.floor(curW.price * 0.5) : 0;
+                updated.weaponId = droppedId;
+                updated.cash += tradeIn;
+                droppedItemName = tradeIn > 0 ? `✨${dropped.name}(装備更新・下取+${tradeIn}G)` : `✨${dropped.name}(装備)`;
+                bonusText += ` ＋ ${droppedItemName}`;
+              } else {
+                const sellG = Math.floor(dropped.price * 0.5);
+                updated.cash += sellG;
+                droppedItemName = `${dropped.name}(換金+${sellG}G)`;
+                bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
+              }
+            } else if (dropped?.kind === 'ARMOR') {
+              const curA = updated.armorId ? ITEM_BY_ID[updated.armorId] : null;
+              if (!curA || dropped.price > curA.price) {
+                const tradeIn = curA ? Math.floor(curA.price * 0.5) : 0;
+                updated.armorId = droppedId;
+                updated.cash += tradeIn;
+                droppedItemName = tradeIn > 0 ? `✨${dropped.name}(装備更新・下取+${tradeIn}G)` : `✨${dropped.name}(装備)`;
+                bonusText += ` ＋ ${droppedItemName}`;
+              } else {
+                const sellG = Math.floor(dropped.price * 0.5);
+                updated.cash += sellG;
+                droppedItemName = `${dropped.name}(換金+${sellG}G)`;
+                bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
+              }
+            } else if (dropped?.kind === 'ATTACK_SPELL') {
+              const curS = updated.attackSpellId ? ITEM_BY_ID[updated.attackSpellId] : null;
+              if (!curS || dropped.price > curS.price) {
+                const tradeIn = curS ? Math.floor(curS.price * 0.5) : 0;
+                updated.attackSpellId = droppedId;
+                updated.cash += tradeIn;
+                droppedItemName = `✨${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
+                bonusText += ` ＋ ${droppedItemName}`;
+              } else {
+                const sellG = Math.floor(dropped.price * 0.5);
+                updated.cash += sellG;
+                droppedItemName = `${dropped.name}(換金+${sellG}G)`;
+                bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
+              }
+            } else if (dropped?.kind === 'DEFENSE_SPELL') {
+              const curS = updated.defenseSpellId ? ITEM_BY_ID[updated.defenseSpellId] : null;
+              if (!curS || dropped.price > curS.price) {
+                const tradeIn = curS ? Math.floor(curS.price * 0.5) : 0;
+                updated.defenseSpellId = droppedId;
+                updated.cash += tradeIn;
+                droppedItemName = `✨${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
+                bonusText += ` ＋ ${droppedItemName}`;
+              } else {
+                const sellG = Math.floor(dropped.price * 0.5);
+                updated.cash += sellG;
+                droppedItemName = `${dropped.name}(換金+${sellG}G)`;
+                bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
+              }
             } else if (dropped) {
               const sellG = Math.floor(dropped.price * 0.5);
               updated.cash += sellG;
@@ -686,6 +796,17 @@ export function resolveBattleExchange(
           `${player.name}は「${battle.monster.name}」に勝利！ (${bonusText})`,
         ],
       };
+      if (rareLootName) {
+        events.push({
+          id: `evt_${state.seq}_rare_drop`,
+          type: 'RARE_LOOT',
+          title: `激レア戦利品！`,
+          detail: `${player.name}は非売品「${rareLootName}」を手に入れた！`,
+          actorId: player.id,
+          accentColor: '#f59e0b',
+          isCutin: !player.isCpu,
+        });
+      }
       nextState = grantExpAndLevelUp(nextState, player.id, rewardExp, events);
     } else {
       rewardExp = 30;

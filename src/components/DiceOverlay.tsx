@@ -83,13 +83,13 @@ export const DiceOverlay: React.FC<DiceOverlayProps> = ({
 
   return (
     <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center">
-      <div className="animate-dice-drop bg-slate-950/75 backdrop-blur-md px-8 py-6 rounded-3xl border-2 border-white/25 shadow-2xl flex flex-col items-center gap-4">
-        <div className="flex items-center gap-2 text-xs font-black text-white">
+      <div className="dq-window-gold animate-dice-drop px-8 py-6 rounded-2xl flex flex-col items-center gap-4">
+        <div className="font-dq flex items-center gap-2 text-xs sm:text-sm font-black text-amber-200">
           <span
-            className="w-3 h-3 rounded-full"
+            className="w-3 h-3 rounded-full border border-white"
             style={{ backgroundColor: playerColor }}
           />
-          <span>{playerName} のサイコロ！</span>
+          <span>{playerName} の サイコロ！</span>
         </div>
 
         <div className="flex items-center gap-5">

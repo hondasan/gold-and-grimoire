@@ -1,10 +1,90 @@
+import { ITEM_BY_ID, RARE_NONSHOP_ITEMS } from '../data/items';
 import {
   CasinoGameType,
   CasinoState,
   GameEvent,
   GameState,
+  PlayerState,
 } from '../types/game';
 import { pickOne, randInt } from './rng';
+
+function applyCasinoWinBonus(
+  player: PlayerState,
+  basePrize: number,
+  rngState: number,
+  seq: number,
+  events: GameEvent[],
+  logs: string[],
+): { player: PlayerState; finalPrize: number; rngState: number; bonusMsg: string } {
+  const finalPrize = player.jobId === 'GADABOUT' ? Math.floor(basePrize * 1.3) : basePrize;
+  let nextPlayer: PlayerState = { ...player, cash: player.cash + finalPrize };
+  let rng = rngState;
+  let bonusMsg = '';
+
+  const roll = randInt(rng, 1, 100);
+  rng = roll.nextState;
+  const rareChance = finalPrize >= 700 ? (player.jobId === 'GADABOUT' ? 40 : 25) : 0;
+  if (rareChance > 0 && roll.value <= rareChance && RARE_NONSHOP_ITEMS.length > 0) {
+    const maxTier = nextPlayer.level >= 4 ? 3 : 2;
+    const pool = RARE_NONSHOP_ITEMS.filter((it) => ('tier' in it ? it.tier <= maxTier : true));
+    if (pool.length > 0) {
+      const picked = pickOne(rng, pool);
+      rng = picked.nextState;
+      const prizeGear = picked.value;
+      if (prizeGear.kind === 'WEAPON') {
+        const cur = nextPlayer.weaponId ? ITEM_BY_ID[nextPlayer.weaponId] : null;
+        if (!cur || prizeGear.price > cur.price) {
+          const refund = cur ? Math.floor(cur.price * 0.5) : 0;
+          nextPlayer = { ...nextPlayer, weaponId: prizeGear.id, cash: nextPlayer.cash + refund };
+          bonusMsg = ` さらに特賞【非売品「${prizeGear.name}」】を装備！`;
+        } else {
+          const sellG = Math.floor(prizeGear.price * 0.5);
+          nextPlayer = { ...nextPlayer, cash: nextPlayer.cash + sellG };
+          bonusMsg = ` さらに特賞「${prizeGear.name}」換金+${sellG}G！`;
+        }
+      } else if (prizeGear.kind === 'ARMOR') {
+        const cur = nextPlayer.armorId ? ITEM_BY_ID[nextPlayer.armorId] : null;
+        if (!cur || prizeGear.price > cur.price) {
+          const refund = cur ? Math.floor(cur.price * 0.5) : 0;
+          nextPlayer = { ...nextPlayer, armorId: prizeGear.id, cash: nextPlayer.cash + refund };
+          bonusMsg = ` さらに特賞【非売品「${prizeGear.name}」】を装備！`;
+        } else {
+          const sellG = Math.floor(prizeGear.price * 0.5);
+          nextPlayer = { ...nextPlayer, cash: nextPlayer.cash + sellG };
+          bonusMsg = ` さらに特賞「${prizeGear.name}」換金+${sellG}G！`;
+        }
+      } else if (prizeGear.kind === 'ATTACK_SPELL') {
+        const cur = nextPlayer.attackSpellId ? ITEM_BY_ID[nextPlayer.attackSpellId] : null;
+        if (!cur || prizeGear.price > cur.price) {
+          const refund = cur ? Math.floor(cur.price * 0.5) : 0;
+          nextPlayer = { ...nextPlayer, attackSpellId: prizeGear.id, cash: nextPlayer.cash + refund };
+          bonusMsg = ` さらに特賞【非売品呪文「${prizeGear.name}」】を習得！`;
+        }
+      } else if (prizeGear.kind === 'DEFENSE_SPELL') {
+        const cur = nextPlayer.defenseSpellId ? ITEM_BY_ID[nextPlayer.defenseSpellId] : null;
+        if (!cur || prizeGear.price > cur.price) {
+          const refund = cur ? Math.floor(cur.price * 0.5) : 0;
+          nextPlayer = { ...nextPlayer, defenseSpellId: prizeGear.id, cash: nextPlayer.cash + refund };
+          bonusMsg = ` さらに特賞【非売品バリア「${prizeGear.name}」】を習得！`;
+        }
+      }
+      if (bonusMsg) {
+        logs.push(`【カジノ特賞】${player.name}は${bonusMsg.trim()}`);
+        events.push({
+          id: `evt_${seq}_casino_rare`,
+          type: 'RARE_LOOT',
+          title: `カジノ特賞！レア武具獲得！`,
+          detail: `${player.name}: ${bonusMsg.trim()}`,
+          actorId: player.id,
+          accentColor: '#f59e0b',
+          isCutin: !player.isCpu,
+        });
+      }
+    }
+  }
+
+  return { player: nextPlayer, finalPrize, rngState: rng, bonusMsg };
+}
 
 export function startCasinoSession(playerId: string): CasinoState {
   return {
@@ -131,14 +211,15 @@ export function playCasinoStep(
       const nextStreak = (casino.streak ?? 0) + 1;
       const nextPrize = Math.floor((casino.accumulatedPrize ?? casino.wager) * 1.8);
       if (nextStreak >= 3) {
-        const nextPlayers = state.players.map((p) =>
-          p.id === playerId ? { ...p, cash: p.cash + nextPrize } : p,
-        );
+        const extraLogs = [...state.logs];
+        const bonus = applyCasinoWinBonus(player, nextPrize, rng, state.seq, events, extraLogs);
+        rng = bonus.rngState;
+        const nextPlayers = state.players.map((p) => (p.id === playerId ? bonus.player : p));
         events.push({
           id: `evt_${state.seq}_casino`,
           type: 'CASINO_RESULT',
           title: `カジノ3連勝達成！`,
-          detail: `${player.name}がハイ＆ローで ${nextPrize}G を獲得！`,
+          detail: `${player.name}がハイ＆ローで ${bonus.finalPrize}G を獲得！`,
           actorId: playerId,
           accentColor: '#f59e0b',
         });
@@ -152,11 +233,11 @@ export function playCasinoStep(
             currentCard: nextCard,
             nextCard,
             streak: nextStreak,
-            accumulatedPrize: nextPrize,
-            prizeWon: nextPrize,
-            message: `数字は「${nextCard}」！ 3連勝達成で ${nextPrize}G 獲得！！`,
+            accumulatedPrize: bonus.finalPrize,
+            prizeWon: bonus.finalPrize,
+            message: `数字は「${nextCard}」！ 3連勝達成で ${bonus.finalPrize}G 獲得！！${bonus.bonusMsg}`,
           },
-          logs: [...state.logs, `${player.name}はハイ＆ロー3連勝で ${nextPrize}G 獲得した！`],
+          logs: [...extraLogs, `${player.name}はハイ＆ロー3連勝で ${bonus.finalPrize}G 獲得した！`],
         };
       }
 
@@ -202,20 +283,27 @@ export function playCasinoStep(
     rng = roll.nextState;
     const winning = roll.value <= 42 ? 'RED' : roll.value <= 84 ? 'BLUE' : 'GOLD';
     const mult = winning === 'GOLD' ? 5 : 2;
-    const won = choice === winning ? casino.wager * mult : 0;
+    const baseWon = choice === winning ? casino.wager * mult : 0;
 
-    const nextPlayers =
-      won > 0
-        ? state.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + won } : p))
-        : state.players;
+    const extraLogs = [...state.logs];
+    let finalWon = baseWon;
+    let bonusMsg = '';
+    let nextPlayers = state.players;
+    if (baseWon > 0) {
+      const bonus = applyCasinoWinBonus(player, baseWon, rng, state.seq, events, extraLogs);
+      rng = bonus.rngState;
+      finalWon = bonus.finalPrize;
+      bonusMsg = bonus.bonusMsg;
+      nextPlayers = state.players.map((p) => (p.id === playerId ? bonus.player : p));
+    }
 
     events.push({
       id: `evt_${state.seq}_roulette`,
       type: 'CASINO_RESULT',
-      title: won > 0 ? `ルーレット的中！ +${won}G` : `ルーレット外れ…`,
+      title: finalWon > 0 ? `ルーレット的中！ +${finalWon}G` : `ルーレット外れ…`,
       detail: `出目: ${winning}`,
       actorId: playerId,
-      accentColor: won > 0 ? '#f59e0b' : '#64748b',
+      accentColor: finalWon > 0 ? '#f59e0b' : '#64748b',
     });
 
     return {
@@ -227,16 +315,16 @@ export function playCasinoStep(
         step: 'RESULT',
         chosenOption: choice,
         winningOption: winning,
-        prizeWon: won,
+        prizeWon: finalWon,
         message:
-          won > 0
-            ? `大当たり！出目は「${winning}」！ ${won}G を獲得！`
+          finalWon > 0
+            ? `大当たり！出目は「${winning}」！ ${finalWon}G を獲得！${bonusMsg}`
             : `残念！出目は「${winning}」だった…。`,
       },
       logs: [
-        ...state.logs,
-        won > 0
-          ? `${player.name}はルーレットで ${won}G 勝ち取った！`
+        ...extraLogs,
+        finalWon > 0
+          ? `${player.name}はルーレットで ${finalWon}G 勝ち取った！`
           : `${player.name}はルーレットで外れた。`,
       ],
     };
@@ -260,19 +348,26 @@ export function playCasinoStep(
       break;
     }
   }
-  const won = choice === winner.id ? casino.wager * winner.mult : 0;
-  const nextPlayers =
-    won > 0
-      ? state.players.map((p) => (p.id === playerId ? { ...p, cash: p.cash + won } : p))
-      : state.players;
+  const baseWon = choice === winner.id ? casino.wager * winner.mult : 0;
+  const extraLogs = [...state.logs];
+  let finalWon = baseWon;
+  let bonusMsg = '';
+  let nextPlayers = state.players;
+  if (baseWon > 0) {
+    const bonus = applyCasinoWinBonus(player, baseWon, rng, state.seq, events, extraLogs);
+    rng = bonus.rngState;
+    finalWon = bonus.finalPrize;
+    bonusMsg = bonus.bonusMsg;
+    nextPlayers = state.players.map((p) => (p.id === playerId ? bonus.player : p));
+  }
 
   events.push({
     id: `evt_${state.seq}_race`,
     type: 'CASINO_RESULT',
-    title: won > 0 ? `レース的中！ +${won}G` : `レース予想外れ…`,
+    title: finalWon > 0 ? `レース的中！ +${finalWon}G` : `レース予想外れ…`,
     detail: `1着: ${winner.label}`,
     actorId: playerId,
-    accentColor: won > 0 ? '#10b981' : '#64748b',
+    accentColor: finalWon > 0 ? '#10b981' : '#64748b',
   });
 
   return {
@@ -284,16 +379,16 @@ export function playCasinoStep(
       step: 'RESULT',
       chosenOption: choice,
       winningOption: winner.id,
-      prizeWon: won,
+      prizeWon: finalWon,
       message:
-        won > 0
-          ? `1着は「${winner.label}」！ 見事的中して ${won}G 獲得！`
+        finalWon > 0
+          ? `1着は「${winner.label}」！ 見事的中して ${finalWon}G 獲得！${bonusMsg}`
           : `1着は「${winner.label}」だった…。`,
     },
     logs: [
-      ...state.logs,
-      won > 0
-        ? `${player.name}はモンスターレース的中で ${won}G 獲得！`
+      ...extraLogs,
+      finalWon > 0
+        ? `${player.name}はモンスターレース的中で ${finalWon}G 獲得！`
         : `${player.name}はモンスターレース予想を外した。`,
     ],
   };
@@ -311,7 +406,8 @@ export function cashOutCasino(
   }
 
   if (casino.step === 'PLAYING' && casino.gameType === 'HIGH_LOW' && (casino.streak ?? 0) > 0) {
-    const prize = casino.accumulatedPrize ?? casino.wager;
+    const basePrize = casino.accumulatedPrize ?? casino.wager;
+    const prize = player.jobId === 'GADABOUT' ? Math.floor(basePrize * 1.3) : basePrize;
     const nextPlayers = state.players.map((p) =>
       p.id === playerId ? { ...p, cash: p.cash + prize } : p,
     );

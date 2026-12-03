@@ -33,6 +33,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
   const [requestCash, setRequestCash] = useState(0);
   const [offerTiles, setOfferTiles] = useState<string[]>([]);
   const [requestTiles, setRequestTiles] = useState<string[]>([]);
+  const [liqStockQtys, setLiqStockQtys] = useState<Record<string, number>>({});
 
   // 1. 交渉作成モーダル（PRE_ROLL時）
   if (showNegotiationBuilder && isMyTurn && state.phase === 'PRE_ROLL') {
@@ -466,21 +467,21 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 5. カジノモーダル
+  // 5. カジノモーダル（ドラクエ風ゴールドウィンドウ）
   if (state.phase === 'CASINO' && state.casino) {
     const c = state.casino;
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-gradient-to-b from-fuchsia-950 to-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-fuchsia-400 space-y-4">
-          <div className="text-center">
-            <div className="text-xs font-black text-fuchsia-300">🎰 CASINO</div>
-            <h2 className="text-xl font-black mt-0.5">ラッキーカジノ</h2>
-            <p className="text-xs text-fuchsia-100 mt-1">{c.message}</p>
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-4">
+          <div className="text-center border-b border-white/25 pb-2.5">
+            <div className="font-dq text-xs font-black text-amber-300">🎰 CASINO</div>
+            <h2 className="font-dq text-xl font-black text-white mt-0.5">ラッキーカジノ</h2>
+            <p className="font-dq text-xs text-sky-200 mt-1">{c.message}</p>
           </div>
 
           {!isMyTurn ? (
-            <div className="py-6 text-center text-sm font-bold text-fuchsia-200">
-              {current.name} がカジノで遊んでいます…
+            <div className="font-dq py-6 text-center text-sm font-bold text-amber-200">
+              {current.name} が カジノで あそんでいる…
             </div>
           ) : c.step === 'SELECT_GAME' ? (
             <div className="space-y-2">
@@ -503,18 +504,22 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                       wager: Math.min(wager, current.cash),
                     })
                   }
-                  className="w-full p-3 rounded-2xl bg-white/10 hover:bg-white/20 border border-fuchsia-400/50 text-left font-bold text-xs flex justify-between"
+                  className="dq-cmd font-dq w-full p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border-2 border-amber-400/70 text-left font-bold text-xs flex justify-between items-center"
                 >
-                  <span>{label}</span>
-                  <span className="text-amber-300">賭け {Math.min(wager, current.cash)}G</span>
+                  <span className="flex items-center gap-1">
+                    <span className="dq-cursor">▶</span>
+                    <span>{label}</span>
+                  </span>
+                  <span className="text-amber-300 font-black">賭け {Math.min(wager, current.cash)}G</span>
                 </button>
               ))}
               <button
                 type="button"
                 onClick={() => onDispatch({ type: 'CASINO_SKIP', playerId: current.id })}
-                className="w-full py-2.5 rounded-xl bg-slate-700 text-xs font-bold"
+                className="dq-cmd font-dq w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/40 text-xs font-bold flex items-center justify-center gap-1"
               >
-                遊ばずに出る
+                <span className="dq-cursor">▶</span>
+                <span>あそばずに でる</span>
               </button>
             </div>
           ) : c.step === 'PLAYING' ? (
@@ -531,9 +536,10 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                           choice: 'HIGH',
                         })
                       }
-                      className="py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 font-black text-sm"
+                      className="dq-cmd font-dq py-3 rounded-xl bg-rose-700 hover:bg-rose-600 border-2 border-rose-300 font-black text-sm flex items-center justify-center gap-1"
                     >
-                      ⬆️ HIGH (大)
+                      <span className="dq-cursor">▶</span>
+                      <span>⬆️ HIGH (大)</span>
                     </button>
                     <button
                       type="button"
@@ -544,9 +550,10 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                           choice: 'LOW',
                         })
                       }
-                      className="py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 font-black text-sm"
+                      className="dq-cmd font-dq py-3 rounded-xl bg-sky-700 hover:bg-sky-600 border-2 border-sky-300 font-black text-sm flex items-center justify-center gap-1"
                     >
-                      ⬇️ LOW (小)
+                      <span className="dq-cursor">▶</span>
+                      <span>⬇️ LOW (小)</span>
                     </button>
                   </div>
                   {(c.streak ?? 0) > 0 && (
@@ -555,9 +562,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                       onClick={() =>
                         onDispatch({ type: 'CASINO_CASH_OUT', playerId: current.id })
                       }
-                      className="w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-black text-xs"
+                      className="dq-cmd font-dq w-full py-2.5 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 border-2 border-white font-black text-xs"
                     >
-                      ここで確定して受け取る ({c.accumulatedPrize}G)
+                      ▶ ここで かくていして うけとる ({c.accumulatedPrize}G)
                     </button>
                   )}
                 </>
@@ -566,9 +573,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
               {c.gameType === 'ROULETTE' && (
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    ['RED', '紅 (2倍)', 'bg-rose-600'],
-                    ['BLUE', '蒼 (2倍)', 'bg-sky-600'],
-                    ['GOLD', '黄金 (5倍)', 'bg-amber-500 text-slate-950'],
+                    ['RED', '紅 (2倍)', 'bg-rose-700 border-rose-300'],
+                    ['BLUE', '蒼 (2倍)', 'bg-sky-700 border-sky-300'],
+                    ['GOLD', '黄金 (5倍)', 'bg-amber-400 border-white text-slate-950'],
                   ].map(([ch, label, cls]) => (
                     <button
                       key={ch}
@@ -580,9 +587,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                           choice: ch,
                         })
                       }
-                      className={`py-3 rounded-2xl ${cls} font-black text-xs`}
+                      className={`dq-cmd font-dq py-3 rounded-xl border-2 ${cls} font-black text-xs`}
                     >
-                      {label}
+                      ▶ {label}
                     </button>
                   ))}
                 </div>
@@ -606,9 +613,10 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                           choice: ch,
                         })
                       }
-                      className="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold text-xs"
+                      className="dq-cmd font-dq py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 border-2 border-indigo-300 font-bold text-xs flex items-center justify-center gap-1"
                     >
-                      {label}
+                      <span className="dq-cursor">▶</span>
+                      <span>{label}</span>
                     </button>
                   ))}
                 </div>
@@ -618,9 +626,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
             <button
               type="button"
               onClick={() => onDispatch({ type: 'CASINO_CASH_OUT', playerId: current.id })}
-              className="w-full py-3 rounded-2xl bg-amber-500 text-slate-950 font-black text-sm"
+              className="dq-cmd font-dq w-full py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 border-2 border-white font-black text-sm"
             >
-              カジノを出る
+              ▶ カジノを でる
             </button>
           )}
         </div>
@@ -628,7 +636,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 6. 資金不足清算モーダル
+  // 6. 資金不足清算モーダル（ドラクエ風＋株1株単位売却＋全装備対応＋資産残存ロック）
   if (state.phase === 'LIQUIDATION' && state.liquidation) {
     const liq = state.liquidation;
     const payer = state.players.find((p) => p.id === liq.playerId)!;
@@ -636,105 +644,325 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const short = Math.max(0, liq.owedAmount - payer.cash);
     const heldAreas = state.areaOrder.filter((aid) => (payer.stocks[aid] ?? 0) > 0);
     const ownShops = state.tileOrder.filter((tid) => state.tiles[tid].ownerId === payer.id);
+    const equipSlots = (
+      [
+        ['WEAPON', '🗡 武器', payer.weaponId],
+        ['ARMOR', '🛡 防具', payer.armorId],
+        ['ATTACK_SPELL', '🔥 攻撃魔法', payer.attackSpellId],
+        ['DEFENSE_SPELL', '🔮 防御魔法', payer.defenseSpellId],
+      ] as const
+    ).filter(([, , id]) => Boolean(id && ITEM_BY_ID[id]));
+    const hasAnySellableAsset =
+      heldAreas.length > 0 ||
+      equipSlots.length > 0 ||
+      payer.items.length > 0 ||
+      ownShops.length > 0;
+    const cannotConfirmBankrupt = short > 0 && hasAnySellableAsset;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-4 border-rose-500 space-y-3 max-h-[88vh] overflow-y-auto">
-          <h2 className="font-black text-lg text-rose-700">💸 資金不足！ 資産の清算</h2>
-          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs space-y-1">
-            <div>理由: {liq.reason}</div>
-            <div>
-              必要額: <span className="font-black">{liq.owedAmount}G</span> / 所持金:{' '}
-              <span className="font-black">{payer.cash}G</span>
+      <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window rounded-2xl border-rose-400 max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+          <div className="flex items-center justify-between border-b border-white/25 pb-2">
+            <h2 className="font-dq font-black text-lg text-rose-300">
+              💸 しきんぶそく！ しさんの せいさん
+            </h2>
+            <span className="font-dq text-xs px-2 py-0.5 rounded bg-slate-900 border border-white/40 text-amber-200">
+              {payer.name}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-xl bg-slate-900 border-2 border-rose-400/60 text-xs space-y-1">
+            <div className="text-slate-200">理由: {liq.reason}</div>
+            <div className="flex justify-between font-dq">
+              <span>
+                ひつよう額:{' '}
+                <strong className="text-amber-300 text-sm">{liq.owedAmount.toLocaleString()}G</strong>
+              </span>
+              <span>
+                しょじ金:{' '}
+                <strong className="text-white text-sm">{payer.cash.toLocaleString()}G</strong>
+              </span>
             </div>
-            <div className="font-black text-rose-700">
-              {short > 0 ? `あと ${short}G 足りません！` : '支払い可能です！'}
+            <div
+              className={`font-dq font-black text-sm pt-1 border-t border-white/15 ${
+                short > 0 ? 'text-rose-300' : 'text-emerald-300'
+              }`}
+            >
+              {short > 0
+                ? `▶ あと ${short.toLocaleString()}G たりません！`
+                : '▶ おかねが たりました！ したのボタンで 支払えます！'}
             </div>
           </div>
 
           {!canAct ? (
-            <div className="py-6 text-center text-sm font-bold text-slate-500">
-              {payer.name} が資産を売却しています…
+            <div className="font-dq py-6 text-center text-sm font-bold text-slate-300">
+              {payer.name} が しさんを うって おかねをつくっています…
             </div>
           ) : (
-            <div className="space-y-2 text-xs">
-              {heldAreas.map((aid) => (
-                <div
-                  key={aid}
-                  className="p-2 rounded-xl bg-slate-50 border flex justify-between items-center"
-                >
-                  <span>
-                    株: {state.areas[aid].name} ({payer.stocks[aid]}株 × {state.areas[aid].stockPrice}G)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onDispatch({
-                        type: 'LIQUIDATE_SELL_STOCK',
-                        playerId: payer.id,
-                        areaId: aid,
-                        shares: payer.stocks[aid] ?? 0,
-                      })
-                    }
-                    className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold"
-                  >
-                    すべて売却
-                  </button>
-                </div>
-              ))}
+            <div className="space-y-2.5 text-xs">
+              {heldAreas.length > 0 && (
+                <div className="space-y-2">
+                  <div className="font-dq text-[11px] font-black text-emerald-300">
+                    📈 ほゆう株を 1株ずつ ばいきゃく（株価は10株以上売ると下落）
+                  </div>
+                  {heldAreas.map((aid) => {
+                    const area = state.areas[aid];
+                    const held = payer.stocks[aid] ?? 0;
+                    const unitPrice = Math.max(1, area.stockPrice);
+                    const neededForShort =
+                      short > 0 ? Math.min(held, Math.max(1, Math.ceil(short / unitPrice))) : 1;
+                    const rawQty = liqStockQtys[aid] ?? neededForShort;
+                    const qty = Math.max(1, Math.min(held, rawQty));
+                    const setQty = (next: number) =>
+                      setLiqStockQtys((prev) => ({
+                        ...prev,
+                        [aid]: Math.max(1, Math.min(held, next)),
+                      }));
 
-              {payer.weaponId && (
-                <div className="p-2 rounded-xl bg-slate-50 border flex justify-between items-center">
-                  <span>武器: {ITEM_BY_ID[payer.weaponId]?.name}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onDispatch({
-                        type: 'LIQUIDATE_SELL_EQUIP',
-                        playerId: payer.id,
-                        slot: 'WEAPON',
-                      })
-                    }
-                    className="px-3 py-1 rounded-lg bg-amber-600 text-white font-bold"
-                  >
-                    売却
-                  </button>
+                    return (
+                      <div
+                        key={aid}
+                        className="p-2.5 rounded-xl bg-slate-900 border border-emerald-400/50 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-dq font-black text-sm text-white flex items-center gap-1.5">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full inline-block"
+                              style={{ backgroundColor: area.color }}
+                            />
+                            <span>{area.name}</span>
+                          </div>
+                          <div className="font-dq text-amber-200 font-bold">
+                            {held}株 × {unitPrice}G
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setQty(qty - 1)}
+                              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/40 font-black"
+                            >
+                              -
+                            </button>
+                            <span className="font-dq px-2.5 py-1 rounded-lg bg-slate-950 border border-emerald-400/50 font-black text-emerald-300 min-w-[54px] text-center">
+                              {qty}株
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setQty(qty + 1)}
+                              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/40 font-black"
+                            >
+                              +
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDispatch({
+                                type: 'LIQUIDATE_SELL_STOCK',
+                                playerId: payer.id,
+                                areaId: aid,
+                                shares: qty,
+                              })
+                            }
+                            className="dq-cmd font-dq px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black"
+                          >
+                            ▶ {qty}株うって +{(qty * unitPrice).toLocaleString()}G
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDispatch({
+                                type: 'LIQUIDATE_SELL_STOCK',
+                                playerId: payer.id,
+                                areaId: aid,
+                                shares: 1,
+                              })
+                            }
+                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-white/30 font-dq text-[11px]"
+                          >
+                            1株売 (+{unitPrice}G)
+                          </button>
+                          {held >= 5 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDispatch({
+                                  type: 'LIQUIDATE_SELL_STOCK',
+                                  playerId: payer.id,
+                                  areaId: aid,
+                                  shares: 5,
+                                })
+                              }
+                              className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-white/30 font-dq text-[11px]"
+                            >
+                              5株売 (+{(5 * unitPrice).toLocaleString()}G)
+                            </button>
+                          )}
+                          {short > 0 && neededForShort < held && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onDispatch({
+                                  type: 'LIQUIDATE_SELL_STOCK',
+                                  playerId: payer.id,
+                                  areaId: aid,
+                                  shares: neededForShort,
+                                })
+                              }
+                              className="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600 border border-sky-300 font-dq text-[11px] font-black text-white"
+                            >
+                              必要分({neededForShort}株)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onDispatch({
+                                type: 'LIQUIDATE_SELL_STOCK',
+                                playerId: payer.id,
+                                areaId: aid,
+                                shares: held,
+                              })
+                            }
+                            className="px-2 py-1 rounded bg-rose-800/80 hover:bg-rose-700 border border-rose-400/60 font-dq text-[11px]"
+                          >
+                            すべて売却 ({held}株)
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
-              {ownShops.map((tid) => (
-                <div
-                  key={tid}
-                  className="p-2 rounded-xl bg-slate-50 border flex justify-between items-center"
-                >
-                  <span>
-                    店: {state.tiles[tid].name} (売値{' '}
-                    {Math.floor((state.tiles[tid].shopValue ?? 250) * 0.75)}G)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onDispatch({
-                        type: 'LIQUIDATE_SELL_SHOP',
-                        playerId: payer.id,
-                        tileId: tid,
-                      })
-                    }
-                    className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold"
-                  >
-                    手放す
-                  </button>
+              {(equipSlots.length > 0 || payer.items.length > 0) && (
+                <div className="space-y-1.5">
+                  <div className="font-dq text-[11px] font-black text-amber-300">
+                    🎒 そうび・じゅもん・どうぐを うる
+                  </div>
+                  {equipSlots.map(([slotKey, label, itemId]) => {
+                    const eq = ITEM_BY_ID[itemId!];
+                    const val = Math.floor((eq?.price ?? 200) * 0.6);
+                    return (
+                      <div
+                        key={slotKey}
+                        className="p-2 rounded-xl bg-slate-900 border border-amber-400/40 flex justify-between items-center gap-2"
+                      >
+                        <span className="font-dq text-slate-100 truncate">
+                          {label}: <strong className="text-amber-200">{eq?.name}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDispatch({
+                              type: 'LIQUIDATE_SELL_EQUIP',
+                              playerId: payer.id,
+                              slot: slotKey,
+                            })
+                          }
+                          className="dq-cmd font-dq shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black"
+                        >
+                          ▶ うる (+{val}G)
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {payer.items.map((itId, idx) => {
+                    const it = ITEM_BY_ID[itId];
+                    const val = Math.floor((it?.price ?? 200) * 0.6);
+                    return (
+                      <div
+                        key={`${itId}_${idx}`}
+                        className="p-2 rounded-xl bg-slate-900 border border-sky-400/40 flex justify-between items-center gap-2"
+                      >
+                        <span className="font-dq text-slate-100 truncate">
+                          🎒 道具: <strong className="text-sky-200">{it?.name ?? itId}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDispatch({
+                              type: 'LIQUIDATE_SELL_EQUIP',
+                              playerId: payer.id,
+                              slot: 'ITEM',
+                              itemId: itId,
+                            })
+                          }
+                          className="dq-cmd font-dq shrink-0 px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black"
+                        >
+                          ▶ うる (+{val}G)
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
+              )}
+
+              {ownShops.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="font-dq text-[11px] font-black text-rose-300">
+                    🏠 みせを てばなす（価値の75%で競売へ）
+                  </div>
+                  {ownShops.map((tid) => {
+                    const val = Math.floor((state.tiles[tid].shopValue ?? 250) * 0.75);
+                    return (
+                      <div
+                        key={tid}
+                        className="p-2 rounded-xl bg-slate-900 border border-rose-400/50 flex justify-between items-center gap-2"
+                      >
+                        <span className="font-dq text-slate-100 truncate">
+                          店: <strong className="text-white">{state.tiles[tid].name}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDispatch({
+                              type: 'LIQUIDATE_SELL_SHOP',
+                              playerId: payer.id,
+                              tileId: tid,
+                            })
+                          }
+                          className="dq-cmd font-dq shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black"
+                        >
+                          ▶ てばなす (+{val}G)
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {cannotConfirmBankrupt && (
+                <div className="font-dq text-[11px] text-amber-200 bg-rose-950/60 border border-rose-400/60 rounded-lg px-3 py-1.5 text-center">
+                  ⚠ まだ うれる しさんが のこっています！ おかねが たるまで うってください
+                </div>
+              )}
 
               <button
                 type="button"
+                disabled={cannotConfirmBankrupt}
                 onClick={() =>
                   onDispatch({ type: 'LIQUIDATE_CONFIRM', playerId: payer.id })
                 }
-                className="w-full py-3 rounded-2xl bg-indigo-600 text-white font-black text-sm mt-2"
+                className={`dq-cmd font-dq w-full py-3 rounded-xl font-black text-sm mt-2 border-2 ${
+                  short === 0
+                    ? 'bg-emerald-400 hover:brightness-110 text-slate-950 border-white'
+                    : cannotConfirmBankrupt
+                      ? 'bg-slate-800 text-slate-500 border-slate-600 cursor-not-allowed'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white border-rose-300'
+                }`}
               >
-                {short === 0 ? '支払いを確定する！' : '支払い不能として破産処理へ'}
+                ▶{' '}
+                {short === 0
+                  ? 'しはらいを かくていする！'
+                  : 'しはらいふのう として はさんしょりへ'}
               </button>
             </div>
           )}
@@ -743,7 +971,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 7. 競売（オークション）モーダル
+  // 7. 競売（オークション）モーダル（ドラクエ風）
   if (state.phase === 'AUCTION' && state.auction) {
     const auc = state.auction;
     const tile = state.tiles[auc.tileId];
@@ -753,27 +981,27 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const minNext = auc.highestBidderId ? auc.currentBid + 50 : auc.startingBid;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-4 border-amber-500 space-y-4">
-          <div className="flex items-center gap-2 text-amber-700 font-black">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-4">
+          <div className="font-dq flex items-center gap-2 text-amber-300 font-black text-base border-b border-white/25 pb-2">
             <Gavel className="w-5 h-5" /> 店舗オークション！
           </div>
-          <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-1">
-            <div className="font-black text-lg text-slate-900">{tile?.name}</div>
-            <div className="text-xs text-slate-600">元値: {tile?.shopValue}G</div>
-            <div className="text-2xl font-black text-amber-700">
-              現在価格 {auc.currentBid}G
+          <div className="p-3.5 rounded-xl bg-slate-900 border border-amber-400/50 text-center space-y-1">
+            <div className="font-dq font-black text-lg text-white">{tile?.name}</div>
+            <div className="font-dq text-xs text-slate-300">元値: {tile?.shopValue}G</div>
+            <div className="font-dq text-2xl font-black text-amber-300">
+              げんざいかかく {auc.currentBid.toLocaleString()}G
             </div>
-            <div className="text-xs font-bold text-slate-700">
-              最高入札者:{' '}
+            <div className="font-dq text-xs font-bold text-sky-200">
+              さいこうにゅうさつしゃ:{' '}
               {auc.highestBidderId
                 ? state.players.find((p) => p.id === auc.highestBidderId)?.name
                 : 'まだなし'}
             </div>
           </div>
 
-          <div className="text-xs font-bold text-center text-indigo-700">
-            現在の手番: {bidder.name}（所持金 {bidder.cash}G）
+          <div className="font-dq text-xs font-bold text-center text-emerald-300">
+            いまの てばん: {bidder.name}（しょじ金 {bidder.cash.toLocaleString()}G）
           </div>
 
           {canBid ? (
@@ -784,9 +1012,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'AUCTION_BID', playerId: bidder.id, amount: minNext })
                 }
-                className="py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white font-black text-xs"
+                className="dq-cmd font-dq py-2.5 rounded-xl bg-amber-400 hover:brightness-110 disabled:opacity-40 text-slate-950 border-2 border-white font-black text-xs"
               >
-                {minNext}G で入札
+                ▶ {minNext}G 入札
               </button>
               <button
                 type="button"
@@ -798,21 +1026,21 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                     amount: minNext + 100,
                   })
                 }
-                className="py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 disabled:opacity-40 text-white font-black text-xs"
+                className="dq-cmd font-dq py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:opacity-40 text-white border-2 border-orange-300 font-black text-xs"
               >
-                +100G ({minNext + 100}G)
+                ▶ +100G ({minNext + 100}G)
               </button>
               <button
                 type="button"
                 onClick={() => onDispatch({ type: 'AUCTION_PASS', playerId: bidder.id })}
-                className="py-2.5 rounded-xl bg-slate-200 text-slate-800 font-black text-xs"
+                className="dq-cmd font-dq py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/40 text-slate-200 font-black text-xs"
               >
-                パス
+                ▶ パス
               </button>
             </div>
           ) : (
-            <div className="text-center text-xs font-bold text-slate-400">
-              {bidder.name} が考えています…
+            <div className="font-dq text-center text-xs font-bold text-slate-300">
+              {bidder.name} が かんがえています…
             </div>
           )}
         </div>
