@@ -51,9 +51,9 @@ export const ActionDock: React.FC<ActionDockProps> = ({
   const magicItemCount = (me?.fieldSpells.length ?? 0) + (me?.items.length ?? 0);
 
   return (
-    <div className="bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-950 text-white border-t-2 border-amber-500/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30 shadow-lg shrink-0">
+    <div className="bg-[#070b14] text-white border-t-2 border-white/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-30 shadow-lg shrink-0">
       <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900 border border-amber-400/40 text-xs">
+        <div className="font-dq flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-900 border border-white/60 text-xs">
           <span className="font-bold text-amber-300">Turn {state.turn}</span>
           <span className="text-slate-500">|</span>
           <span
@@ -70,7 +70,7 @@ export const ActionDock: React.FC<ActionDockProps> = ({
             <button
               type="button"
               onClick={onRollDice}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-md flex items-center gap-1.5 transition active:scale-95"
+              className="dq-cmd font-dq px-4 py-2 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-110 text-slate-950 font-black text-sm shadow-md flex items-center gap-1 border-2 border-white transition active:scale-95"
             >
               <Dices className="w-4 h-4" />
               サイコロ (Space)
@@ -84,27 +84,30 @@ export const ActionDock: React.FC<ActionDockProps> = ({
             <button
               type="button"
               onClick={onOpenMagicItems}
-              className="px-3 py-2 rounded-xl bg-purple-900/70 hover:bg-purple-800 text-purple-100 font-bold text-xs flex items-center gap-1 border border-purple-400/50 transition"
+              className="dq-cmd font-dq px-3 py-2 rounded-lg bg-[#070b14] hover:bg-slate-900 text-purple-200 font-bold text-xs flex items-center gap-1 border-2 border-white/75 transition"
             >
-              <Sparkles className="w-4 h-4 text-purple-300" />
-              魔法・道具 ({magicItemCount})
+              <span className="dq-cursor">▶</span>
+              <Sparkles className="w-3.5 h-3.5 text-purple-300" />
+              じゅもん・どうぐ ({magicItemCount})
             </button>
 
             <button
               type="button"
               onClick={onOpenStockSell}
-              className="px-3 py-2 rounded-xl bg-emerald-900/70 hover:bg-emerald-800 text-emerald-100 font-bold text-xs flex items-center gap-1 border border-emerald-400/50 transition"
+              className="dq-cmd font-dq px-3 py-2 rounded-lg bg-[#070b14] hover:bg-slate-900 text-emerald-200 font-bold text-xs flex items-center gap-1 border-2 border-white/75 transition"
             >
-              <TrendingDown className="w-4 h-4 text-emerald-300" />
+              <span className="dq-cursor">▶</span>
+              <TrendingDown className="w-3.5 h-3.5 text-emerald-300" />
               株売却
             </button>
 
             <button
               type="button"
               onClick={onOpenNegotiation}
-              className="px-3 py-2 rounded-xl bg-sky-900/70 hover:bg-sky-800 text-sky-100 font-bold text-xs flex items-center gap-1 border border-sky-400/50 transition"
+              className="dq-cmd font-dq px-3 py-2 rounded-lg bg-[#070b14] hover:bg-slate-900 text-sky-200 font-bold text-xs flex items-center gap-1 border-2 border-white/75 transition"
             >
-              <Handshake className="w-4 h-4 text-sky-300" />
+              <span className="dq-cursor">▶</span>
+              <Handshake className="w-3.5 h-3.5 text-sky-300" />
               交渉
             </button>
           </>
@@ -148,10 +151,10 @@ export const ActionDock: React.FC<ActionDockProps> = ({
         <button
           type="button"
           onClick={onOpenStatus}
-          className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 font-bold text-xs flex items-center gap-1 transition"
+          className="font-dq px-2.5 py-2 rounded-lg bg-[#070b14] hover:bg-slate-900 text-amber-200 border-2 border-white/75 font-bold text-xs flex items-center gap-1 transition"
         >
-          <UserCheck className="w-4 h-4 text-sky-300" />
-          <span className="hidden sm:inline">装備・職業</span>
+          <UserCheck className="w-4 h-4 text-amber-300" />
+          <span className="hidden sm:inline">つよさ・装備</span>
         </button>
 
         <button

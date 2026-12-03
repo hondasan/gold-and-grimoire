@@ -4,7 +4,7 @@ export const MONSTERS: MonsterDef[] = [
   // Tier 1（序盤で倒しやすく、経験値が美味しい）
   {
     id: 'm_goblin_merchant',
-    name: 'ゴブリン商賊',
+    name: 'ゴブリン',
     tier: 1,
     stats: { maxHp: 38, hp: 38, at: 8, df: 5, mg: 4, sp: 8 },
     rewardGold: 240,
@@ -16,7 +16,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_slime_knight',
-    name: 'ゼリーナイト',
+    name: 'スライムナイト',
     tier: 1,
     stats: { maxHp: 44, hp: 44, at: 8, df: 8, mg: 4, sp: 6 },
     rewardGold: 260,
@@ -28,7 +28,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_imp_mage',
-    name: 'フレイムインプ',
+    name: 'ベビーサタン',
     tier: 1,
     stats: { maxHp: 36, hp: 36, at: 7, df: 5, mg: 9, sp: 9 },
     rewardGold: 270,
@@ -40,7 +40,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_wild_wolf',
-    name: '牙狼フェンリル幼体',
+    name: 'キラーウルフ',
     tier: 1,
     stats: { maxHp: 42, hp: 42, at: 10, df: 6, mg: 4, sp: 11 },
     rewardGold: 280,
@@ -52,7 +52,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_stone_sentry',
-    name: '遺跡の番兵',
+    name: 'ストーンマン',
     tier: 1,
     stats: { maxHp: 48, hp: 48, at: 9, df: 9, mg: 4, sp: 5 },
     rewardGold: 300,
@@ -64,7 +64,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_phantom_crow',
-    name: '幻影カラス魔人',
+    name: 'ドラキーマ',
     tier: 1,
     stats: { maxHp: 40, hp: 40, at: 9, df: 6, mg: 8, sp: 10 },
     rewardGold: 280,
@@ -77,7 +77,7 @@ export const MONSTERS: MonsterDef[] = [
   // Tier 2
   {
     id: 'm_crimson_gargoyle',
-    name: '紅蓮のガーゴイル',
+    name: 'ガーゴイル',
     tier: 2,
     stats: { maxHp: 90, hp: 90, at: 19, df: 15, mg: 13, sp: 14 },
     rewardGold: 550,
@@ -89,7 +89,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_crystal_golem',
-    name: 'クリスタルゴーレム',
+    name: 'ゴールドゴーレム',
     tier: 2,
     stats: { maxHp: 110, hp: 110, at: 20, df: 20, mg: 8, sp: 8 },
     rewardGold: 600,
@@ -101,7 +101,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_shadow_assassin',
-    name: '闇の暗殺者',
+    name: 'キラーマシン',
     tier: 2,
     stats: { maxHp: 82, hp: 82, at: 21, df: 12, mg: 12, sp: 22 },
     rewardGold: 580,
@@ -113,7 +113,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_lich_scholar',
-    name: '禁書のリッチ',
+    name: 'まどうし',
     tier: 2,
     stats: { maxHp: 85, hp: 85, at: 12, df: 14, mg: 24, sp: 15 },
     rewardGold: 620,
@@ -125,7 +125,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_vampire_baron',
-    name: '真紅の吸血男爵',
+    name: 'きゅうけつこうもり',
     tier: 2,
     stats: { maxHp: 95, hp: 95, at: 20, df: 15, mg: 19, sp: 17 },
     rewardGold: 640,
@@ -137,7 +137,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_thunder_wyvern',
-    name: '蒼雷ワイバーン',
+    name: 'スカイドラゴン',
     tier: 2,
     stats: { maxHp: 100, hp: 100, at: 22, df: 15, mg: 16, sp: 19 },
     rewardGold: 680,
@@ -150,7 +150,7 @@ export const MONSTERS: MonsterDef[] = [
   // Tier 3
   {
     id: 'm_black_knight',
-    name: '深淵の黒騎士',
+    name: 'あんこく騎士',
     tier: 3,
     stats: { maxHp: 155, hp: 155, at: 33, df: 26, mg: 18, sp: 22 },
     rewardGold: 1150,
@@ -162,7 +162,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_astral_archmage',
-    name: '星界の大魔導師',
+    name: '大魔導士',
     tier: 3,
     stats: { maxHp: 135, hp: 135, at: 18, df: 22, mg: 36, sp: 24 },
     rewardGold: 1200,
@@ -174,7 +174,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_crimson_valkyrie',
-    name: '堕天の戦乙女',
+    name: 'バトルレックス',
     tier: 3,
     stats: { maxHp: 150, hp: 150, at: 32, df: 24, mg: 25, sp: 27 },
     rewardGold: 1250,
@@ -186,7 +186,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_abyss_titan',
-    name: '奈落の巨人タイタン',
+    name: 'ギガンテス',
     tier: 3,
     stats: { maxHp: 180, hp: 180, at: 36, df: 30, mg: 14, sp: 14 },
     rewardGold: 1300,
@@ -198,7 +198,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_eclipse_phoenix',
-    name: '蝕世の不死鳥',
+    name: 'ほうおう',
     tier: 3,
     stats: { maxHp: 145, hp: 145, at: 27, df: 23, mg: 33, sp: 29 },
     rewardGold: 1350,
@@ -210,7 +210,7 @@ export const MONSTERS: MonsterDef[] = [
   },
   {
     id: 'm_ancient_dragon',
-    name: 'エンシェントドラゴン',
+    name: 'キングドラゴン',
     tier: 3,
     stats: { maxHp: 200, hp: 200, at: 38, df: 28, mg: 32, sp: 25 },
     rewardGold: 1650,

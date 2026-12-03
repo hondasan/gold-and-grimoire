@@ -65,7 +65,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-xl w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3 max-h-[88vh] overflow-y-auto">
+        <div className="dq-window rounded-2xl max-w-xl w-full p-5 space-y-3 max-h-[88vh] overflow-y-auto">
           <div className="flex items-center justify-between border-b border-slate-800 pb-2">
             <h2 className="font-black text-lg text-amber-300 flex items-center gap-1.5">
               <Handshake className="w-5 h-5 text-sky-400" />
@@ -187,8 +187,8 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-amber-400/80 space-y-4">
-          <h2 className="font-black text-lg text-center text-amber-300">
+        <div className="dq-window rounded-2xl max-w-md w-full p-5 space-y-4">
+          <h2 className="font-dq font-black text-lg text-center text-amber-300">
             🤝 {fromP.name} から {toP.name} への交渉
           </h2>
           <div className="grid grid-cols-2 gap-2 text-xs">
@@ -245,10 +245,10 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const tribute = Math.max(0, Math.floor(target.cash * 0.3));
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-gradient-to-b from-purple-950 via-slate-900 to-rose-950 text-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border-2 border-purple-400 space-y-4">
+        <div className="dq-window rounded-2xl max-w-lg w-full p-6 border-purple-400 space-y-4">
           <div className="text-center space-y-1">
             <Flame className="w-10 h-10 text-purple-400 mx-auto animate-pulse" />
-            <h2 className="font-black text-xl text-amber-300">漆黒の契約 — 禁断の逆転取引</h2>
+            <h2 className="font-dq font-black text-xl text-amber-300">魔王の契約 — 禁断の逆転取引</h2>
             <p className="text-xs text-purple-100">
               {target.name} の前に悪魔の契約書が現れた！（1ゲーム1回限り）
             </p>
@@ -333,7 +333,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-gradient-to-b from-amber-950 via-slate-900 to-indigo-950 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-400 text-center space-y-4">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-6 text-center space-y-4">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-300 text-xs font-black">
             <Gift className="w-4 h-4" /> TREASURE CHEST!
           </div>
@@ -440,11 +440,11 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const card = state.pendingChanceCard;
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-400 text-center space-y-4">
-          <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/60 text-amber-300 text-xs font-black">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-6 text-center space-y-4">
+          <div className="font-dq inline-flex items-center gap-1 px-3 py-1 rounded bg-amber-400/20 border border-amber-400/60 text-amber-300 text-xs font-black">
             <Sparkles className="w-4 h-4" /> CHANCE CARD
           </div>
-          <h2 className="text-xl font-black text-amber-200">{card.title}</h2>
+          <h2 className="font-dq text-xl font-black text-amber-200">{card.title}</h2>
           <p className="text-sm text-slate-200 leading-relaxed">{card.description}</p>
           {isMyTurn ? (
             <button
@@ -835,13 +835,13 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border-4 border-amber-400 space-y-4">
+        <div className="dq-window-gold rounded-2xl max-w-xl w-full p-6 space-y-4">
           <div className="text-center">
-            <Crown className="w-12 h-12 text-amber-500 mx-auto" />
-            <h2 className="text-2xl font-black text-slate-900 mt-1">
+            <Crown className="w-12 h-12 text-amber-400 mx-auto" />
+            <h2 className="font-dq text-2xl font-black text-amber-300 mt-1">
               優勝：{rankings[0].player.name}！！
             </h2>
-            <p className="text-xs text-slate-600">
+            <p className="font-dq text-xs text-slate-300">
               マップ: {state.mapName} / 全{state.turn}ターン
             </p>
           </div>
@@ -850,23 +850,32 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
             {rankings.map((r, idx) => (
               <div
                 key={r.player.id}
-                className={`p-3 rounded-2xl border-2 flex items-center gap-3 ${
-                  idx === 0 ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-slate-50'
+                className={`p-3 rounded-xl border-2 flex items-center gap-3 ${
+                  idx === 0
+                    ? 'border-amber-400 bg-amber-400/15'
+                    : 'border-white/30 bg-slate-900'
                 }`}
               >
                 <div className="text-xl font-black w-7 text-center">
                   {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '4位'}
                 </div>
-                <CharPortrait characterId={r.player.characterId} size="sm" />
+                <CharPortrait
+                  characterId={r.player.characterId}
+                  jobId={r.player.jobId}
+                  playerColor={r.player.color}
+                  size="sm"
+                />
                 <div className="flex-1 min-w-0">
-                  <div className="font-black text-sm text-slate-900">{r.player.name}</div>
-                  <div className="text-[11px] text-slate-600">
+                  <div className="font-dq font-black text-sm text-white">
+                    {r.player.name} <span className="text-amber-300 text-xs">Lv.{r.player.level}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-300">
                     現金 {r.breakdown.cash.toLocaleString()}G / 店{' '}
                     {r.breakdown.shops.toLocaleString()}G / 株{' '}
                     {r.breakdown.stocks.toLocaleString()}G
                   </div>
                 </div>
-                <div className="font-black text-base text-indigo-700">
+                <div className="font-dq font-black text-base text-amber-300">
                   {r.breakdown.total.toLocaleString()}G
                 </div>
               </div>
@@ -876,9 +885,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
           <button
             type="button"
             onClick={onReturnToLobby}
-            className="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-sm shadow-lg"
+            className="dq-cmd font-dq w-full py-3.5 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white"
           >
-            ロビーに戻る
+            ▶ ロビーに戻る
           </button>
         </div>
       </div>

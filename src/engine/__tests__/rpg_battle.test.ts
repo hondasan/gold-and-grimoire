@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { getItemRarity, ITEM_BY_ID } from '../../data/items';
+import { getShopBuildingTier } from '../../components/PixelSprites';
+import { getItemRarity, ITEM_BY_ID, WEAPONS, ARMORS, ATTACK_SPELLS, DEFENSE_SPELLS } from '../../data/items';
+import { MONSTERS } from '../../data/monsters';
 import { isJobUnlocked } from '../../data/jobs';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
@@ -196,5 +198,22 @@ describe('RPG & Battle Mechanics', () => {
     state.players[0] = { ...state.players[0], marks: ['SPADE', 'HEART', 'DIAMOND', 'CLUB'] };
     const hint = getActionHint(state, 'p1');
     expect(hint).toContain('全4マーク達成');
+  });
+
+  it('computes 5-tier shop building progression and preserves IDs with classic RPG names', () => {
+    expect(getShopBuildingTier(null, 250, 250)).toBe(0);
+    expect(getShopBuildingTier('p1', 250, 250)).toBe(1);
+    expect(getShopBuildingTier('p1', 350, 250)).toBe(2);
+    expect(getShopBuildingTier('p1', 500, 250)).toBe(3);
+    expect(getShopBuildingTier('p1', 700, 250)).toBe(4);
+
+    expect(ITEM_BY_ID.w_iron_blade.name).toBe('どうのつるぎ');
+    expect(ITEM_BY_ID.w_ragnarok_star.name).toBe('王者のつるぎ');
+    expect(ITEM_BY_ID.as_hell_flame.name).toBe('ファイア');
+    expect(WEAPONS.every((w) => w.name.length > 0)).toBe(true);
+    expect(ARMORS.every((a) => a.name.length > 0)).toBe(true);
+    expect(ATTACK_SPELLS.every((s) => s.name.length > 0)).toBe(true);
+    expect(DEFENSE_SPELLS.every((s) => s.name.length > 0)).toBe(true);
+    expect(MONSTERS.every((m) => m.name.length > 0)).toBe(true);
   });
 });

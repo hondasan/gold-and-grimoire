@@ -44,8 +44,8 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
   const myPower = myPlayer ? calculateCombatPower(myPlayer) : 0;
 
   return (
-    <div className="bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-950 border-b-2 border-amber-500/40 shrink-0">
-      {/* スマホ用 超スリム1行4人バー（盤面を画面7割以上へ拡大） */}
+    <div className="bg-[#070b14] border-b-2 border-white/80 shrink-0">
+      {/* スマホ用 超スリム1行4人バー（Lv・強さを一目で確認） */}
       {!mobileExpanded && (
         <div className="sm:hidden px-1.5 py-1 flex items-center gap-1">
           <div className="flex-1 grid grid-cols-4 gap-1 min-w-0">
@@ -60,29 +60,36 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                   key={`mini_${p.id}`}
                   type="button"
                   onClick={() => onInspectPlayer(p.id)}
-                  className={`rounded-lg px-1 py-0.5 text-left border transition flex flex-col justify-center min-w-0 ${
+                  className={`rounded-lg px-1 py-0.5 text-left border-2 transition flex flex-col justify-center min-w-0 ${
                     p.isEliminated
-                      ? 'opacity-40 bg-slate-900 border-slate-800'
+                      ? 'opacity-40 bg-slate-900 border-slate-700'
                       : isCurrent
-                        ? 'bg-slate-800 border-amber-400 ring-1 ring-amber-400'
-                        : 'bg-slate-900/90 border-slate-700'
+                        ? 'bg-slate-900 border-amber-400 ring-1 ring-amber-300'
+                        : 'bg-[#070b14] border-white/55'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-0.5 leading-none">
-                    <span className="flex items-center gap-0.5 text-[10px] font-black text-white">
+                    <span className="flex items-center gap-0.5 text-[10px] font-black text-white min-w-0">
                       <span>{RANK_SHORT[rankIdx] ?? '4'}</span>
                       <span
-                        className="w-2 h-2 rounded-full inline-block border border-white/70 shrink-0"
+                        className="w-2 h-2 rounded-full inline-block border border-white/80 shrink-0"
                         style={{ backgroundColor: p.color }}
                       />
-                      <span className="truncate text-[9px]">
-                        {isMe ? 'YOU' : p.name.replace('(CPU)', '').slice(0, 3)}
+                      <span className="truncate font-dq text-[9px]">
+                        {isMe ? 'あなた' : p.name.replace('(CPU)', '').slice(0, 3)}
                       </span>
                     </span>
-                    <span className="text-[9px] font-black text-sky-300 shrink-0">⚔{power}</span>
+                    <span className="font-dq text-[9px] font-black text-amber-300 shrink-0">
+                      Lv{p.level}
+                    </span>
                   </div>
-                  <div className="text-[10px] font-black text-amber-300 leading-tight mt-0.5 truncate">
-                    {worth.toLocaleString()}G
+                  <div className="flex items-center justify-between gap-0.5 leading-tight mt-0.5">
+                    <span className="font-dq text-[9px] font-black text-sky-300 shrink-0">
+                      ⚔{power}
+                    </span>
+                    <span className="font-dq text-[9px] font-black text-amber-200 truncate">
+                      {worth.toLocaleString()}G
+                    </span>
                   </div>
                 </button>
               );
@@ -91,7 +98,7 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
           <button
             type="button"
             onClick={() => setMobileExpanded(true)}
-            className="shrink-0 px-1.5 py-1.5 rounded-lg bg-slate-800 border border-amber-400/40 text-amber-300 text-[10px] font-black flex items-center"
+            className="shrink-0 px-1.5 py-1.5 rounded-lg bg-[#070b14] border-2 border-white/80 text-amber-300 text-[10px] font-black flex items-center"
             title="4人詳細ステータスを展開"
           >
             <ChevronDown className="w-3.5 h-3.5" />
@@ -99,7 +106,7 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
         </div>
       )}
 
-      {/* フル4人カード（PCは常時表示 / スマホは展開時） */}
+      {/* フル4人カード（PC常時 / スマホ展開時：ドラクエ風パーティ窓） */}
       <div
         className={`${
           mobileExpanded ? 'grid' : 'hidden sm:grid'
@@ -121,17 +128,17 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
             if (myPower >= power * 1.15) {
               matchupBadge = {
                 label: '有利',
-                cls: 'bg-emerald-500/25 text-emerald-300 border-emerald-400/50',
+                cls: 'bg-emerald-600/35 text-emerald-200 border-emerald-400',
               };
             } else if (power >= myPower * 1.15) {
               matchupBadge = {
                 label: '強敵',
-                cls: 'bg-rose-500/25 text-rose-300 border-rose-400/50',
+                cls: 'bg-rose-600/35 text-rose-200 border-rose-400',
               };
             } else {
               matchupBadge = {
                 label: '互角',
-                cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
+                cls: 'bg-amber-500/25 text-amber-200 border-amber-400/70',
               };
             }
           }
@@ -141,27 +148,29 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
               key={p.id}
               type="button"
               onClick={() => onInspectPlayer(p.id)}
-              className={`text-left rounded-xl px-2 py-1.5 transition-all border-2 bg-gradient-to-br from-slate-900/95 via-slate-900 to-indigo-950/90 text-white shadow-md hover:brightness-110 ${
+              className={`text-left rounded-xl px-2 py-1.5 transition-all text-white hover:brightness-110 ${
                 p.isEliminated
-                  ? 'opacity-45 grayscale border-slate-700'
+                  ? 'dq-window opacity-45 grayscale border-slate-600'
                   : isCurrent
-                    ? 'border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
-                    : 'border-slate-700/80 hover:border-amber-400/50'
-              } ${p.darkLordTurns > 0 ? 'from-purple-950 via-slate-900 to-rose-950 border-purple-400' : ''}`}
+                    ? 'dq-window-gold shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+                    : 'dq-window'
+              } ${p.darkLordTurns > 0 ? 'border-purple-400' : ''}`}
             >
               <div className="flex items-center gap-2">
                 <div className="relative shrink-0">
                   <CharPortrait
                     characterId={p.characterId}
+                    jobId={p.jobId}
+                    playerColor={p.color}
                     size="sm"
                     isDarkLord={p.darkLordTurns > 0}
                     className="rounded-lg border-2"
                   />
                   <span
-                    className={`absolute -top-1.5 -left-1.5 px-1.5 py-0.2 rounded-md text-[10px] font-black shadow border ${
+                    className={`font-dq absolute -top-1.5 -left-1.5 px-1.5 py-0.2 rounded text-[10px] font-black shadow border ${
                       rankIdx === 0
-                        ? 'bg-amber-400 text-slate-950 border-amber-200'
-                        : 'bg-slate-800 text-slate-100 border-slate-600'
+                        ? 'bg-amber-400 text-slate-950 border-white'
+                        : 'bg-slate-900 text-slate-100 border-white/70'
                     }`}
                   >
                     {RANK_MEDAL[rankIdx] ?? '4位'}
@@ -172,27 +181,27 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                   <div className="flex items-center justify-between gap-1">
                     <div className="flex items-center gap-1 min-w-0">
                       <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/60"
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/80"
                         style={{ backgroundColor: p.color }}
                       />
-                      <span className="font-black text-[11px] sm:text-xs truncate">{p.name}</span>
+                      <span className="font-dq font-black text-[11px] sm:text-xs truncate">{p.name}</span>
                       {isMe && (
-                        <span className="text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black shrink-0">
-                          YOU
+                        <span className="font-dq text-[9px] px-1 rounded bg-amber-400 text-slate-950 font-black shrink-0">
+                          あなた
                         </span>
                       )}
                       {isCurrent && (
-                        <span className="text-[9px] px-1 rounded bg-emerald-500 text-slate-950 font-black shrink-0 animate-pulse">
-                          手番
+                        <span className="font-dq text-[9px] px-1 rounded bg-emerald-500 text-slate-950 font-black shrink-0 animate-pulse">
+                          ▶手番
                         </span>
                       )}
                       {p.downTurns > 0 && (
-                        <span className="text-[9px] px-1 rounded bg-rose-600 text-white font-bold shrink-0">
+                        <span className="font-dq text-[9px] px-1 rounded bg-rose-600 text-white font-bold shrink-0">
                           休
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-0.5 shrink-0 bg-slate-950/70 px-1 py-0.5 rounded">
+                    <div className="flex items-center gap-0.5 shrink-0 bg-slate-900 px-1 py-0.5 rounded border border-white/25">
                       {MARK_BADGES.map((mb) => (
                         <span
                           key={mb.mark}
@@ -208,20 +217,20 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                     </div>
                   </div>
 
-                  {/* HP・職業・戦闘力ランク */}
+                  {/* レベル・強さ（一目でわかる大きめ表示）・HPゲージ */}
                   <div className="flex items-center gap-1 mt-1">
-                    <span className="text-[10px] font-bold text-sky-200 truncate">
-                      {JOBS[p.jobId].name}Lv{p.level}
+                    <span className="font-dq px-1.5 py-0.2 rounded bg-amber-400/20 border border-amber-300/70 text-[10px] font-black text-amber-200 shrink-0">
+                      {JOBS[p.jobId].name} Lv.{p.level}
                     </span>
                     <span
-                      className={`px-1 py-0.2 rounded text-[9px] font-black shrink-0 ${badgeClass}`}
-                      title={`戦闘力スコア: ${power}`}
+                      className={`font-dq px-1.5 py-0.2 rounded text-[10px] font-black shrink-0 ${badgeClass}`}
+                      title={`総合強さスコア: ${power}`}
                     >
-                      ⚔{power}({pRank})
+                      ⚔強さ{power}[{pRank}]
                     </span>
                     {matchupBadge && (
                       <span
-                        className={`px-1 rounded text-[9px] font-black border shrink-0 ${matchupBadge.cls}`}
+                        className={`font-dq px-1 rounded text-[9px] font-black border shrink-0 ${matchupBadge.cls}`}
                       >
                         {matchupBadge.label}
                       </span>
@@ -242,10 +251,10 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
 
                   {/* 現金・総資産・1位差額 */}
                   <div className="flex items-baseline justify-between text-[10px] mt-1 leading-none">
-                    <span className="text-slate-300">現金 {p.cash.toLocaleString()}G</span>
+                    <span className="font-dq text-slate-300">G {p.cash.toLocaleString()}</span>
                     <div className="flex items-baseline gap-1">
-                      <span className="font-black text-amber-300">
-                        総 {worth.toLocaleString()}G
+                      <span className="font-dq font-black text-amber-300">
+                        総資産 {worth.toLocaleString()}G
                       </span>
                       <span className="text-[9px] text-slate-400 hidden sm:inline">
                         {rankIdx === 0 ? '(TOP)' : `(${diffFromTop.toLocaleString()})`}
@@ -262,7 +271,7 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
           <button
             type="button"
             onClick={() => setMobileExpanded(false)}
-            className="sm:hidden col-span-2 py-1 rounded-lg bg-slate-800/90 border border-amber-400/40 text-amber-300 text-[10px] font-black flex items-center justify-center gap-1"
+            className="dq-window sm:hidden col-span-2 py-1 rounded-lg text-amber-300 text-[10px] font-dq font-black flex items-center justify-center gap-1"
           >
             <ChevronUp className="w-3.5 h-3.5" />
             <span>スリム表示に折りたたむ（盤面を広く見る）</span>

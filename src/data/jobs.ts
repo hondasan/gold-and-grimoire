@@ -37,8 +37,8 @@ export const JOBS: Record<JobId, JobDefinition> = {
     id: 'THIEF',
     name: '盗賊',
     tier: 'BASIC',
-    description: '高い素早さで先手を取り、資金奪取にも長けた機動職。',
-    passiveName: '影の俊足',
+    description: '高い素早さで先手を取り、ゴールドを奪うのも得意な機動職。',
+    passiveName: 'すばやい身のこなし',
     passiveDesc: 'PvP資金強奪額 +10%・逃走成功率アップ',
     growthRanges: {
       hp: [7, 12],
@@ -85,8 +85,8 @@ export const JOBS: Record<JobId, JobDefinition> = {
     id: 'BATTLEMASTER',
     name: 'バトルマスター',
     tier: 'ADVANCED',
-    description: '攻撃に特化した闘士。圧倒的火力で敵を粉砕する。',
-    passiveName: '修羅の一撃',
+    description: '攻撃に特化した上級職。力強い一撃で敵を倒す。',
+    passiveName: '渾身の一撃',
     passiveDesc: '通常攻撃・必殺技のダメージ +20%＆撃破時HP15%回復',
     growthRanges: {
       hp: [12, 18],
@@ -101,8 +101,8 @@ export const JOBS: Record<JobId, JobDefinition> = {
     id: 'SAGE',
     name: '賢者',
     tier: 'ADVANCED',
-    description: '魔法と経済の知識を兼ね備えた最高峰の知性職。',
-    passiveName: '大魔導の叡智',
+    description: '魔法と商売の知識をあわせ持つ上級職。',
+    passiveName: '賢者のちえ',
     passiveDesc: '魔法威力 +25% ＆ 銀行/株マスでの株購入5%割引',
     growthRanges: {
       hp: [8, 14],

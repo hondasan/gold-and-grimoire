@@ -1308,8 +1308,8 @@ export function reduceGameState(
         events.push({
           id: `evt_${state.seq}_dl_drain`,
           type: 'SPELL_CAST',
-          title: `魔王奥義【アビス・ドレイン】`,
-          detail: `全員から合計 ${gained}G を吸収した！`,
+          title: `魔王のわざ【やみのいぶき】`,
+          detail: `全員から合計 ${gained}G を吸い取った！`,
           actorId: currentPlayer.id,
           accentColor: '#9333ea',
           isCutin: true,
@@ -1319,10 +1319,10 @@ export function reduceGameState(
             ...state,
             seq: state.seq + 1,
             players: finalPlayers,
-            lastBannerText: `😈 アビス・ドレイン！全員から ${gained}G を吸収！`,
+            lastBannerText: `😈 やみのいぶき！全員から ${gained}G を奪った！`,
             logs: [
               ...state.logs,
-              `【魔王奥義・1回限定】${currentPlayer.name}が全員から合計 ${gained}G を吸収した！`,
+              `【魔王のわざ・1回限定】${currentPlayer.name}が全員から合計 ${gained}G を吸い取った！`,
             ],
           },
           events,

@@ -34,6 +34,12 @@ import {
   PlayerState,
   VacantFacilityType,
 } from '../../types/game';
+import { CharPortrait } from '../CharPortrait';
+import {
+  getShopBuildingTier,
+  getShopBuildingTierLabel,
+  ShopBuildingSprite,
+} from '../PixelSprites';
 
 interface EconomyModalsProps {
   state: GameState;
@@ -341,53 +347,74 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     const as = p.attackSpellId ? ITEM_BY_ID[p.attackSpellId] : null;
     const ds = p.defenseSpellId ? ITEM_BY_ID[p.defenseSpellId] : null;
 
+    const expPct = Math.max(
+      0,
+      Math.min(100, (p.exp / Math.max(1, p.nextExp)) * 100),
+    );
+
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="font-black text-lg text-amber-200">{p.name}</h2>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${rank.badgeClass}`}>
-                  ⚔{power} ({rank.rank})
-                </span>
-              </div>
-              <div className="text-xs font-bold text-sky-300">
-                {JOBS[p.jobId].name} Lv.{p.level} （次Lvまで {Math.max(0, p.nextExp - p.exp)}EXP）
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window rounded-2xl max-w-md w-full p-5 space-y-3">
+          <div className="flex items-start justify-between border-b border-white/25 pb-2.5 gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <CharPortrait
+                characterId={p.characterId}
+                jobId={p.jobId}
+                playerColor={p.color}
+                isDarkLord={p.darkLordTurns > 0}
+                size="md"
+                animated
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h2 className="font-dq font-black text-lg text-amber-300 truncate">{p.name}</h2>
+                  <span className={`font-dq px-2 py-0.5 rounded text-[11px] font-black ${rank.badgeClass}`}>
+                    ⚔強さ{power}[{rank.rank}]
+                  </span>
+                </div>
+                <div className="font-dq text-xs font-bold text-sky-300 mt-0.5">
+                  {JOBS[p.jobId].name} <span className="text-amber-200">Lv.{p.level}</span>
+                  <span className="text-slate-300 ml-1">
+                    （あと {Math.max(0, p.nextExp - p.exp)}EXP）
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 w-full bg-slate-800 rounded-full overflow-hidden border border-white/25">
+                  <div className="h-full bg-amber-400" style={{ width: `${expPct}%` }} />
+                </div>
               </div>
             </div>
             <button
               type="button"
               onClick={onCloseInspectPlayer}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 font-bold text-xs"
+              className="font-dq shrink-0 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/60 font-bold text-xs"
             >
-              閉じる
+              とじる
             </button>
           </div>
-          <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-950/80 p-2.5 rounded-2xl border border-slate-700">
+          <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-900 p-2.5 rounded-xl border border-white/30">
             {[
               ['HP', `${eff.hp}/${eff.maxHp}`],
-              ['AT', eff.at],
-              ['DF', eff.df],
-              ['MG', eff.mg],
-              ['SP', eff.sp],
+              ['ちから', eff.at],
+              ['まもり', eff.df],
+              ['まりょく', eff.mg],
+              ['すばやさ', eff.sp],
             ].map(([k, v]) => (
               <div key={String(k)}>
-                <div className="text-[10px] font-bold text-slate-400">{k}</div>
-                <div className="font-black text-xs text-amber-200">{v}</div>
+                <div className="font-dq text-[10px] font-bold text-slate-400">{k}</div>
+                <div className="font-dq font-black text-xs text-amber-200">{v}</div>
               </div>
             ))}
           </div>
-          <div className="text-xs bg-indigo-950/60 p-2.5 rounded-xl border border-indigo-400/40">
-            <span className="font-black text-amber-300">職業パッシブ「{JOBS[p.jobId].passiveName}」:</span>
+          <div className="text-xs bg-slate-900 p-2.5 rounded-xl border border-white/30">
+            <span className="font-dq font-black text-amber-300">とくせい「{JOBS[p.jobId].passiveName}」:</span>
             <span className="text-slate-200 ml-1">{JOBS[p.jobId].passiveDesc}</span>
           </div>
           <div className="space-y-1.5 text-xs">
             {[
               ['🗡 武器', w, 'なし'],
               ['🛡 防具', a, 'なし'],
-              ['🔥 攻撃魔法', as, '魔力弾(標準)'],
-              ['🔮 防御魔法', ds, '基本障壁(標準)'],
+              ['🔥 攻撃じゅもん', as, '魔力弾(標準)'],
+              ['🔮 防御じゅもん', ds, '基本バリア(標準)'],
             ].map(([label, eq, fallback]) => {
               const eqObj = eq && typeof eq !== 'string' ? eq : null;
               const r = eqObj ? getItemRarity(eqObj) : null;
@@ -627,7 +654,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                       }}
                       className="p-2 rounded-xl bg-purple-700 hover:bg-purple-600 disabled:opacity-40 text-xs font-bold"
                     >
-                      アビス・ドレイン（全員6%/上限500G）
+                      やみのいぶき（全員6%/上限500G）
                     </button>
                     <button
                       type="button"
@@ -792,7 +819,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-2xl w-full p-5 shadow-2xl border-2 border-amber-400/80 space-y-3 max-h-[88vh] flex flex-col">
+        <div className="dq-window rounded-2xl max-w-2xl w-full p-5 space-y-3 max-h-[88vh] flex flex-col">
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
             <div>
               <h2 className="font-black text-lg text-amber-300">
@@ -1211,12 +1238,20 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
         ? previewInvestImpact(state, targetTile.id, clampedInv, current.id)
         : null;
 
+    const basePriceForTarget = targetTile.basePrice ?? 250;
+    const oldShopVal = targetTile.shopValue ?? basePriceForTarget;
+    const oldBuildingTier = getShopBuildingTier(targetTile.ownerId, oldShopVal, basePriceForTarget);
+    const newBuildingTier =
+      ctx.mode === 'INVEST_OWN' && investPreview
+        ? getShopBuildingTier(current.id, oldShopVal + clampedInv, basePriceForTarget)
+        : oldBuildingTier;
+
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-amber-400/80 space-y-4">
-          <div className="text-center border-b border-slate-800 pb-2.5">
-            <h2 className="font-black text-xl text-amber-300">🏪 {landedTile.name}</h2>
-            <p className="text-xs text-slate-300 mt-0.5">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window rounded-2xl max-w-md w-full p-5 space-y-4">
+          <div className="text-center border-b border-white/25 pb-2.5">
+            <h2 className="font-dq font-black text-xl text-amber-300">🏪 {landedTile.name}</h2>
+            <p className="font-dq text-xs text-slate-300 mt-0.5">
               所持金: <span className="font-black text-amber-300">{current.cash.toLocaleString()}G</span>
             </p>
           </div>
@@ -1295,9 +1330,30 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                     </div>
                   )}
 
-                  <div className="p-3 rounded-2xl bg-emerald-950/40 border border-emerald-400/50 text-xs space-y-1.5">
-                    <div className="font-black text-emerald-300">
+                  <div className="p-3 rounded-xl bg-slate-900 border border-emerald-400/60 text-xs space-y-2">
+                    <div className="font-dq font-black text-emerald-300">
                       📊 増資予測（+{clampedInv}G / 支払 {investPreview.actualCost}G / +25EXP）
+                    </div>
+                    {/* お店建物グレード進化プレビュー */}
+                    <div className="flex items-center justify-center gap-3 bg-slate-950 rounded-lg p-2 border border-white/25">
+                      <div className="flex flex-col items-center">
+                        <ShopBuildingSprite tier={oldBuildingTier} roofColor={current.color} size={34} />
+                        <span className="font-dq text-[10px] text-slate-300 mt-0.5">
+                          {getShopBuildingTierLabel(oldBuildingTier)}
+                        </span>
+                      </div>
+                      <span className="font-dq text-amber-300 font-black">➡</span>
+                      <div className="flex flex-col items-center">
+                        <ShopBuildingSprite tier={newBuildingTier} roofColor={current.color} size={38} />
+                        <span
+                          className={`font-dq text-[10px] mt-0.5 font-black ${
+                            newBuildingTier > oldBuildingTier ? 'text-amber-300 animate-pulse' : 'text-emerald-200'
+                          }`}
+                        >
+                          {getShopBuildingTierLabel(newBuildingTier)}
+                          {newBuildingTier > oldBuildingTier ? ' へ進化！' : ''}
+                        </span>
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="bg-slate-950/70 p-2 rounded-xl border border-slate-700">
@@ -1521,7 +1577,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="bg-slate-900 text-white rounded-3xl max-w-3xl w-full p-5 shadow-2xl border-2 border-amber-400/70 space-y-3 max-h-[88vh] flex flex-col">
+        <div className="dq-window rounded-2xl max-w-3xl w-full p-5 space-y-3 max-h-[88vh] flex flex-col">
           <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
             <div>
               <h2 className="font-black text-lg text-amber-300">

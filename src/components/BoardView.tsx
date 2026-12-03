@@ -12,6 +12,14 @@ import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
 import { CharPortrait } from './CharPortrait';
+import {
+  CharacterPixelSprite,
+  FacilityPixelSprite,
+  getShopBuildingTier,
+  getShopBuildingTierLabel,
+  MonsterPixelSprite,
+  ShopBuildingSprite,
+} from './PixelSprites';
 
 export interface FloatingPopup {
   id: string;
@@ -48,111 +56,153 @@ const FACILITY_SHORT: Record<string, string> = {
 };
 
 const MapBackdrop: React.FC<{ mapId: string; w: number; h: number }> = ({ mapId, w, h }) => {
+  // 共通のレトロドット装飾（針葉樹＆花）
+  const pixelTree = (x: number, y: number, key: string, treeColor = '#15803d', topColor = '#22c55e') => (
+    <g key={key} transform={`translate(${x}, ${y})`}>
+      <rect x={8} y={20} width={8} height={8} fill="#78350f" />
+      <polygon points="12,0 2,14 22,14" fill={topColor} stroke="#052e16" strokeWidth={1.5} />
+      <polygon points="12,8 0,22 24,22" fill={treeColor} stroke="#052e16" strokeWidth={1.5} />
+    </g>
+  );
+
   if (mapId === 'simple_ring') {
+    // 王道草原王国フィールド（SFCドラクエ風）
+    const trees: [number, number][] = [
+      [56, 48], [86, 62], [230, 195], [270, 215], [910, 195], [948, 220],
+      [235, 515], [285, 535], [895, 515], [940, 540], [60, 690], [1110, 680],
+    ];
     return (
       <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
         <defs>
-          <radialGradient id="simpleSlate" cx="50%" cy="50%" r="70%">
-            <stop offset="0%" stopColor="#1e293b" />
-            <stop offset="100%" stopColor="#0f172a" />
-          </radialGradient>
+          <pattern id="dqGrassPattern" width="32" height="32" patternUnits="userSpaceOnUse">
+            <rect width="32" height="32" fill="#3f8f3d" />
+            <rect x="0" y="0" width="16" height="16" fill="#469b43" />
+            <rect x="16" y="16" width="16" height="16" fill="#469b43" />
+            <rect x="6" y="20" width="3" height="3" fill="#86efac" opacity="0.45" />
+            <rect x="22" y="8" width="3" height="3" fill="#fde047" opacity="0.45" />
+          </pattern>
+          <pattern id="dqWaterPattern" width="24" height="24" patternUnits="userSpaceOnUse">
+            <rect width="24" height="24" fill="#1d6fd6" />
+            <rect x="4" y="6" width="8" height="2" fill="#93c5fd" opacity="0.7" />
+            <rect x="12" y="16" width="8" height="2" fill="#93c5fd" opacity="0.7" />
+          </pattern>
         </defs>
-        <rect width={w} height={h} fill="url(#simpleSlate)" rx={24} />
-        <rect
-          x={28}
-          y={28}
-          width={w - 56}
-          height={h - 56}
-          rx={24}
-          fill="#162033"
-          stroke="#b45309"
-          strokeOpacity={0.45}
-          strokeWidth={2}
-        />
-        <rect
-          x={95}
-          y={68}
-          width={w - 190}
-          height={h - 136}
-          rx={30}
-          fill="#1e293b"
-          stroke="#475569"
-          strokeWidth={2}
-        />
-        <line x1={w / 2} y1={95} x2={w / 2} y2={h - 95} stroke="#f59e0b" strokeOpacity={0.2} strokeWidth={3} />
-        <circle cx={w / 2} cy={h / 2} r={82} fill="#0f172a" stroke="#f59e0b" strokeOpacity={0.5} strokeWidth={2.5} />
+        <rect width={w} height={h} fill="url(#dqGrassPattern)" rx={24} />
+        {/* 外周の深い森・山地枠 */}
+        <rect x={14} y={14} width={w - 28} height={h - 28} rx={22} fill="none" stroke="#14532d" strokeWidth={12} opacity={0.45} />
+        {/* 西・東のきれいな湖と小川 */}
+        <path d="M 330 230 Q 430 280 410 390 T 340 540 L 290 520 Q 350 400 300 260 Z" fill="url(#dqWaterPattern)" stroke="#1e3a8a" strokeWidth={3} />
+        <ellipse cx={830} cy={390} rx={78} ry={95} fill="url(#dqWaterPattern)" stroke="#1e3a8a" strokeWidth={3} />
+        {/* 中央王城石畳広場 */}
+        <rect x={w / 2 - 115} y={h / 2 - 85} width={230} height={170} rx={24} fill="#d6c4a0" stroke="#78350f" strokeWidth={4} />
+        <rect x={w / 2 - 102} y={h / 2 - 72} width={204} height={144} rx={18} fill="#e7d9bc" stroke="#a16207" strokeWidth={2} strokeDasharray="6 4" />
+        {/* ドット木々 */}
+        {trees.map(([tx, ty], i) => pixelTree(tx, ty, `sr_tr_${i}`))}
       </svg>
     );
   }
 
   if (mapId === 'grand_metro_cross') {
+    // 王都の城下町（石畳＆お堀）
     return (
       <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
         <defs>
-          <radialGradient id="metroDark" cx="50%" cy="50%" r="70%">
-            <stop offset="0%" stopColor="#1e2538" />
-            <stop offset="100%" stopColor="#0c1220" />
-          </radialGradient>
+          <pattern id="dqCastleCobble" width="32" height="32" patternUnits="userSpaceOnUse">
+            <rect width="32" height="32" fill="#4b5563" />
+            <rect x="2" y="2" width="13" height="13" rx="2" fill="#64748b" />
+            <rect x="17" y="2" width="13" height="13" rx="2" fill="#5b6778" />
+            <rect x="2" y="17" width="13" height="13" rx="2" fill="#5b6778" />
+            <rect x="17" y="17" width="13" height="13" rx="2" fill="#64748b" />
+          </pattern>
+          <pattern id="dqMoatWater" width="24" height="24" patternUnits="userSpaceOnUse">
+            <rect width="24" height="24" fill="#0284c7" />
+            <rect x="3" y="8" width="9" height="2" fill="#bae6fd" opacity="0.7" />
+            <rect x="14" y="18" width="7" height="2" fill="#bae6fd" opacity="0.7" />
+          </pattern>
         </defs>
-        <rect width={w} height={h} fill="url(#metroDark)" rx={24} />
-        <rect
-          x={45}
-          y={40}
-          width={w - 90}
-          height={h - 80}
-          rx={26}
-          fill="#172033"
-          stroke="#64748b"
-          strokeOpacity={0.5}
-          strokeWidth={2.5}
-        />
-        <rect x={w / 2 - 22} y={50} width={44} height={h - 100} fill="#0f172a" opacity={0.55} rx={12} />
-        <rect x={55} y={h / 2 - 22} width={w - 110} height={44} fill="#0f172a" opacity={0.55} rx={12} />
-        <circle cx={w / 2} cy={h / 2} r={85} fill="#111827" stroke="#eab308" strokeOpacity={0.45} strokeWidth={2.5} />
+        <rect width={w} height={h} fill="url(#dqCastleCobble)" rx={24} />
+        <rect x={36} y={32} width={w - 72} height={h - 64} rx={28} fill="#3f8f3d" opacity={0.32} stroke="#14532d" strokeWidth={4} />
+        {/* お堀水路 */}
+        <rect x={w / 2 - 26} y={40} width={52} height={h - 80} fill="url(#dqMoatWater)" stroke="#1e3a8a" strokeWidth={3} rx={14} />
+        <rect x={48} y={h / 2 - 26} width={w - 96} height={52} fill="url(#dqMoatWater)" stroke="#1e3a8a" strokeWidth={3} rx={14} />
+        <circle cx={w / 2} cy={h / 2} r={96} fill="#e7d9bc" stroke="#92400e" strokeWidth={4} />
+        {[
+          [220, 180], [950, 180], [220, 560], [950, 560],
+        ].map(([tx, ty], i) => pixelTree(tx, ty, `gm_tr_${i}`))}
       </svg>
     );
   }
 
   if (mapId === 'astral_islands') {
+    // 天空の浮島（青空＋雲海＋浮遊島）
     return (
       <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
         <defs>
-          <radialGradient id="skyAstral" cx="50%" cy="45%" r="70%">
-            <stop offset="0%" stopColor="#1e1b4b" />
-            <stop offset="100%" stopColor="#090d1b" />
-          </radialGradient>
+          <linearGradient id="dqSkyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#38bdf8" />
+            <stop offset="55%" stopColor="#7dd3fc" />
+            <stop offset="100%" stopColor="#bae6fd" />
+          </linearGradient>
+          <pattern id="dqSkyGrass" width="28" height="28" patternUnits="userSpaceOnUse">
+            <rect width="28" height="28" fill="#4ade80" />
+            <rect x="0" y="0" width="14" height="14" fill="#22c55e" opacity="0.4" />
+            <rect x="14" y="14" width="14" height="14" fill="#22c55e" opacity="0.4" />
+          </pattern>
         </defs>
-        <rect width={w} height={h} fill="url(#skyAstral)" rx={24} />
-        <rect x={390} y={225} width={420} height={330} rx={28} fill="#172038" stroke="#6366f1" strokeOpacity={0.45} strokeWidth={2.5} />
-        <rect x={342} y={18} width={516} height={178} rx={26} fill="#162238" stroke="#64748b" strokeOpacity={0.5} strokeWidth={2.5} />
-        <rect x={855} y={195} width={285} height={390} rx={26} fill="#162238" stroke="#64748b" strokeOpacity={0.5} strokeWidth={2.5} />
-        <rect x={342} y={584} width={516} height={178} rx={26} fill="#162238" stroke="#64748b" strokeOpacity={0.5} strokeWidth={2.5} />
-        <rect x={60} y={195} width={285} height={390} rx={26} fill="#162238" stroke="#64748b" strokeOpacity={0.5} strokeWidth={2.5} />
+        <rect width={w} height={h} fill="url(#dqSkyGrad)" rx={24} />
+        {/* ドット風の白い雲 */}
+        {[
+          [160, 120], [980, 110], [160, 650], [980, 650], [600, 210], [600, 570],
+        ].map(([cx, cy], i) => (
+          <g key={`cld_${i}`} opacity={0.85}>
+            <ellipse cx={cx} cy={cy} rx={65} ry={22} fill="#ffffff" />
+            <ellipse cx={cx - 25} cy={cy - 10} rx={32} ry={16} fill="#ffffff" />
+            <ellipse cx={cx + 22} cy={cy - 12} rx={34} ry={18} fill="#f8fafc" />
+          </g>
+        ))}
+        {/* 5つの緑の浮島（茶色の岩底付き） */}
+        {[
+          [390, 225, 420, 330],
+          [342, 18, 516, 178],
+          [855, 195, 285, 390],
+          [342, 584, 516, 178],
+          [60, 195, 285, 390],
+        ].map(([x, y, iw, ih], i) => (
+          <g key={`isl_${i}`}>
+            <rect x={x + 6} y={y + 12} width={iw - 12} height={ih} rx={28} fill="#78350f" />
+            <rect x={x} y={y} width={iw} height={ih} rx={28} fill="url(#dqSkyGrass)" stroke="#15803d" strokeWidth={4} />
+          </g>
+        ))}
       </svg>
     );
   }
 
+  // デフォルト：港町と大海原（sunlight_ring）
   return (
     <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
       <defs>
-        <radialGradient id="cloverLuxury" cx="50%" cy="50%" r="70%">
-          <stop offset="0%" stopColor="#162636" />
-          <stop offset="100%" stopColor="#0b1320" />
-        </radialGradient>
+        <pattern id="dqSeaTiles" width="32" height="32" patternUnits="userSpaceOnUse">
+          <rect width="32" height="32" fill="#0ea5e9" />
+          <rect x="4" y="8" width="10" height="3" fill="#bae6fd" opacity="0.65" />
+          <rect x="18" y="22" width="10" height="3" fill="#bae6fd" opacity="0.65" />
+        </pattern>
+        <pattern id="dqSandIsland" width="32" height="32" patternUnits="userSpaceOnUse">
+          <rect width="32" height="32" fill="#469b43" />
+          <rect x="0" y="0" width="16" height="16" fill="#3f8f3d" />
+          <rect x="16" y="16" width="16" height="16" fill="#3f8f3d" />
+        </pattern>
       </defs>
-      <rect width={w} height={h} fill="url(#cloverLuxury)" rx={24} />
-      <rect x={40} y={36} width={w - 80} height={h - 72} rx={42} fill="#132232" stroke="#b45309" strokeOpacity={0.4} strokeWidth={2.5} />
-      <rect x={75} y={58} width={w - 150} height={h - 116} rx={34} fill="#172a3a" stroke="#475569" strokeOpacity={0.45} strokeWidth={2} />
-      <circle cx={w / 2} cy={h / 2} r={76} fill="#0f172a" stroke="#f59e0b" strokeOpacity={0.45} strokeWidth={2.5} />
+      <rect width={w} height={h} fill="url(#dqSeaTiles)" rx={24} />
+      {/* 砂浜＆緑の大島 */}
+      <rect x={42} y={36} width={w - 84} height={h - 72} rx={44} fill="#fde68a" stroke="#d97706" strokeWidth={4} />
+      <rect x={68} y={56} width={w - 136} height={h - 112} rx={36} fill="url(#dqSandIsland)" stroke="#15803d" strokeWidth={3} />
+      <circle cx={w / 2} cy={h / 2} r={86} fill="#e7d9bc" stroke="#92400e" strokeWidth={4} />
+      {[
+        [240, 190], [930, 190], [240, 550], [930, 550],
+      ].map(([tx, ty], i) => pixelTree(tx, ty, `sl_tr_${i}`))}
     </svg>
   );
 };
-
-function getShopBuildingIcon(shopValue: number, basePrice: number): string {
-  if (shopValue >= basePrice * 3) return '🏰';
-  if (shopValue >= basePrice * 1.8) return '🏬';
-  return '🏠';
-}
 
 export const BoardView: React.FC<BoardViewProps> = ({
   state,
@@ -488,7 +538,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
       >
         <MapBackdrop mapId={state.mapId} w={W} h={H} />
 
-        {/* 道路接続線 & エリア区画線 SVG */}
+        {/* 石畳のRPG街道 & エリア区画線 SVG */}
         <svg width={W} height={H} className="absolute inset-0 pointer-events-none">
           {areaBounds.map((b) => {
             const isHi = highlightedAreaId === b.id;
@@ -500,12 +550,12 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 width={b.w}
                 height={b.h}
                 rx={18}
-                fill={isHi ? '#fbbf24' : 'none'}
-                fillOpacity={isHi ? 0.14 : 0}
-                stroke={isHi ? '#fbbf24' : '#94a3b8'}
-                strokeOpacity={isHi ? 0.95 : 0.25}
-                strokeWidth={isHi ? 3.5 : 1.5}
-                strokeDasharray={isHi ? undefined : '6 5'}
+                fill={isHi ? '#fbbf24' : '#0f172a'}
+                fillOpacity={isHi ? 0.18 : 0.12}
+                stroke={isHi ? '#fbbf24' : '#f8fafc'}
+                strokeOpacity={isHi ? 0.95 : 0.35}
+                strokeWidth={isHi ? 4 : 2}
+                strokeDasharray={isHi ? undefined : '8 6'}
               />
             );
           })}
@@ -516,19 +566,29 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 y1={e.from.y}
                 x2={e.to.x}
                 y2={e.to.y}
-                stroke="#0f172a"
-                strokeWidth={18}
+                stroke="#451a03"
+                strokeWidth={22}
                 strokeLinecap="round"
-                opacity={0.75}
+                opacity={0.9}
               />
               <line
                 x1={e.from.x}
                 y1={e.from.y}
                 x2={e.to.x}
                 y2={e.to.y}
-                stroke="#cbd5e1"
-                strokeOpacity={0.72}
-                strokeWidth={8}
+                stroke="#d6b88d"
+                strokeWidth={14}
+                strokeLinecap="round"
+              />
+              <line
+                x1={e.from.x}
+                y1={e.from.y}
+                x2={e.to.x}
+                y2={e.to.y}
+                stroke="#fef3c7"
+                strokeOpacity={0.75}
+                strokeWidth={4}
+                strokeDasharray="6 10"
                 strokeLinecap="round"
               />
             </g>
@@ -541,9 +601,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
               x2={w.to.x}
               y2={w.to.y}
               stroke="#a855f7"
-              strokeWidth={3.5}
+              strokeWidth={4}
               strokeDasharray="10 7"
-              opacity={0.85}
+              opacity={0.9}
             />
           ))}
         </svg>
@@ -565,17 +625,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
             <div
               key={`lbl_${aid}`}
               style={{ left: area.labelX, top: area.labelY }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 px-2.5 py-0.5 rounded-xl bg-slate-950/90 text-white border shadow-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-                isHi
-                  ? 'border-amber-400 ring-2 ring-amber-400/70 scale-105'
-                  : 'border-amber-500/35'
+              className={`dq-window absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
+                isHi ? 'border-amber-400 scale-105' : ''
               }`}
             >
-              <span className="px-1 rounded bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-[10px]">
+              <span className="font-dq px-1 rounded bg-slate-800 border border-amber-400/60 text-amber-300 font-black text-[10px]">
                 {tag}
               </span>
-              {!isCompactZoom && <span className="text-[11px] font-black">{area.name}</span>}
-              <span className="text-[11px] text-amber-300 font-black">{area.stockPrice}G</span>
+              {!isCompactZoom && <span className="font-dq text-[11px] font-black">{area.name}</span>}
+              <span className="font-dq text-[11px] text-amber-300 font-black">{area.stockPrice}G</span>
               {monopolyPlayer && (
                 <span className="text-[10px] font-black px-1.5 rounded bg-amber-400 text-slate-950">
                   👑{monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}
@@ -603,65 +661,52 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const isAreaHighlighted = highlightedAreaId ? tile.areaId === highlightedAreaId : false;
           const isDimmedByArea = Boolean(highlightedAreaId && !isAreaHighlighted);
 
-          let bgClass = 'bg-stone-100 border-slate-500 text-slate-800';
-          let heroIcon = '';
+          let bgClass = 'bg-amber-50 border-amber-900 text-slate-900';
           let shortLabel = '';
 
           if (tile.type === 'BANK') {
             bgClass =
-              'bg-gradient-to-b from-amber-300 via-yellow-400 to-amber-500 border-amber-800 text-amber-950';
-            heroIcon = '🏦';
-            shortLabel = '銀行';
+              'bg-gradient-to-b from-amber-300 via-yellow-400 to-amber-500 border-amber-950 text-amber-950';
+            shortLabel = '王城銀行';
           } else if (tile.type === 'MARK' && tile.mark) {
-            bgClass = 'bg-white border-amber-600';
+            bgClass = 'bg-amber-50 border-amber-700';
           } else if (tile.type === 'CHANCE') {
-            bgClass = 'bg-stone-100 border-amber-500 text-amber-900';
-            heroIcon = '🃏';
+            bgClass = 'bg-amber-100 border-amber-700 text-amber-950';
             shortLabel = 'チャンス';
           } else if (tile.type === 'CASINO') {
-            bgClass = 'bg-slate-800 border-amber-500/70 text-amber-200';
-            heroIcon = '🎰';
+            bgClass = 'bg-slate-900 border-amber-400 text-amber-200';
             shortLabel = 'カジノ';
           } else if (tile.type === 'STOCK') {
-            bgClass = 'bg-slate-800 border-sky-400/70 text-sky-200';
-            heroIcon = '📈';
+            bgClass = 'bg-slate-900 border-sky-400 text-sky-200';
             shortLabel = '証券所';
           } else if (tile.type === 'MONSTER') {
             const scaledLv = getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state.turn);
-            bgClass = 'bg-stone-100 border-rose-600 text-rose-900';
-            heroIcon = '⚔️';
-            shortLabel = `敵Lv${scaledLv}`;
+            bgClass = 'bg-rose-50 border-rose-700 text-rose-950';
+            shortLabel = `敵Lv.${scaledLv}`;
           } else if (tile.type === 'ARMORY') {
-            bgClass = 'bg-slate-800 border-amber-500/70 text-amber-200';
-            heroIcon = '🗡';
-            shortLabel = '武具屋';
+            bgClass = 'bg-slate-900 border-amber-400 text-amber-200';
+            shortLabel = '武器屋';
           } else if (tile.type === 'ARCANE_SHOP') {
-            bgClass = 'bg-slate-800 border-indigo-400/70 text-indigo-200';
-            heroIcon = '📖';
-            shortLabel = '魔導屋';
+            bgClass = 'bg-slate-900 border-indigo-400 text-indigo-200';
+            shortLabel = '魔法屋';
           } else if (tile.type === 'WARP') {
-            bgClass = 'bg-slate-800 border-purple-400/80 text-purple-200';
-            heroIcon = '🌀';
-            shortLabel = 'ワープ';
+            bgClass = 'bg-slate-900 border-purple-400 text-purple-200';
+            shortLabel = '旅の扉';
           } else if (tile.type === 'TREASURE') {
-            bgClass =
-              'bg-gradient-to-b from-amber-100 to-amber-200 border-amber-600 text-amber-950';
-            heroIcon = '🎁';
+            bgClass = 'bg-gradient-to-b from-amber-100 to-amber-200 border-amber-700 text-amber-950';
             shortLabel = '宝箱';
           } else if (tile.type === 'VACANT') {
             bgClass = owner
-              ? 'text-white border-white/90'
-              : 'bg-stone-100 border-slate-500 text-slate-800';
-            heroIcon = tile.facilityType ? '' : '🏗';
+              ? 'text-white border-white'
+              : 'bg-emerald-50 border-emerald-800 text-emerald-950';
             shortLabel = tile.facilityType ? FACILITY_SHORT[tile.facilityType] : '空き地';
           } else if (tile.type === 'HOLIDAY') {
-            bgClass = 'bg-stone-100 border-slate-500 text-slate-700';
-            heroIcon = '🌴';
-            shortLabel = '休日';
+            bgClass = 'bg-emerald-50 border-emerald-700 text-emerald-900';
+            shortLabel = '宿屋';
           } else if (tile.type === 'SHOP') {
             bgClass = owner
               ? 'text-white border-white'
-              : 'bg-stone-50 border-slate-500 text-slate-900';
+              : 'bg-amber-50/95 border-amber-900/90 text-slate-900';
           }
 
           const shopPrice = tile.shopValue ?? tile.basePrice ?? 250;
@@ -672,10 +717,16 @@ export const BoardView: React.FC<BoardViewProps> = ({
               ? getShopFee(state, tile, viewer?.cash ?? 1000)
               : 0;
 
-          const buildingIcon =
-            tile.type === 'SHOP' && owner
-              ? getShopBuildingIcon(shopPrice, tile.basePrice ?? 250)
-              : '';
+          const buildingTier =
+            tile.type === 'SHOP'
+              ? getShopBuildingTier(owner?.id, shopPrice, tile.basePrice ?? 250)
+              : 0;
+          const monsterTierSpriteId =
+            (tile.monsterTier ?? 1) >= 3
+              ? 'm_ancient_dragon'
+              : (tile.monsterTier ?? 1) === 2
+                ? 'm_crimson_gargoyle'
+                : 'm_slime_knight';
 
           const standingRivals =
             tile.type !== 'BANK'
@@ -685,6 +736,13 @@ export const BoardView: React.FC<BoardViewProps> = ({
               : [];
           const primaryRival = standingRivals[0] ?? null;
           const rivalPower = primaryRival ? calculateCombatPower(primaryRival) : 0;
+          const pvpMatchLabel = primaryRival
+            ? viewerPower > rivalPower * 1.1
+              ? '勝てる'
+              : rivalPower > viewerPower * 1.1
+                ? '強敵!'
+                : '互角'
+            : '';
           const pvpBadgeCls =
             primaryRival && viewerPower > rivalPower * 1.1
               ? 'bg-emerald-600 border-emerald-200 text-white'
@@ -695,7 +753,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           let previewCallout: string | null = null;
           if (isPreviewTarget) {
             if (primaryRival) {
-              previewCallout = `⚔ VS ${primaryRival.name.replace('(CPU)', '').slice(0, 5)}`;
+              previewCallout = `⚔ VS ${primaryRival.name.replace('(CPU)', '').slice(0, 4)} Lv${primaryRival.level}(${pvpMatchLabel})`;
             } else if (isRivalShop && fee > 0) {
               previewCallout = `💸 払 ${fee}G`;
             } else if (tile.type === 'SHOP' && !owner) {
@@ -703,7 +761,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
             } else if (tile.type === 'TREASURE') {
               previewCallout = `🎁 宝箱!`;
             } else if (tile.type === 'MONSTER') {
-              previewCallout = `⚔ 戦闘!`;
+              const mLv = getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state.turn);
+              previewCallout = `⚔ 敵Lv.${mLv}!`;
             }
           }
 
@@ -735,7 +794,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 backgroundColor: owner ? owner.color : undefined,
                 borderColor: owner ? '#ffffff' : undefined,
               }}
-              className={`absolute rounded-2xl border-2 border-b-[5px] shadow-md flex flex-col items-center justify-between p-1 transition hover:scale-105 ${bgClass} ${
+              className={`absolute rounded-xl border-2 border-b-[5px] shadow-md flex flex-col items-center justify-between p-1 transition hover:scale-105 ${bgClass} ${
                 (tile.cursedTurns ?? 0) > 0 ? 'animate-curse' : ''
               } ${
                 isAreaHighlighted
@@ -749,80 +808,90 @@ export const BoardView: React.FC<BoardViewProps> = ({
                         : 'z-10'
               } ${isDimmedByArea ? 'opacity-40' : 'opacity-100'}`}
             >
-              {/* 所有者ミニ丸バッジ */}
+              {/* 所有者ミニドットバッジ */}
               {owner && (
                 <div className="absolute -top-2.5 -left-2 z-20 rounded-full border-2 border-white shadow">
                   <CharPortrait
                     characterId={owner.characterId}
+                    jobId={owner.jobId}
+                    playerColor={owner.color}
                     size="xs"
                     className="!w-5 !h-5 rounded-full border-0"
                   />
                 </div>
               )}
 
-              {/* PvP対戦相手予告バッジ */}
+              {/* PvP対戦相手＋レベル＋強さ予告バッジ */}
               {primaryRival && (
                 <div
-                  className={`absolute -top-6 left-1/2 -translate-x-1/2 z-25 px-1.5 py-0.5 rounded-full border text-[10px] font-black whitespace-nowrap shadow-md ${pvpBadgeCls}`}
+                  className={`font-dq absolute -top-6 left-1/2 -translate-x-1/2 z-25 px-1.5 py-0.5 rounded-full border text-[10px] font-black whitespace-nowrap shadow-md ${pvpBadgeCls}`}
                 >
-                  ⚔ VS {primaryRival.name.replace('(CPU)', '').slice(0, 5)}
+                  ⚔VS {primaryRival.name.replace('(CPU)', '').slice(0, 4)} Lv{primaryRival.level}({pvpMatchLabel})
                 </div>
               )}
 
               {/* 分岐ホバー到達プレビューコールアウト */}
               {previewCallout && (
-                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-slate-950 text-amber-300 border border-amber-400 text-[10px] font-black whitespace-nowrap shadow-lg">
+                <div className="font-dq absolute -bottom-6 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-slate-950 text-amber-300 border border-amber-400 text-[10px] font-black whitespace-nowrap shadow-lg">
                   {previewCallout}
                 </div>
               )}
 
-              {/* 店舗タイル：数字＆アイコン主役表示 */}
+              {/* 店舗タイル：ドット絵建物（増資で5段階進化！）＋ 大きな金額表示 */}
               {area && areaTag ? (
                 <>
-                  <div className="w-full flex items-center justify-between gap-0.5 rounded-t-lg bg-slate-900/80 text-white px-1 py-0.5 text-[9px] font-black">
-                    <span className="px-1 rounded bg-amber-400/25 text-amber-300 border border-amber-400/40 leading-tight">
+                  <div className="w-full flex items-center justify-between gap-0.5 rounded bg-slate-950/90 text-white px-1 py-0.5 text-[9px] font-black">
+                    <span className="font-dq px-1 rounded bg-amber-400/25 text-amber-300 border border-amber-400/50 leading-tight">
                       {areaTag}
                     </span>
                     {owner ? (
-                      <span className="truncate">
-                        {buildingIcon} {isOwnShop ? '★自店' : owner.name.replace('(CPU)', '').slice(0, 4)}
+                      <span className="truncate font-dq">
+                        {buildingTier === 4 ? '👑' : '★'.repeat(buildingTier)}
+                        {isOwnShop ? '自店' : owner.name.replace('(CPU)', '').slice(0, 3)}
                       </span>
                     ) : (
-                      <span className={canAffordEmptyShop ? 'text-emerald-300' : 'text-slate-300'}>
+                      <span className={`font-dq ${canAffordEmptyShop ? 'text-emerald-300' : 'text-slate-300'}`}>
                         {canAffordEmptyShop ? '買える' : '空き店'}
                       </span>
                     )}
                   </div>
 
-                  {/* 中央の超見やすい金額表示 */}
-                  <div
-                    className={`my-auto flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg border font-black leading-none ${
-                      isRivalShop
-                        ? 'bg-slate-950/90 text-rose-300 border-rose-400/80 text-xs sm:text-[13px]'
-                        : isOwnShop
-                          ? 'bg-slate-950/90 text-amber-300 border-amber-300/80 text-xs sm:text-[13px]'
-                          : canAffordEmptyShop
-                            ? 'bg-emerald-600 text-white border-emerald-300 text-xs sm:text-[13px] shadow'
-                            : 'bg-slate-200 text-slate-700 border-slate-400 text-[11px]'
-                    }`}
-                  >
-                    {(tile.cursedTurns ?? 0) > 0 && (
-                      <Flame className="w-3 h-3 text-purple-300 shrink-0" />
-                    )}
-                    <span>
-                      {owner
-                        ? isRivalShop
-                          ? `払${fee}G`
-                          : `料${fee}G`
-                        : `買${shopPrice}G`}
-                    </span>
+                  {/* ドット絵お店建物（増資で豪華進化）＋ 金額バッジ */}
+                  <div className="my-auto flex items-center justify-center gap-1 w-full px-0.5">
+                    <ShopBuildingSprite
+                      tier={buildingTier}
+                      roofColor={owner?.color ?? '#92400e'}
+                      size={isCompactZoom ? 26 : 30}
+                    />
+                    <div
+                      className={`font-dq flex items-center gap-0.5 px-1.5 py-0.5 rounded border font-black leading-none ${
+                        isRivalShop
+                          ? 'bg-slate-950/95 text-rose-300 border-rose-400/90 text-xs sm:text-[13px]'
+                          : isOwnShop
+                            ? 'bg-slate-950/95 text-amber-300 border-amber-300/90 text-xs sm:text-[13px]'
+                            : canAffordEmptyShop
+                              ? 'bg-emerald-600 text-white border-emerald-200 text-xs sm:text-[13px] shadow'
+                              : 'bg-stone-200 text-slate-800 border-stone-400 text-[11px]'
+                      }`}
+                    >
+                      {(tile.cursedTurns ?? 0) > 0 && (
+                        <Flame className="w-3 h-3 text-purple-300 shrink-0" />
+                      )}
+                      <span>
+                        {owner
+                          ? isRivalShop
+                            ? `払${fee}G`
+                            : `料${fee}G`
+                          : `買${shopPrice}G`}
+                      </span>
+                    </div>
                   </div>
 
                   {/* 拡大時のみ店名を表示 */}
                   {!isCompactZoom ? (
                     <div
                       className={`text-[9px] font-bold leading-tight truncate w-full text-center px-0.5 ${
-                        owner ? 'text-white/95 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]' : 'text-slate-600'
+                        owner ? 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]' : 'text-stone-700'
                       }`}
                     >
                       {tile.name}
@@ -832,7 +901,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   )}
                 </>
               ) : (
-                /* 特殊マス：特大アイコン＋明確ラベル */
+                /* 特殊マス：ドット絵施設／ドット絵モンスター＋明確ラベル */
                 <>
                   {tile.type === 'MARK' && tile.mark ? (
                     <div className="my-auto flex flex-col items-center">
@@ -840,19 +909,33 @@ export const BoardView: React.FC<BoardViewProps> = ({
                         {MARK_SYMBOL[tile.mark].sym}
                       </span>
                     </div>
+                  ) : tile.type === 'MONSTER' ? (
+                    <div className="my-auto flex flex-col items-center justify-center leading-tight">
+                      <MonsterPixelSprite
+                        monsterId={monsterTierSpriteId}
+                        size={isCompactZoom ? 32 : 36}
+                      />
+                      <span className="font-dq px-1.5 rounded bg-rose-700 text-white text-[10px] font-black mt-0.5 border border-white/60">
+                        {shortLabel}
+                      </span>
+                    </div>
                   ) : (
                     <div className="my-auto flex flex-col items-center justify-center leading-tight">
-                      {heroIcon && <span className="text-lg sm:text-xl leading-none">{heroIcon}</span>}
-                      <span className="text-[11px] font-black mt-0.5">{shortLabel}</span>
+                      <FacilityPixelSprite
+                        type={tile.type}
+                        facilityType={tile.facilityType}
+                        size={isCompactZoom ? 30 : 34}
+                      />
+                      <span className="font-dq text-[11px] font-black mt-0.5">{shortLabel}</span>
                     </div>
                   )}
 
                   {tile.type === 'VACANT' && tile.ownerId ? (
-                    <div className="px-1.5 py-0.5 rounded-full bg-slate-950/85 border border-rose-400/60 text-rose-300 text-[10px] font-black leading-none">
+                    <div className="font-dq px-1.5 py-0.5 rounded-full bg-slate-950/90 border border-rose-400/70 text-rose-300 text-[10px] font-black leading-none">
                       {isRivalShop ? `払${fee}G` : `料${fee}G`}
                     </div>
-                  ) : !isCompactZoom ? (
-                    <div className="text-[8px] font-bold opacity-80 truncate w-full text-center leading-tight">
+                  ) : !isCompactZoom && tile.type !== 'MONSTER' ? (
+                    <div className="text-[8px] font-bold opacity-85 truncate w-full text-center leading-tight">
                       {tile.name}
                     </div>
                   ) : null}
@@ -862,7 +945,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           );
         })}
 
-        {/* プレイヤーコマ群（常時ネームプレート付き） */}
+        {/* プレイヤーコマ群（ドット絵×職業×カラー＋足踏み＋名前＆Lv表示） */}
         {state.players.map((p) => {
           if (p.isEliminated) return null;
           const tile = state.tiles[p.positionTileId];
@@ -870,13 +953,13 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const siblings = playersByTile[p.positionTileId] ?? [p];
           const sibIdx = siblings.findIndex((s) => s.id === p.id);
           const count = siblings.length;
-          const offsetX = count === 1 ? 0 : (sibIdx - (count - 1) / 2) * 28;
-          const offsetY = -30 + (count > 2 && sibIdx % 2 === 1 ? 10 : 0);
+          const offsetX = count === 1 ? 0 : (sibIdx - (count - 1) / 2) * 30;
+          const offsetY = -28 + (count > 2 && sibIdx % 2 === 1 ? 12 : 0);
           const isCurrent = p.id === currentPlayer?.id;
           const isMe = Boolean(viewer && p.id === viewer.id);
           const isHopping = hoppingPlayerId === p.id;
           const clickableToRoll = isCurrent && isMyPreRoll;
-          const shortName = isMe ? 'あなた' : p.name.replace('(CPU)', '').slice(0, 5);
+          const shortName = isMe ? 'あなた' : p.name.replace('(CPU)', '').slice(0, 4);
 
           return (
             <button
@@ -891,34 +974,40 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 top: tile.y + offsetY,
                 transition: 'left 210ms ease-out, top 210ms ease-out',
               }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 ${
+              className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center ${
                 clickableToRoll ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none'
               } ${isCurrent ? 'z-30' : 'z-20'} ${isHopping ? 'animate-token-hop' : ''}`}
-              title={clickableToRoll ? 'クリックしてサイコロを振る' : p.name}
+              title={clickableToRoll ? 'クリックしてサイコロを振る' : `${p.name} Lv.${p.level}`}
             >
               {isCurrent && state.phase === 'MOVING' && state.stepMove && (
-                <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-amber-400 border-2 border-white text-slate-950 font-black text-[11px] shadow-md whitespace-nowrap">
-                  あと {state.stepMove.remainingSteps} 歩
+                <div className="font-dq absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-amber-400 border-2 border-white text-slate-950 font-black text-[11px] shadow-md whitespace-nowrap">
+                  あと{state.stepMove.remainingSteps}歩
                 </div>
               )}
               <div
-                className={`rounded-full p-0.5 shadow-xl ${
-                  isCurrent ? 'ring-3 ring-amber-400 scale-115' : ''
+                className={`relative flex flex-col items-center ${
+                  isCurrent ? 'scale-115 drop-shadow-[0_0_10px_rgba(251,191,36,0.95)]' : 'drop-shadow-[0_3px_4px_rgba(0,0,0,0.8)]'
                 }`}
-                style={{ backgroundColor: p.color }}
               >
-                <CharPortrait
+                <CharacterPixelSprite
                   characterId={p.characterId}
-                  size="xs"
+                  jobId={p.jobId}
+                  playerColor={p.color}
                   isDarkLord={p.darkLordTurns > 0}
-                  className="!w-8 !h-8 rounded-full border-2 border-white"
+                  animated
+                  size={isCurrent ? 44 : 38}
+                />
+                <div
+                  className="w-7 h-2 rounded-full border border-white/90 -mt-1"
+                  style={{ backgroundColor: p.color }}
                 />
               </div>
               <div
                 style={{ backgroundColor: p.color }}
-                className="mt-0.5 px-1.5 py-0.2 rounded-full border border-white text-white font-black text-[9px] leading-tight whitespace-nowrap shadow-md text-center"
+                className="font-dq -mt-0.5 px-1.5 py-0.2 rounded-full border border-white text-white font-black text-[9px] leading-tight whitespace-nowrap shadow-md text-center flex items-center gap-0.5"
               >
-                {shortName}
+                <span>{shortName}</span>
+                <span className="text-amber-200">Lv{p.level}</span>
               </div>
             </button>
           );
@@ -1051,11 +1140,11 @@ export const BoardView: React.FC<BoardViewProps> = ({
         </div>
       </div>
 
-      {/* マス詳細ポップアップ（タップで店名・所有者・買い物料・株詳細をすべて表示） */}
+      {/* マス詳細ポップアップ（ドラクエ風ウィンドウ＋建物グレード表示） */}
       {inspectedTile && (
-        <div className="absolute top-14 left-3 z-30 bg-slate-950/95 text-white backdrop-blur border-2 border-amber-400 rounded-2xl p-3 shadow-2xl max-w-xs text-xs">
-          <div className="flex items-center justify-between gap-4 mb-1">
-            <span className="font-black text-sm text-amber-300">{inspectedTile.name}</span>
+        <div className="dq-window absolute top-14 left-3 z-30 rounded-xl p-3 max-w-xs text-xs">
+          <div className="flex items-center justify-between gap-4 mb-1.5">
+            <span className="font-dq font-black text-sm text-amber-300">{inspectedTile.name}</span>
             <button
               type="button"
               onClick={() => setInspectedTile(null)}
@@ -1066,7 +1155,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           </div>
           {inspectedTile.areaId && state.areas[inspectedTile.areaId] && (
             <div className="flex items-center gap-1.5 mb-1">
-              <span className="px-1 rounded bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-[10px]">
+              <span className="font-dq px-1 rounded bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-[10px]">
                 {areaTagById[inspectedTile.areaId]}
               </span>
               <span className="font-bold text-sky-200">
@@ -1075,10 +1164,35 @@ export const BoardView: React.FC<BoardViewProps> = ({
             </div>
           )}
           {inspectedTile.type === 'SHOP' && (
-            <div className="space-y-0.5 text-slate-300">
+            <div className="space-y-1 text-slate-200">
+              <div className="flex items-center gap-2 bg-slate-900/90 border border-white/20 rounded-lg px-2 py-1">
+                <ShopBuildingSprite
+                  tier={getShopBuildingTier(
+                    inspectedTile.ownerId,
+                    inspectedTile.shopValue ?? inspectedTile.basePrice ?? 250,
+                    inspectedTile.basePrice ?? 250,
+                  )}
+                  roofColor={
+                    inspectedTile.ownerId
+                      ? state.players.find((p) => p.id === inspectedTile.ownerId)?.color ?? '#2563eb'
+                      : '#92400e'
+                  }
+                  size={30}
+                />
+                <span className="font-dq text-[11px] font-black text-amber-200">
+                  規模:{' '}
+                  {getShopBuildingTierLabel(
+                    getShopBuildingTier(
+                      inspectedTile.ownerId,
+                      inspectedTile.shopValue ?? inspectedTile.basePrice ?? 250,
+                      inspectedTile.basePrice ?? 250,
+                    ),
+                  )}
+                </span>
+              </div>
               <div>
                 店舗価格:{' '}
-                <span className="font-bold text-white">
+                <span className="font-dq font-bold text-white">
                   {inspectedTile.shopValue ?? inspectedTile.basePrice}G
                 </span>
               </div>
@@ -1093,21 +1207,33 @@ export const BoardView: React.FC<BoardViewProps> = ({
               {inspectedTile.ownerId && (
                 <div>
                   現在買い物料:{' '}
-                  <span className="font-bold text-rose-400">
+                  <span className="font-dq font-bold text-rose-400">
                     {getShopFee(state, inspectedTile, viewer?.cash ?? 1000)}G
                   </span>
                 </div>
               )}
               {(inspectedTile.cursedTurns ?? 0) > 0 && (
                 <div className="text-purple-300 font-bold">
-                  🔥 呪い状態（残り{inspectedTile.cursedTurns}ターン・通行料半減＆増資不可）
+                  🔥 のろい状態（残り{inspectedTile.cursedTurns}ターン・通行料半減＆増資不可）
                 </div>
               )}
             </div>
           )}
           {inspectedTile.type === 'MONSTER' && (
-            <div className="text-rose-200">
-              ⚔️ 現在の目安: 敵Lv{getScaledMonsterLevelDisplay(inspectedTile.monsterTier ?? 1, state.turn)}（ターン経過で敵も成長＆報酬UP）
+            <div className="text-rose-200 flex items-center gap-2">
+              <MonsterPixelSprite
+                monsterId={
+                  (inspectedTile.monsterTier ?? 1) >= 3
+                    ? 'm_ancient_dragon'
+                    : (inspectedTile.monsterTier ?? 1) === 2
+                      ? 'm_crimson_gargoyle'
+                      : 'm_slime_knight'
+                }
+                size={36}
+              />
+              <span>
+                現在の目安: <strong className="font-dq text-amber-300">敵Lv.{getScaledMonsterLevelDisplay(inspectedTile.monsterTier ?? 1, state.turn)}</strong>（ターン経過で敵も成長＆報酬UP）
+              </span>
             </div>
           )}
           {inspectedTile.type === 'TREASURE' && (

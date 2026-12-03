@@ -108,7 +108,7 @@ export const CHANCE_CARDS: ChanceCardDef[] = [
   },
   {
     id: 'cc_16',
-    title: '星界の祝福',
+    title: '女神の祝福',
     description: '全プレイヤーのHPが全回復した！',
     effect: 'HEAL_ALL',
     value: 1,

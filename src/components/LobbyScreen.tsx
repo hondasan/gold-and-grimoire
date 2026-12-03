@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Play, RotateCcw, Users, Wifi, Zap } from 'lucide-react';
-import { CHARACTERS } from '../data/characters';
+import { CHARACTERS, PLAYER_COLORS } from '../data/characters';
 import { BASIC_JOBS, JOBS } from '../data/jobs';
 import { MAPS, MAP_BY_ID } from '../data/maps';
 import { RoomStatus } from '../network/transport';
@@ -90,7 +90,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     },
     {
       slotIndex: 1,
-      name: 'セラフィナ(CPU)',
+      name: `${CHARACTERS[1].name}(CPU)`,
       isCpu: true,
       cpuDifficulty: 'NORMAL',
       cpuPersonality: 'INVESTOR',
@@ -100,7 +100,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     },
     {
       slotIndex: 2,
-      name: 'ヴァルキリア(CPU)',
+      name: `${CHARACTERS[2].name}(CPU)`,
       isCpu: true,
       cpuDifficulty: 'NORMAL',
       cpuPersonality: 'FIGHTER',
@@ -110,7 +110,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     },
     {
       slotIndex: 3,
-      name: 'ジョーカー(CPU)',
+      name: `${CHARACTERS[5].name}(CPU)`,
       isCpu: true,
       cpuDifficulty: 'NORMAL',
       cpuPersonality: 'TRICKSTER',
@@ -179,22 +179,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-sky-100 via-indigo-50 to-amber-50 p-3 sm:p-6">
+    <div className="min-h-screen bg-gradient-to-b from-sky-900 via-emerald-950 to-slate-950 text-slate-100 p-3 sm:p-6">
       <div className="max-w-5xl mx-auto space-y-4">
-        {/* ヘッダー */}
-        <div className="bg-white/95 backdrop-blur rounded-3xl p-5 shadow-md border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* ヘッダー（王道RPG看板ウィンドウ） */}
+        <div className="dq-window rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-black mb-1">
-              🎲 4人オンライン対戦 × 株式投資 × RPGバトル
+            <div className="font-dq inline-flex items-center gap-2 px-3 py-0.5 rounded bg-amber-400/20 border border-amber-400/60 text-amber-300 text-xs font-black mb-1">
+              🎲 4人オンライン対戦 × 株式投資 × 王道RPGバトル
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            <h1 className="font-dq text-2xl sm:text-3xl font-black text-amber-300 tracking-wide">
               イタダキ・クロニクル
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              お店を買い、株を操り、伝説の武具と魔法でライバルを出し抜こう！
+            <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+              お店を買い、株を育て、レベルを上げてライバルたちと競い合おう！
             </p>
           </div>
-          <div className="flex gap-1.5 bg-slate-100 p-1 rounded-2xl self-start">
+          <div className="flex gap-1.5 bg-slate-900 p-1 rounded-xl border border-white/30 self-start">
             {(
               [
                 { id: 'LOCAL', label: 'ローカル / CPU' },
@@ -209,13 +209,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   if (roomStatus) onCancelOnline();
                   setTab(t.id);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                className={`font-dq px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   tab === t.id
-                    ? 'bg-indigo-600 text-white shadow'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-amber-400 text-slate-950 font-black shadow'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
-                {t.label}
+                {tab === t.id ? `▶ ${t.label}` : t.label}
               </button>
             ))}
           </div>
@@ -223,13 +223,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         {/* ⚡ 1タップ 10分サクッと遊ぶクイック開始バナー */}
         {!roomStatus && tab === 'LOCAL' && (
-          <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-4 shadow-lg border-2 border-amber-400/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="dq-window-gold rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-black text-amber-300">
+              <div className="font-dq inline-flex items-center gap-1.5 text-xs font-black text-amber-300">
                 <Zap className="w-4 h-4 fill-amber-300" />
                 迷ったらこれ！ 気軽に1プレイ
               </div>
-              <div className="text-sm sm:text-base font-black">
+              <div className="font-dq text-sm sm:text-base font-black text-white">
                 入門「シンプル・リング」× 目標8,000G × 2倍速テンポで即対戦！
               </div>
             </div>
@@ -246,7 +246,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 if (onQuickStart) onQuickStart(quickSettings, slots);
                 else onStartLocal(quickSettings, slots);
               }}
-              className="shrink-0 px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-1.5 transition active:scale-95"
+              className="dq-cmd font-dq shrink-0 px-5 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white flex items-center justify-center gap-1.5 transition active:scale-95"
             >
               <Zap className="w-4 h-4 fill-slate-950" />
               サクッと10分で今すぐ遊ぶ！
@@ -344,28 +344,28 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         {/* メイン設定エリア */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* 左：キャラクター＆職業選択（スロット0＝自分） */}
-          <div className="lg:col-span-7 bg-white/95 rounded-3xl p-4 shadow-md border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-black text-slate-900 flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-indigo-600" />
+          <div className="lg:col-span-7 dq-window rounded-2xl p-4 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/25 pb-2">
+              <h2 className="font-dq font-black text-amber-300 flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-amber-300" />
                 あなたのキャラクター & 初期職業
               </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <label className="block">
-                <span className="text-xs font-bold text-slate-600">プレイヤー名</span>
+                <span className="text-xs font-bold text-slate-300">プレイヤー名</span>
                 <input
                   type="text"
                   maxLength={14}
                   value={slots[0].name}
                   onChange={(e) => updateSlot(0, { name: e.target.value })}
                   disabled={Boolean(roomStatus?.mode === 'CLIENT')}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                  className="mt-1 w-full px-3 py-2 rounded-xl border border-white/40 bg-slate-900 text-white text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
               </label>
               <div>
-                <span className="text-xs font-bold text-slate-600">初期職業（ランダム成長）</span>
+                <span className="text-xs font-bold text-slate-300">初期職業（見た目も変化！）</span>
                 <div className="mt-1 grid grid-cols-2 gap-1.5">
                   {BASIC_JOBS.map((jid) => {
                     const j = JOBS[jid];
@@ -376,14 +376,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         type="button"
                         disabled={Boolean(roomStatus?.mode === 'CLIENT')}
                         onClick={() => updateSlot(0, { jobId: jid })}
-                        className={`px-2 py-1.5 rounded-xl border text-left text-xs transition ${
+                        className={`dq-cmd px-2 py-1.5 rounded-xl border text-left text-xs transition ${
                           active
-                            ? 'bg-indigo-600 text-white border-indigo-700 font-black'
-                            : 'bg-slate-50 hover:bg-sky-50 border-slate-200 font-bold text-slate-700'
+                            ? 'bg-amber-400 text-slate-950 border-white font-black'
+                            : 'bg-slate-900 hover:bg-slate-800 border-white/30 font-bold text-slate-200'
                         }`}
                       >
-                        <div>{j.name}</div>
-                        <div className={`text-[10px] ${active ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        <div className="font-dq">
+                          {active ? '▶ ' : ''}
+                          {j.name}
+                        </div>
+                        <div className={`text-[10px] ${active ? 'text-slate-800' : 'text-slate-400'}`}>
                           {j.passiveName}
                         </div>
                       </button>
@@ -393,10 +396,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* 8体立ち絵グリッド（他プレイヤーと重複選択不可） */}
+            {/* 8体ドット絵グリッド（職業連動・重複不可） */}
             <div>
-              <div className="text-xs font-bold text-slate-600 mb-1.5">
-                キャラクター立ち絵（8体から選択・同一キャラ重複不可）
+              <div className="text-xs font-bold text-slate-300 mb-1.5">
+                キャラクター（8体から選択・職業でドット絵衣装が変化！）
               </div>
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
                 {CHARACTERS.map((c) => {
@@ -414,20 +417,25 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="button"
                       disabled={Boolean(roomStatus?.mode === 'CLIENT') || taken}
                       onClick={() => updateSlot(0, { characterId: c.id })}
-                      className={`relative flex flex-col items-center p-1 rounded-2xl border-2 transition ${
+                      className={`relative flex flex-col items-center p-1.5 rounded-xl border-2 transition ${
                         selected
-                          ? 'border-indigo-600 bg-indigo-50 scale-105 shadow'
+                          ? 'border-amber-400 bg-amber-400/20 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.4)]'
                           : taken
-                            ? 'border-slate-200 bg-slate-100 opacity-45 cursor-not-allowed'
-                            : 'border-slate-200 bg-white hover:border-sky-300'
+                            ? 'border-slate-700 bg-slate-900 opacity-40 cursor-not-allowed'
+                            : 'border-white/30 bg-slate-900 hover:border-sky-300'
                       }`}
                     >
-                      <CharPortrait characterId={c.id} size="sm" />
-                      <span className="text-[10px] font-black mt-1 truncate w-full text-center">
+                      <CharPortrait
+                        characterId={c.id}
+                        jobId={slots[0].jobId}
+                        playerColor={PLAYER_COLORS[0]}
+                        size="sm"
+                      />
+                      <span className="font-dq text-[10px] font-black mt-1 truncate w-full text-center text-white">
                         {c.name}
                       </span>
                       {taken && (
-                        <span className="absolute top-0.5 right-0.5 px-1 rounded bg-slate-900/80 text-white text-[8px] font-black">
+                        <span className="font-dq absolute top-0.5 right-0.5 px-1 rounded bg-slate-950 border border-white/60 text-amber-300 text-[8px] font-black">
                           P{usedByIdx + 1}
                         </span>
                       )}
@@ -435,16 +443,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   );
                 })}
               </div>
-              <div className="mt-2 bg-slate-50 rounded-xl p-2.5 text-xs border border-slate-200 flex items-center gap-3">
-                <CharPortrait characterId={slots[0].characterId} size="md" />
+              <div className="mt-2 bg-slate-900 rounded-xl p-2.5 text-xs border border-white/35 flex items-center gap-3">
+                <CharPortrait
+                  characterId={slots[0].characterId}
+                  jobId={slots[0].jobId}
+                  playerColor={PLAYER_COLORS[0]}
+                  animated
+                  size="md"
+                />
                 <div>
-                  <div className="font-black text-sm text-slate-900">
+                  <div className="font-dq font-black text-sm text-amber-300">
                     {CHARACTERS.find((c) => c.id === slots[0].characterId)?.name}
-                    <span className="ml-2 text-xs font-bold text-indigo-600">
-                      {CHARACTERS.find((c) => c.id === slots[0].characterId)?.subtitle}
+                    <span className="ml-2 text-xs font-bold text-sky-300">
+                      [{JOBS[slots[0].jobId].name}] {CHARACTERS.find((c) => c.id === slots[0].characterId)?.subtitle}
                     </span>
                   </div>
-                  <p className="text-slate-600 mt-0.5">
+                  <p className="text-slate-300 mt-0.5">
                     {CHARACTERS.find((c) => c.id === slots[0].characterId)?.description}
                   </p>
                 </div>
@@ -454,7 +468,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             {/* 参加メンバー4枠（CPUキャラ自由選択＆重複不可） */}
             {(tab !== 'JOIN' || roomStatus?.mode === 'CLIENT') && (
               <div>
-                <div className="text-xs font-bold text-slate-600 mb-1.5">
+                <div className="text-xs font-bold text-slate-300 mb-1.5">
                   対戦メンバー（4人・CPUキャラも変更可能）
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -468,20 +482,25 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     return (
                       <div
                         key={m.slotIndex}
-                        className="p-2.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-1.5 text-xs"
+                        className="p-2.5 rounded-xl border border-white/35 bg-slate-900 space-y-1.5 text-xs"
                       >
                         <div className="flex items-center gap-2">
-                          <CharPortrait characterId={m.characterId} size="xs" />
+                          <CharPortrait
+                            characterId={m.characterId}
+                            jobId={m.jobId}
+                            playerColor={PLAYER_COLORS[idx]}
+                            size="xs"
+                          />
                           <div className="min-w-0 flex-1">
                             <input
                               type="text"
                               value={m.name}
                               disabled={!m.isCpu || Boolean(roomStatus)}
                               onChange={(e) => updateSlot(idx, { name: e.target.value })}
-                              className="w-full font-black text-slate-900 bg-transparent border-b border-transparent focus:border-indigo-400 focus:outline-none truncate"
+                              className="w-full font-black text-white bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none truncate"
                             />
-                            <div className="text-[10px] font-bold text-indigo-600">
-                              {m.isCpu ? '🤖 CPU' : '🌐 オンライン参加'}
+                            <div className="text-[10px] font-bold text-sky-300">
+                              {m.isCpu ? `🤖 CPU (${JOBS[m.jobId].name})` : '🌐 オンライン参加'}
                             </div>
                           </div>
                         </div>
@@ -503,7 +522,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                     : m.name,
                               });
                             }}
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-black text-slate-800"
+                            className="w-full rounded-lg border border-white/30 bg-slate-950 px-2 py-1 text-[11px] font-black text-white"
                           >
                             {CHARACTERS.map((c) => {
                               const isUsed = usedByOthers.has(c.id);
@@ -527,7 +546,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                   cpuDifficulty: e.target.value as CpuDifficulty,
                                 })
                               }
-                              className="rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[11px] font-bold"
+                              className="rounded-lg border border-white/30 bg-slate-950 text-white px-1.5 py-1 text-[11px] font-bold"
                             >
                               {Object.entries(DIFFICULTY_LABELS).map(([k, v]) => (
                                 <option key={k} value={k}>
@@ -543,7 +562,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                   cpuPersonality: e.target.value as CpuPersonality,
                                 })
                               }
-                              className="rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[11px] font-bold"
+                              className="rounded-lg border border-white/30 bg-slate-950 text-white px-1.5 py-1 text-[11px] font-bold"
                             >
                               {Object.entries(PERSONALITY_LABELS).map(([k, v]) => (
                                 <option key={k} value={k}>
@@ -554,7 +573,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           </div>
                         )}
                         {tab === 'LOCAL' && (
-                          <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">
+                          <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-300 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={!m.isCpu}
@@ -579,13 +598,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
 
           {/* 右：マップ・ルール設定＆開始ボタン */}
-          <div className="lg:col-span-5 bg-white/95 rounded-3xl p-4 shadow-md border border-slate-200 flex flex-col justify-between space-y-4">
+          <div className="lg:col-span-5 dq-window rounded-2xl p-4 flex flex-col justify-between space-y-4">
             <div className="space-y-3">
-              <h2 className="font-black text-slate-900">🗺 マップ & ルール設定</h2>
+              <h2 className="font-dq font-black text-amber-300 border-b border-white/25 pb-2">
+                🗺 マップ & ルール設定
+              </h2>
 
               {tab === 'JOIN' && !roomStatus && (
-                <div className="bg-sky-50 border border-sky-300 rounded-2xl p-3 space-y-2">
-                  <label className="block text-xs font-bold text-sky-900">
+                <div className="bg-slate-900 border border-sky-400/70 rounded-xl p-3 space-y-2">
+                  <label className="block text-xs font-bold text-sky-200">
                     ホストから共有されたルームID
                   </label>
                   <input
@@ -593,7 +614,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     placeholder="例: ITK-7K2M"
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-xl border border-sky-300 font-mono font-bold text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-sky-400 bg-slate-950 text-white font-mono font-bold text-sm"
                   />
                   <button
                     type="button"
@@ -607,16 +628,16 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         settings,
                       )
                     }
-                    className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-black text-sm shadow"
+                    className="font-dq w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-black text-sm shadow"
                   >
-                    この部屋に参加する
+                    ▶ この部屋に参加する
                   </button>
                 </div>
               )}
 
-              {/* マップ選択（全4マップ 2x2） */}
+              {/* マップ選択（全4マップ） */}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-slate-600">収録マップ（4種）</div>
+                <div className="text-xs font-bold text-slate-300">収録マップ（4種）</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
                   {MAPS.map((m) => (
                     <button
@@ -624,25 +645,28 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="button"
                       disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                       onClick={() => handleMapChange(m.id)}
-                      className={`w-full text-left p-2.5 rounded-2xl border-2 transition ${
+                      className={`w-full text-left p-2.5 rounded-xl border-2 transition ${
                         displayedSettings.mapId === m.id
-                          ? 'border-indigo-600 bg-indigo-50'
-                          : 'border-slate-200 hover:border-sky-300'
+                          ? 'border-amber-400 bg-amber-400/15'
+                          : 'border-white/25 bg-slate-900 hover:border-sky-400'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-black text-sm text-slate-900">{m.name}</span>
+                        <span className="font-dq font-black text-sm text-white">
+                          {displayedSettings.mapId === m.id ? '▶ ' : ''}
+                          {m.name}
+                        </span>
                         <span
-                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 ${
+                          className={`font-dq text-[10px] font-black px-2 py-0.5 rounded-full border shrink-0 ${
                             m.difficulty === '入門'
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                              : 'bg-white text-slate-700 border-slate-300'
+                              ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400'
+                              : 'bg-slate-800 text-slate-200 border-white/40'
                           }`}
                         >
                           {m.difficulty} / 1〜{m.diceMax}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                      <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
                         {m.description}
                       </p>
                     </button>
@@ -656,22 +680,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   type="button"
                   disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                   onClick={() => updateSettings({ victoryMode: 'TARGET_NET_WORTH' })}
-                  className={`p-2 rounded-xl border text-xs font-bold ${
+                  className={`font-dq p-2 rounded-xl border text-xs font-bold ${
                     displayedSettings.victoryMode === 'TARGET_NET_WORTH'
-                      ? 'bg-amber-50 border-amber-500 text-amber-900'
-                      : 'border-slate-200 text-slate-600'
+                      ? 'bg-amber-400 text-slate-950 border-white font-black'
+                      : 'bg-slate-900 border-white/25 text-slate-300'
                   }`}
                 >
-                  目標資産→銀行帰還
+                  目標資産→王城帰還
                 </button>
                 <button
                   type="button"
                   disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                   onClick={() => updateSettings({ victoryMode: 'TURN_LIMIT' })}
-                  className={`p-2 rounded-xl border text-xs font-bold ${
+                  className={`font-dq p-2 rounded-xl border text-xs font-bold ${
                     displayedSettings.victoryMode === 'TURN_LIMIT'
-                      ? 'bg-amber-50 border-amber-500 text-amber-900'
-                      : 'border-slate-200 text-slate-600'
+                      ? 'bg-amber-400 text-slate-950 border-white font-black'
+                      : 'bg-slate-900 border-white/25 text-slate-300'
                   }`}
                 >
                   規定ターン総資産1位
@@ -693,10 +717,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="button"
                       disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                       onClick={() => updateSettings({ targetNetWorth: val })}
-                      className={`p-1.5 rounded-xl border text-xs font-bold ${
+                      className={`font-dq p-1.5 rounded-xl border text-xs font-bold ${
                         displayedSettings.targetNetWorth === val
-                          ? 'bg-indigo-600 text-white border-indigo-700'
-                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                          ? 'bg-sky-500 text-slate-950 border-white font-black'
+                          : 'bg-slate-900 border-white/25 text-slate-300'
                       }`}
                     >
                       <div>{label}</div>
@@ -712,10 +736,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                       type="button"
                       disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                       onClick={() => updateSettings({ turnLimit: t })}
-                      className={`p-1.5 rounded-xl border text-xs font-bold ${
+                      className={`font-dq p-1.5 rounded-xl border text-xs font-bold ${
                         displayedSettings.turnLimit === t
-                          ? 'bg-indigo-600 text-white border-indigo-700'
-                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                          ? 'bg-sky-500 text-slate-950 border-white font-black'
+                          : 'bg-slate-900 border-white/25 text-slate-300'
                       }`}
                     >
                       {t} ターン
@@ -727,7 +751,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               {/* 破産＆タイマー */}
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <label className="block">
-                  <span className="font-bold text-slate-600">破産時の扱い</span>
+                  <span className="font-bold text-slate-300">破産時の扱い</span>
                   <select
                     disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                     value={displayedSettings.bankruptcyMode}
@@ -736,14 +760,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         bankruptcyMode: e.target.value as LobbySettings['bankruptcyMode'],
                       })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 font-bold"
+                    className="mt-1 w-full rounded-xl border border-white/30 bg-slate-900 text-white px-2 py-1.5 font-bold"
                   >
                     <option value="REVIVE">銀行から再起復帰</option>
                     <option value="ELIMINATE">破産で即脱落</option>
                   </select>
                 </label>
                 <label className="block">
-                  <span className="font-bold text-slate-600">ターン制限時間</span>
+                  <span className="font-bold text-slate-300">ターン制限時間</span>
                   <select
                     disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
                     value={displayedSettings.turnTimerSeconds}
@@ -752,7 +776,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         turnTimerSeconds: Number(e.target.value) as 0 | 30 | 60,
                       })
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 font-bold"
+                    className="mt-1 w-full rounded-xl border border-white/30 bg-slate-900 text-white px-2 py-1.5 font-bold"
                   >
                     <option value={0}>制限なし</option>
                     <option value={30}>30秒</option>
@@ -768,10 +792,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onStartLocal(settings, slots)}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-sky-500 hover:from-indigo-700 hover:to-sky-600 text-white font-black text-base shadow-lg flex items-center justify-center gap-2 transition active:scale-95"
+                  className="dq-cmd font-dq w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-110 text-slate-950 font-black text-base shadow-lg border-2 border-white flex items-center justify-center gap-2 transition active:scale-95"
                 >
                   <Play className="w-5 h-5" />
-                  ゲームスタート！
+                  ぼうけんに出発！
                 </button>
               )}
 
@@ -779,7 +803,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onCreateOnlineRoom(settings, slots)}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-black text-base shadow-lg flex items-center justify-center gap-2 transition"
+                  className="dq-cmd font-dq w-full py-3.5 rounded-xl bg-gradient-to-r from-sky-400 to-indigo-400 hover:brightness-110 text-slate-950 font-black text-base shadow-lg border-2 border-white flex items-center justify-center gap-2 transition"
                 >
                   <Wifi className="w-5 h-5" />
                   オンライン部屋を作成する
@@ -790,10 +814,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <button
                   type="button"
                   onClick={onStartOnlineGame}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white font-black text-base shadow-lg flex items-center justify-center gap-2 transition"
+                  className="dq-cmd font-dq w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:brightness-110 text-slate-950 font-black text-base shadow-lg border-2 border-white flex items-center justify-center gap-2 transition"
                 >
                   <Play className="w-5 h-5" />
-                  このメンバーで対戦開始！
+                  このメンバーで冒険開始！
                 </button>
               )}
             </div>

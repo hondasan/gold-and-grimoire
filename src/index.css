@@ -7,8 +7,59 @@
   }
 
   .font-display {
-    font-family: 'Orbitron', 'Noto Sans JP', sans-serif;
+    font-family: 'DotGothic16', 'Noto Sans JP', monospace;
   }
+
+  .font-dq {
+    font-family: 'DotGothic16', 'Noto Sans JP', monospace;
+    letter-spacing: 0.02em;
+  }
+}
+
+/* ドラクエ風 黒×白二重枠ウィンドウ */
+.dq-window {
+  background: #070b14;
+  color: #f8fafc;
+  border: 2px solid #f8fafc;
+  box-shadow:
+    inset 0 0 0 2px #070b14,
+    inset 0 0 0 3px rgba(248, 250, 252, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.65);
+}
+
+.dq-window-gold {
+  background: #070b14;
+  color: #f8fafc;
+  border: 2px solid #fbbf24;
+  box-shadow:
+    inset 0 0 0 2px #070b14,
+    inset 0 0 0 3px rgba(253, 224, 71, 0.55),
+    0 8px 28px rgba(251, 191, 36, 0.35);
+}
+
+/* ホバー／フォーカス時に ▶ カーソルが光るコマンドボタン */
+.dq-cmd {
+  position: relative;
+  transition: transform 120ms ease, filter 120ms ease, border-color 120ms ease;
+}
+
+.dq-cmd .dq-cursor {
+  display: inline-block;
+  width: 1em;
+  color: #fbbf24;
+  opacity: 0.7;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.dq-cmd:hover:not(:disabled) .dq-cursor,
+.dq-cmd:focus-visible:not(:disabled) .dq-cursor {
+  opacity: 1;
+  animation: dqCursorBlink 0.7s steps(2, start) infinite;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
 }
 
 @keyframes cutinSlide {
@@ -188,4 +239,43 @@
 .dice-cube {
   transform-style: preserve-3d;
   transition: transform 0.62s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes dqCursorBlink {
+  0%, 100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  50% {
+    transform: translateX(3px);
+    opacity: 0.55;
+  }
+}
+
+@keyframes dqWalkBob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes shopSparkle {
+  0%, 100% {
+    opacity: 0.4;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+.animate-dq-walk {
+  animation: dqWalkBob 0.56s steps(2, end) infinite;
+}
+
+.animate-shop-sparkle {
+  animation: shopSparkle 1.3s ease-in-out infinite;
 }

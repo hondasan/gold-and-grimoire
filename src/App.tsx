@@ -377,11 +377,13 @@ export function App() {
         isMyTurn ? 'ring-inset ring-4 ring-amber-400/70' : ''
       }`}
     >
-      {/* 濃紺×ゴールドRPGヘッダー */}
-      <header className="bg-gradient-to-r from-slate-950 via-indigo-950 to-slate-950 text-white border-b border-amber-500/40 px-2.5 py-1 flex items-center justify-between gap-2 text-xs shrink-0 shadow">
+      {/* 漆黒×白二重枠のRPGヘッダー */}
+      <header className="bg-[#070b14] text-white border-b-2 border-white/80 px-2.5 py-1 flex items-center justify-between gap-2 text-xs shrink-0 shadow">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-black text-xs sm:text-sm truncate">🎲 {gameState.mapName}</span>
-          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 font-bold text-[11px]">
+          <span className="font-dq font-black text-xs sm:text-sm truncate text-amber-300">
+            🎲 {gameState.mapName}
+          </span>
+          <span className="font-dq hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 border border-white/40 font-bold text-[11px]">
             <Trophy className="w-3 h-3 text-amber-300" />
             {gameState.settings.victoryMode === 'TARGET_NET_WORTH'
               ? `目標 ${gameState.settings.targetNetWorth.toLocaleString()}G (T${gameState.turn})`
@@ -505,9 +507,9 @@ export function App() {
           floatingPopups={floatingPopups}
         />
 
-        {/* 上部中央の大型状況テロップバナー ＋ 一言おすすめヒント */}
+        {/* 上部中央のドラクエ風メッセージバナー ＋ 一言ヒント */}
         <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92vw] flex flex-col items-center gap-1">
-          <div className="bg-slate-950/90 backdrop-blur-md text-white px-4 py-1.5 rounded-full shadow-xl border-2 border-amber-400/70 text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2 max-w-full">
+          <div className="dq-window font-dq px-4 py-1.5 rounded-xl text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2 max-w-full">
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0"
               style={{ backgroundColor: currentPlayer?.color }}
@@ -517,7 +519,7 @@ export function App() {
           {actionHint &&
             !anySubModalOpen &&
             (gameState.phase === 'PRE_ROLL' || gameState.phase === 'MOVING') && (
-              <div className="bg-indigo-950/90 backdrop-blur border border-sky-400/60 text-sky-100 px-3 py-0.5 rounded-full text-[11px] font-bold shadow-lg truncate max-w-[88vw]">
+              <div className="dq-window px-3 py-0.5 rounded-lg text-amber-200 text-[11px] font-bold truncate max-w-[88vw]">
                 {actionHint}
               </div>
             )}
@@ -545,12 +547,12 @@ export function App() {
         {/* YOUR TURN! 開始フラッシュ */}
         {showYourTurnBanner && (
           <div className="fixed inset-x-0 top-1/2 -translate-y-1/2 z-50 pointer-events-none flex justify-center">
-            <div className="animate-pop-bounce bg-gradient-to-r from-slate-950/95 via-indigo-950/95 to-slate-950/95 border-y-4 border-amber-400 px-10 py-4 rounded-2xl shadow-2xl text-center">
-              <div className="font-display font-black text-2xl sm:text-3xl tracking-widest text-amber-300">
-                YOUR TURN!
+            <div className="dq-window-gold animate-pop-bounce px-10 py-4 rounded-xl text-center">
+              <div className="font-dq font-black text-2xl sm:text-3xl tracking-widest text-amber-300">
+                {currentPlayer?.name} の ターン！
               </div>
-              <div className="text-xs sm:text-sm font-bold text-white mt-0.5">
-                {currentPlayer?.name} のターンです
+              <div className="font-dq text-xs sm:text-sm font-bold text-white mt-0.5">
+                Lv.{currentPlayer?.level} / サイコロをふろう！
               </div>
             </div>
           </div>
@@ -684,15 +686,17 @@ export function App() {
             className="animate-cutin bg-gradient-to-r from-slate-950/95 via-indigo-950/95 to-slate-950/95 text-white border-y-4 px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-4 max-w-xl w-full"
             style={{ borderColor: cutinEvent.accentColor ?? '#f59e0b' }}
           >
-            {cutinEvent.actorId && (
-              <CharPortrait
-                characterId={
-                  gameState.players.find((p) => p.id === cutinEvent.actorId)?.characterId ??
-                  'crow'
-                }
-                size="md"
-              />
-            )}
+            {cutinEvent.actorId && (() => {
+              const actor = gameState.players.find((p) => p.id === cutinEvent.actorId);
+              return (
+                <CharPortrait
+                  characterId={actor?.characterId ?? 'crow'}
+                  jobId={actor?.jobId ?? 'WARRIOR'}
+                  playerColor={actor?.color}
+                  size="md"
+                />
+              );
+            })()}
             <div className="min-w-0">
               <div className="text-lg sm:text-xl font-black tracking-wide text-amber-300 truncate">
                 {cutinEvent.title}

@@ -22,7 +22,7 @@ function makeMembers(): LobbyPlayerSlot[] {
     },
     {
       slotIndex: 1,
-      name: 'セラフィナ(CPU)',
+      name: 'セリア(CPU)',
       isCpu: true,
       cpuDifficulty: 'NORMAL',
       cpuPersonality: 'INVESTOR',
@@ -32,7 +32,7 @@ function makeMembers(): LobbyPlayerSlot[] {
     },
     {
       slotIndex: 2,
-      name: 'ヴァルキリア(CPU)',
+      name: 'フレア(CPU)',
       isCpu: true,
       cpuDifficulty: 'NORMAL',
       cpuPersonality: 'FIGHTER',
@@ -42,7 +42,7 @@ function makeMembers(): LobbyPlayerSlot[] {
     },
     {
       slotIndex: 3,
-      name: 'ジョーカー(CPU)',
+      name: 'ルカ(CPU)',
       isCpu: true,
       cpuDifficulty: 'NORMAL',
       cpuPersonality: 'TRICKSTER',
