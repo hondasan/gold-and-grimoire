@@ -38,6 +38,6 @@ export interface TransportCallbacks {
 export interface GameTransport {
   sendAction: (action: GameAction) => void;
   sendStamp: (stampId: string, text: string) => void;
-  setSpeed?: (mult: 1 | 2) => void;
+  setSpeed?: (mult: 0.7 | 1 | 2) => void;
   destroy: () => void;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Dices, Gauge, HelpCircle, Lightbulb, LogOut, Trophy } from 'lucide-react';
+import { Dices, Gauge, HelpCircle, Lightbulb, LogOut, Music, Trophy } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { ActionDock } from './components/ActionDock';
 import { BoardView, FloatingPopup } from './components/BoardView';
@@ -56,7 +56,8 @@ export function App() {
   const [floatingPopups, setFloatingPopups] = useState<FloatingPopup[]>([]);
   const [recentStamps, setRecentStamps] = useState<StampMessage[]>([]);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
-  const [speedMult, setSpeedMult] = useState<1 | 2>(1);
+  const [bgmEnabled, setBgmEnabled] = useState(() => soundEngine.isBgmEnabled());
+  const [speedMult, setSpeedMult] = useState<0.7 | 1 | 2>(1);
 
   // モーダル／UIローカル状態
   const [showStockBoard, setShowStockBoard] = useState(false);
@@ -173,9 +174,9 @@ export function App() {
   const startQuickLocal = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
     cleanupTransport();
     setRoomStatus(null);
-    setSpeedMult(2);
+    setSpeedMult(1);
     const tr = new LocalTransport(settings, slots, callbacks);
-    tr.setSpeed(2);
+    tr.setSpeed(1);
     transportRef.current = tr;
   };
 
@@ -286,9 +287,15 @@ export function App() {
   };
 
   const toggleSpeed = () => {
-    const next: 1 | 2 = speedMult === 1 ? 2 : 1;
+    const next: 0.7 | 1 | 2 = speedMult === 1 ? 2 : speedMult === 2 ? 0.7 : 1;
     setSpeedMult(next);
     transportRef.current?.setSpeed?.(next);
+  };
+
+  const toggleBgm = () => {
+    const next = !bgmEnabled;
+    setBgmEnabled(next);
+    soundEngine.setBgmEnabled(next);
   };
 
   const controlledPlayerIds = !gameState
@@ -312,14 +319,26 @@ export function App() {
     showHelpGuide ||
     Boolean(inspectedPlayerId);
 
-  // 「YOUR TURN!」開始演出トリガー
+  // BGMモード自動切替（ロビー: NONE / 戦闘: BATTLE / 盤面: FIELD）
+  useEffect(() => {
+    if (!gameState) {
+      soundEngine.setBgmMode('NONE');
+    } else if (gameState.phase === 'BATTLE') {
+      soundEngine.setBgmMode('BATTLE');
+    } else {
+      soundEngine.setBgmMode('FIELD');
+    }
+  }, [gameState?.phase, Boolean(gameState)]);
+
+  // 「あなたの番！」開始演出＆専用ジングルトリガー
   useEffect(() => {
     if (!gameState) return;
     const key = `${gameState.turn}_${currentPlayer?.id}_${gameState.phase}`;
     if (isMyPreRoll && prevTurnKeyRef.current !== key) {
       prevTurnKeyRef.current = key;
+      soundEngine.playYourTurn();
       setShowYourTurnBanner(true);
-      const t = window.setTimeout(() => setShowYourTurnBanner(false), 950);
+      const t = window.setTimeout(() => setShowYourTurnBanner(false), 1350);
       return () => window.clearTimeout(t);
     }
     if (!isMyPreRoll) {
@@ -410,6 +429,20 @@ export function App() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={toggleBgm}
+            className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
+              bgmEnabled
+                ? 'bg-amber-400/25 border border-amber-400/70 text-amber-200'
+                : 'bg-white/10 text-slate-400 hover:bg-white/20'
+            }`}
+            title="8bit BGM ON/OFF"
+          >
+            <Music className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{bgmEnabled ? 'BGM ON' : 'BGM OFF'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowHints((v) => !v)}
             className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
               showHints
@@ -428,12 +461,14 @@ export function App() {
             className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
               speedMult === 2
                 ? 'bg-amber-400 text-slate-950'
-                : 'bg-white/15 hover:bg-white/25 text-white'
+                : speedMult === 0.7
+                  ? 'bg-sky-400/30 border border-sky-300 text-sky-200'
+                  : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
-            title="進行速度切替"
+            title="進行速度切替（ゆっくり0.7x / 標準1x / 高速2x）"
           >
             <Gauge className="w-3.5 h-3.5" />
-            {speedMult}x
+            {speedMult === 0.7 ? '0.7x' : `${speedMult}x`}
           </button>
 
           <button
@@ -468,132 +503,158 @@ export function App() {
         onOpenStockBoard={() => setShowStockBoard(true)}
       />
 
-      {/* 極スリム 4人ステータスHUD */}
-      <PlayerHud
-        state={gameState}
-        myPlayerId={viewerPlayerId}
-        onInspectPlayer={(pid) => setInspectedPlayerId(pid)}
-      />
-
-      {/* フルスクリーン盤面エリア */}
-      <main className="relative flex-1 min-h-0">
-        <BoardView
+      {/* フルスクリーン盤面エリア（スマホは上部HUD＋盤面 / PCは盤面全面＋右下リボンHUD＋右上実況窓） */}
+      <main className="relative flex-1 min-h-0 flex flex-col">
+        <PlayerHud
           state={gameState}
-          viewerPlayerId={viewerPlayerId}
-          highlightedAreaId={highlightedAreaId}
-          isMyPreRoll={isMyPreRoll}
-          onRollDice={() =>
-            dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
-          }
-          canChooseBranch={
-            isMyTurn &&
-            gameState.phase === 'MOVING' &&
-            Boolean(gameState.stepMove?.awaitingBranchChoice)
-          }
-          onSelectBranchDirection={(nextTileId) =>
-            dispatchAction({
-              type: 'STEP_FORWARD',
-              playerId: currentPlayer.id,
-              nextTileId,
-            })
-          }
-          selectingTargetTile={Boolean(tileSelectPrompt)}
-          onSelectTargetTile={(tileId) => {
-            if (tileSelectPrompt) {
-              tileSelectPrompt.callback(tileId);
-              setTileSelectPrompt(null);
-            }
-          }}
-          floatingPopups={floatingPopups}
+          myPlayerId={viewerPlayerId}
+          onInspectPlayer={(pid) => setInspectedPlayerId(pid)}
         />
 
-        {/* 上部中央のドラクエ風メッセージバナー ＋ 一言ヒント */}
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[92vw] flex flex-col items-center gap-1">
-          <div className="dq-window font-dq px-4 py-1.5 rounded-xl text-xs sm:text-sm font-black tracking-wide truncate flex items-center gap-2 max-w-full">
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: currentPlayer?.color }}
-            />
-            <span className="truncate">{gameState.lastBannerText}</span>
-          </div>
-          {actionHint &&
-            !anySubModalOpen &&
-            (gameState.phase === 'PRE_ROLL' || gameState.phase === 'MOVING') && (
-              <div className="dq-window px-3 py-0.5 rounded-lg text-amber-200 text-[11px] font-bold truncate max-w-[88vw]">
-                {actionHint}
-              </div>
-            )}
-        </div>
-
-        {/* 盤面中央下の大型フローティングサイコロボタン（カーソル移動不要＋Spaceキー対応） */}
-        {isMyPreRoll && !anySubModalOpen && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30">
-            <button
-              type="button"
-              onClick={() =>
-                dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
+        <div className="relative flex-1 min-h-0">
+          <BoardView
+            state={gameState}
+            viewerPlayerId={viewerPlayerId}
+            highlightedAreaId={highlightedAreaId}
+            isMyPreRoll={isMyPreRoll}
+            onRollDice={() =>
+              dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
+            }
+            canChooseBranch={
+              isMyTurn &&
+              gameState.phase === 'MOVING' &&
+              Boolean(gameState.stepMove?.awaitingBranchChoice)
+            }
+            onSelectBranchDirection={(nextTileId) =>
+              dispatchAction({
+                type: 'STEP_FORWARD',
+                playerId: currentPlayer.id,
+                nextTileId,
+              })
+            }
+            selectingTargetTile={Boolean(tileSelectPrompt)}
+            onSelectTargetTile={(tileId) => {
+              if (tileSelectPrompt) {
+                tileSelectPrompt.callback(tileId);
+                setTileSelectPrompt(null);
               }
-              className="px-7 py-3.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-slate-950 font-black text-base sm:text-lg shadow-[0_8px_28px_rgba(251,191,36,0.65)] border-2 border-white flex items-center gap-2.5 transition transform hover:scale-105 active:scale-95 animate-pop-bounce"
-            >
-              <Dices className="w-6 h-6" />
-              <span>サイコロを振る！</span>
-              <span className="hidden sm:inline text-xs font-black px-2 py-0.5 rounded-full bg-slate-950/15">
-                Space
-              </span>
-            </button>
-          </div>
-        )}
+            }}
+            floatingPopups={floatingPopups}
+          />
 
-        {/* YOUR TURN! 開始フラッシュ */}
-        {showYourTurnBanner && (
-          <div className="fixed inset-x-0 top-1/2 -translate-y-1/2 z-50 pointer-events-none flex justify-center">
-            <div className="dq-window-gold animate-pop-bounce px-10 py-4 rounded-xl text-center">
-              <div className="font-dq font-black text-2xl sm:text-3xl tracking-widest text-amber-300">
-                {currentPlayer?.name} の ターン！
-              </div>
-              <div className="font-dq text-xs sm:text-sm font-bold text-white mt-0.5">
-                Lv.{currentPlayer?.level} / サイコロをふろう！
+          {/* 右上（スマホは上部中央）：木目×金縁 RPG実況吹き出しウィンドウ（何が起きたか確実表示） */}
+          <div className="absolute top-2 right-2 sm:right-3 left-2 sm:left-auto z-20 pointer-events-none sm:max-w-[360px] flex flex-col items-center sm:items-end gap-1">
+            <div className="dq-wood-bubble rounded-xl px-3 py-2 flex items-center gap-2.5 max-w-full shadow-2xl">
+              <CharPortrait
+                characterId={currentPlayer.characterId}
+                jobId={currentPlayer.jobId}
+                playerColor={currentPlayer.color}
+                size="xs"
+                className="rounded-md border border-amber-300 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="font-dq font-black text-xs sm:text-sm text-amber-200 truncate">
+                  {gameState.lastBannerText}
+                </div>
+                {gameState.logs.length > 0 && (
+                  <div className="hidden sm:block text-[11px] text-amber-100/85 truncate">
+                    {gameState.logs[gameState.logs.length - 1]}
+                  </div>
+                )}
               </div>
             </div>
+            {actionHint &&
+              !anySubModalOpen &&
+              (gameState.phase === 'PRE_ROLL' || gameState.phase === 'MOVING') && (
+                <div className="dq-window px-3 py-0.5 rounded-lg text-amber-200 text-[11px] font-bold truncate max-w-[90vw] sm:max-w-full">
+                  {actionHint}
+                </div>
+              )}
           </div>
-        )}
 
-        {/* マス選択プロンプト */}
-        {tileSelectPrompt && (
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-purple-900 text-white px-4 py-2 rounded-2xl shadow-xl border-2 border-purple-300 flex items-center gap-3 text-xs font-black">
-            <span>{tileSelectPrompt.prompt}</span>
-            <button
-              type="button"
-              onClick={() => setTileSelectPrompt(null)}
-              className="px-2 py-0.5 rounded bg-white/20 hover:bg-white/30"
-            >
-              キャンセル
-            </button>
-          </div>
-        )}
-
-        {/* ログドロワー */}
-        {showLogs && (
-          <div className="absolute bottom-3 left-3 z-30 w-80 max-w-[90vw] max-h-64 bg-white/95 backdrop-blur rounded-2xl shadow-2xl border-2 border-sky-300 p-3 flex flex-col">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="font-black text-xs text-slate-900">📜 ゲーム履歴</span>
+          {/* 盤面中央下の大型フローティングサイコロボタン（1行維持・Spaceキー対応） */}
+          {isMyPreRoll && !anySubModalOpen && (
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30">
               <button
                 type="button"
-                onClick={() => setShowLogs(false)}
-                className="text-xs font-bold text-slate-500"
+                onClick={() =>
+                  dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
+                }
+                className="font-dq whitespace-nowrap px-5 sm:px-7 py-3 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-lg shadow-[0_8px_28px_rgba(251,191,36,0.75)] border-2 border-white flex items-center gap-2 transition transform hover:scale-105 active:scale-95 animate-pop-bounce"
               >
-                ✕
+                <Dices className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
+                <span>サイコロを振る！</span>
+                <span className="hidden sm:inline text-xs font-black px-2 py-0.5 rounded-full bg-slate-950/15">
+                  Space
+                </span>
               </button>
             </div>
-            <div className="overflow-y-auto text-[11px] space-y-1 text-slate-700 pr-1">
-              {[...gameState.logs].reverse().map((line, i) => (
-                <div key={i} className="border-b border-slate-100 pb-0.5">
-                  {line}
+          )}
+
+          {/* 2枚目参考画像風：王道ブルー×金縁の大型「あなたの番！」名前帯カットイン */}
+          {showYourTurnBanner && (
+            <div className="fixed inset-x-0 bottom-24 sm:bottom-28 z-50 pointer-events-none flex justify-center px-3">
+              <div className="animate-pop-bounce relative max-w-2xl w-full bg-gradient-to-r from-transparent via-blue-800/95 to-transparent border-y-2 border-amber-300 py-3 px-6 flex items-center justify-center gap-4 shadow-[0_0_35px_rgba(37,99,235,0.8)]">
+                <CharPortrait
+                  characterId={currentPlayer.characterId}
+                  jobId={currentPlayer.jobId}
+                  playerColor={currentPlayer.color}
+                  size="md"
+                  animated
+                  className="border-amber-300 shadow-lg"
+                />
+                <div className="text-left">
+                  <div className="font-dq text-xs font-black tracking-widest text-amber-300">
+                    ▶ YOUR TURN! あなたのばん！
+                  </div>
+                  <div className="font-dq font-black text-2xl sm:text-3xl text-amber-200 itadaki-num-shadow">
+                    {currentPlayer?.name}
+                    <span className="ml-2 text-base sm:text-lg text-white">
+                      Lv.{currentPlayer?.level}
+                    </span>
+                  </div>
                 </div>
-              ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {/* マス選択プロンプト */}
+          {tileSelectPrompt && (
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-purple-900 text-white px-4 py-2 rounded-2xl shadow-xl border-2 border-purple-300 flex items-center gap-3 text-xs font-black">
+              <span>{tileSelectPrompt.prompt}</span>
+              <button
+                type="button"
+                onClick={() => setTileSelectPrompt(null)}
+                className="px-2 py-0.5 rounded bg-white/20 hover:bg-white/30"
+              >
+                キャンセル
+              </button>
+            </div>
+          )}
+
+          {/* ログドロワー */}
+          {showLogs && (
+            <div className="dq-window absolute bottom-3 left-3 z-30 w-80 max-w-[90vw] max-h-64 rounded-2xl p-3 flex flex-col">
+              <div className="flex items-center justify-between mb-1.5 border-b border-white/25 pb-1">
+                <span className="font-dq font-black text-xs text-amber-300">📜 ゲーム履歴</span>
+                <button
+                  type="button"
+                  onClick={() => setShowLogs(false)}
+                  className="text-xs font-bold text-slate-300"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="overflow-y-auto text-[11px] space-y-1 text-slate-200 pr-1">
+                {[...gameState.logs].reverse().map((line, i) => (
+                  <div key={i} className="border-b border-white/10 pb-0.5">
+                    {line}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </main>
 
       {/* 下部アクションドック */}

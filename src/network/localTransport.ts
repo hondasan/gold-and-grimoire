@@ -54,7 +54,7 @@ export class LocalTransport implements GameTransport {
   private callbacks: TransportCallbacks;
   private cpuTimer: number | null = null;
   private turnTimer: number | null = null;
-  private speedMult: 1 | 2 = 1;
+  private speedMult: 0.7 | 1 | 2 = 1;
   private destroyed = false;
 
   constructor(
@@ -69,8 +69,9 @@ export class LocalTransport implements GameTransport {
     this.scheduleNextAutomation();
   }
 
-  setSpeed(mult: 1 | 2) {
+  setSpeed(mult: 0.7 | 1 | 2) {
     this.speedMult = mult;
+    this.scheduleNextAutomation();
   }
 
   private emitState(events: GameEvent[]) {
@@ -101,6 +102,16 @@ export class LocalTransport implements GameTransport {
 
     const div = this.speedMult;
 
+    // ターン終了フェーズは人間・CPU問わず「ひと呼吸ウェイト」を置いてから次ターンへ
+    if (this.state.phase === 'TURN_END') {
+      const delay = Math.floor(1150 / div);
+      this.cpuTimer = window.setTimeout(() => {
+        if (this.destroyed) return;
+        this.sendAction({ type: 'END_TURN', playerId: actor.id });
+      }, delay);
+      return;
+    }
+
     // ステップ移動中で一本道（分岐なし）の場合は人間・CPU問わず1マスずつ自動歩行
     if (
       this.state.phase === 'MOVING' &&
@@ -109,7 +120,7 @@ export class LocalTransport implements GameTransport {
       this.state.stepMove.validNextTileIds.length === 1
     ) {
       const isFirstStepAfterDice = this.state.stepMove.trail.length <= 1;
-      const delay = isFirstStepAfterDice ? Math.floor(850 / div) : Math.floor(250 / div);
+      const delay = isFirstStepAfterDice ? Math.floor(950 / div) : Math.floor(280 / div);
       const nextTileId = this.state.stepMove.validNextTileIds[0];
       this.cpuTimer = window.setTimeout(() => {
         if (this.destroyed) return;
@@ -121,10 +132,10 @@ export class LocalTransport implements GameTransport {
     if (actor.isCpu || actor.isDisconnected) {
       const baseDelay =
         this.state.phase === 'BATTLE'
-          ? 650
+          ? 780
           : this.state.phase === 'MOVING' && (this.state.stepMove?.trail.length ?? 0) <= 1
-            ? 850
-            : 460;
+            ? 950
+            : 650;
       const delay = Math.floor(baseDelay / div);
       this.cpuTimer = window.setTimeout(() => {
         if (this.destroyed) return;

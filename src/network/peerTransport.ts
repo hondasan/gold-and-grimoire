@@ -91,7 +91,7 @@ export class PeerHostTransport implements GameTransport {
   private state: GameState | null = null;
   private cpuTimer: number | null = null;
   private turnTimer: number | null = null;
-  private speedMult: 1 | 2 = 1;
+  private speedMult: 0.7 | 1 | 2 = 1;
   private destroyed = false;
 
   constructor(
@@ -409,8 +409,9 @@ export class PeerHostTransport implements GameTransport {
     }
   }
 
-  setSpeed(mult: 1 | 2) {
+  setSpeed(mult: 0.7 | 1 | 2) {
     this.speedMult = mult;
+    this.scheduleAutomation();
   }
 
   private scheduleAutomation() {
@@ -424,6 +425,15 @@ export class PeerHostTransport implements GameTransport {
 
     const div = this.speedMult;
 
+    if (this.state.phase === 'TURN_END') {
+      const delay = Math.floor(1150 / div);
+      this.cpuTimer = window.setTimeout(() => {
+        if (!this.state || this.destroyed) return;
+        this.applyValidatedAction({ type: 'END_TURN', playerId: actor.id });
+      }, delay);
+      return;
+    }
+
     if (
       this.state.phase === 'MOVING' &&
       this.state.stepMove &&
@@ -431,7 +441,7 @@ export class PeerHostTransport implements GameTransport {
       this.state.stepMove.validNextTileIds.length === 1
     ) {
       const isFirstStepAfterDice = this.state.stepMove.trail.length <= 1;
-      const delay = isFirstStepAfterDice ? Math.floor(850 / div) : Math.floor(250 / div);
+      const delay = isFirstStepAfterDice ? Math.floor(950 / div) : Math.floor(280 / div);
       const nextTileId = this.state.stepMove.validNextTileIds[0];
       this.cpuTimer = window.setTimeout(() => {
         if (!this.state || this.destroyed) return;
@@ -443,10 +453,10 @@ export class PeerHostTransport implements GameTransport {
     if (actor.isCpu || actor.isDisconnected) {
       const baseDelay =
         this.state.phase === 'BATTLE'
-          ? 650
+          ? 780
           : this.state.phase === 'MOVING' && (this.state.stepMove?.trail.length ?? 0) <= 1
-            ? 850
-            : 460;
+            ? 950
+            : 650;
       const delay = Math.floor(baseDelay / div);
       this.cpuTimer = window.setTimeout(() => {
         if (!this.state || this.destroyed) return;

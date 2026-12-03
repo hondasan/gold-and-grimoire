@@ -554,7 +554,14 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                     style={{ width: `${(statsB.hp / Math.max(1, statsB.maxHp)) * 100}%` }}
                   />
                 </div>
-                <div className="py-1 flex flex-col items-center">
+                <div
+                  key={`mon_hit_${b.logs.length}`}
+                  className={`py-1 flex flex-col items-center ${
+                    (b.logs[b.logs.length - 1]?.damageToDefender ?? 0) > 0
+                      ? 'animate-battle-shake'
+                      : ''
+                  }`}
+                >
                   <MonsterPixelSprite
                     monsterId={b.monster.defId}
                     size={104}

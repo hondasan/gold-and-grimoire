@@ -12,6 +12,7 @@ import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
 import { CharPortrait } from './CharPortrait';
+import { MiniMap } from './MiniMap';
 import {
   CharacterPixelSprite,
   FacilityPixelSprite,
@@ -56,7 +57,34 @@ const FACILITY_SHORT: Record<string, string> = {
 };
 
 const MapBackdrop: React.FC<{ mapId: string; w: number; h: number }> = ({ mapId, w, h }) => {
-  // 共通のレトロドット装飾（針葉樹＆花）
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [mapId]);
+
+  const mapArtUrl = `${import.meta.env.BASE_URL}assets/maps/${mapId}.jpg`;
+
+  if (!imgFailed) {
+    return (
+      <div
+        className="absolute inset-0 pointer-events-none overflow-hidden rounded-3xl border-4 border-amber-500/40 shadow-2xl"
+        style={{ width: w, height: h }}
+      >
+        <img
+          src={mapArtUrl}
+          alt={mapId}
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover select-none"
+          draggable={false}
+        />
+        {/* 盤面マスの視認性を高めるほんのり落ち着いたビネットオーバーレイ */}
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/15 via-transparent to-slate-950/35" />
+      </div>
+    );
+  }
+
+  // 画像ロード失敗時用フォールバックSVG
   const pixelTree = (x: number, y: number, key: string, treeColor = '#15803d', topColor = '#22c55e') => (
     <g key={key} transform={`translate(${x}, ${y})`}>
       <rect x={8} y={20} width={8} height={8} fill="#78350f" />
@@ -791,14 +819,16 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 top: tile.y - tileSize.h / 2,
                 width: tileSize.w,
                 height: tileSize.h,
-                backgroundColor: owner ? owner.color : undefined,
-                borderColor: owner ? '#ffffff' : undefined,
+                backgroundColor: owner ? owner.color : area ? area.color : undefined,
+                borderColor: owner ? '#ffffff' : area ? '#1e293b' : undefined,
+                boxShadow:
+                  '0 7px 0 rgba(15,23,42,0.72), 0 10px 18px rgba(0,0,0,0.65), inset 0 2px 0 rgba(255,255,255,0.45)',
               }}
-              className={`absolute rounded-xl border-2 border-b-[5px] shadow-md flex flex-col items-center justify-between p-1 transition hover:scale-105 ${bgClass} ${
+              className={`absolute rounded-xl border-2 border-b-[6px] flex flex-col items-center justify-between p-[3px] transition hover:scale-105 ${bgClass} ${
                 (tile.cursedTurns ?? 0) > 0 ? 'animate-curse' : ''
               } ${
                 isAreaHighlighted
-                  ? 'ring-4 ring-amber-400 scale-105 z-25 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
+                  ? 'ring-4 ring-amber-400 scale-105 z-25 shadow-[0_0_22px_rgba(251,191,36,0.9)]'
                   : isBranchNext
                     ? 'ring-4 ring-amber-400 scale-110 z-20 cursor-pointer'
                     : isPreviewTarget
@@ -837,76 +867,116 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 </div>
               )}
 
-              {/* 店舗タイル：ドット絵建物（増資で5段階進化！）＋ 大きな金額表示 */}
+              {/* 店舗タイル：いたスト風 立体石台座(上) ＋ 漆黒デジタル価格プレート(下) */}
               {area && areaTag ? (
-                <>
-                  <div className="w-full flex items-center justify-between gap-0.5 rounded bg-slate-950/90 text-white px-1 py-0.5 text-[9px] font-black">
-                    <span className="font-dq px-1 rounded bg-amber-400/25 text-amber-300 border border-amber-400/50 leading-tight">
+                <div className="w-full h-full flex flex-col justify-between gap-[2px]">
+                  {/* 上段：石台座＋進化お店＋エリア記号 */}
+                  <div className="relative flex-1 rounded-t-md bg-gradient-to-b from-stone-200 to-stone-300 border border-stone-600/80 shadow-inner flex items-center justify-center px-1 overflow-hidden">
+                    <span className="font-dq absolute top-0 left-0 px-1 rounded-br bg-slate-950/90 text-amber-300 font-black text-[9px] leading-tight">
                       {areaTag}
                     </span>
-                    {owner ? (
-                      <span className="truncate font-dq">
+                    {owner && (
+                      <span className="font-dq absolute top-0 right-0.5 text-[9px] font-black text-slate-900 leading-tight">
                         {buildingTier === 4 ? '👑' : '★'.repeat(buildingTier)}
-                        {isOwnShop ? '自店' : owner.name.replace('(CPU)', '').slice(0, 3)}
-                      </span>
-                    ) : (
-                      <span className={`font-dq ${canAffordEmptyShop ? 'text-emerald-300' : 'text-slate-300'}`}>
-                        {canAffordEmptyShop ? '買える' : '空き店'}
                       </span>
                     )}
-                  </div>
-
-                  {/* ドット絵お店建物（増資で豪華進化）＋ 金額バッジ */}
-                  <div className="my-auto flex items-center justify-center gap-1 w-full px-0.5">
                     <ShopBuildingSprite
                       tier={buildingTier}
                       roofColor={owner?.color ?? '#92400e'}
-                      size={isCompactZoom ? 26 : 30}
+                      size={isCompactZoom ? 28 : 32}
                     />
-                    <div
-                      className={`font-dq flex items-center gap-0.5 px-1.5 py-0.5 rounded border font-black leading-none ${
-                        isRivalShop
-                          ? 'bg-slate-950/95 text-rose-300 border-rose-400/90 text-xs sm:text-[13px]'
-                          : isOwnShop
-                            ? 'bg-slate-950/95 text-amber-300 border-amber-300/90 text-xs sm:text-[13px]'
-                            : canAffordEmptyShop
-                              ? 'bg-emerald-600 text-white border-emerald-200 text-xs sm:text-[13px] shadow'
-                              : 'bg-stone-200 text-slate-800 border-stone-400 text-[11px]'
-                      }`}
-                    >
-                      {(tile.cursedTurns ?? 0) > 0 && (
-                        <Flame className="w-3 h-3 text-purple-300 shrink-0" />
-                      )}
-                      <span>
-                        {owner
-                          ? isRivalShop
-                            ? `払${fee}G`
-                            : `料${fee}G`
-                          : `買${shopPrice}G`}
-                      </span>
-                    </div>
                   </div>
 
-                  {/* 拡大時のみ店名を表示 */}
-                  {!isCompactZoom ? (
-                    <div
-                      className={`text-[9px] font-bold leading-tight truncate w-full text-center px-0.5 ${
-                        owner ? 'text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]' : 'text-stone-700'
-                      }`}
-                    >
-                      {tile.name}
-                    </div>
-                  ) : (
-                    <div className="h-0.5" />
-                  )}
-                </>
+                  {/* 下段：漆黒デジタル価格プレート（2段数字で超クッキリ） */}
+                  <div
+                    className={`rounded-b-md bg-[#05070d] border px-1 py-0.5 flex items-center justify-between gap-1 leading-none ${
+                      isRivalShop
+                        ? 'border-rose-400/90'
+                        : isOwnShop
+                          ? 'border-amber-300/90'
+                          : canAffordEmptyShop
+                            ? 'border-emerald-400'
+                            : 'border-slate-700'
+                    }`}
+                  >
+                    {(tile.cursedTurns ?? 0) > 0 && (
+                      <Flame className="w-3 h-3 text-purple-300 shrink-0" />
+                    )}
+                    {owner ? (
+                      <div className="w-full flex items-center justify-between font-dq text-[11px] font-black">
+                        <span className="text-slate-300 text-[9px]">価{shopPrice}</span>
+                        <span className={isRivalShop ? 'text-rose-300' : 'text-amber-300'}>
+                          {isRivalShop ? `払${fee}` : `料${fee}`}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="w-full flex items-center justify-between font-dq font-black">
+                        <span
+                          className={`text-[8px] ${
+                            canAffordEmptyShop ? 'text-emerald-300' : 'text-slate-400'
+                          }`}
+                        >
+                          {canAffordEmptyShop ? '買可' : '空店'}
+                        </span>
+                        <span
+                          className={`text-[12px] ${
+                            canAffordEmptyShop ? 'text-emerald-300' : 'text-white'
+                          }`}
+                        >
+                          {shopPrice}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
               ) : (
-                /* 特殊マス：ドット絵施設／ドット絵モンスター＋明確ラベル */
-                <>
+                /* 特殊マス：いたスト風 立体タイル */
+                <div className="w-full h-full flex flex-col items-center justify-between">
                   {tile.type === 'MARK' && tile.mark ? (
-                    <div className="my-auto flex flex-col items-center">
-                      <span className={`text-2xl sm:text-3xl leading-none font-black ${MARK_SYMBOL[tile.mark].cls}`}>
+                    <div
+                      className="w-full h-full rounded-md border border-stone-500 flex items-center justify-center"
+                      style={{
+                        backgroundImage:
+                          'linear-gradient(45deg, #e7e5e4 25%, transparent 25%), linear-gradient(-45deg, #e7e5e4 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e7e5e4 75%), linear-gradient(-45deg, transparent 75%, #e7e5e4 75%)',
+                        backgroundSize: '14px 14px',
+                        backgroundColor: '#f5f5f4',
+                      }}
+                    >
+                      <span
+                        className={`text-3xl sm:text-4xl leading-none font-black drop-shadow ${MARK_SYMBOL[tile.mark].cls}`}
+                      >
                         {MARK_SYMBOL[tile.mark].sym}
+                      </span>
+                    </div>
+                  ) : tile.type === 'CHANCE' ? (
+                    <div
+                      className="w-full h-full rounded-md border border-amber-700 flex flex-col items-center justify-center"
+                      style={{
+                        backgroundImage:
+                          'linear-gradient(45deg, #fbbf24 25%, transparent 25%), linear-gradient(-45deg, #fbbf24 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #fbbf24 75%), linear-gradient(-45deg, transparent 75%, #fbbf24 75%)',
+                        backgroundSize: '14px 14px',
+                        backgroundColor: '#f59e0b',
+                      }}
+                    >
+                      <span className="font-dq text-2xl font-black text-sky-900 drop-shadow-[0_1px_0_#fff]">
+                        ?
+                      </span>
+                      <span className="font-dq px-1.5 rounded bg-slate-950/90 text-amber-300 text-[9px] font-black">
+                        CHANCE
+                      </span>
+                    </div>
+                  ) : tile.type === 'STOCK' ? (
+                    <div className="w-full h-full rounded-md bg-stone-200 border border-stone-500 flex flex-col items-center justify-between p-0.5">
+                      <FacilityPixelSprite type="STOCK" size={isCompactZoom ? 24 : 28} />
+                      <span className="font-dq w-full text-center rounded bg-[#05070d] text-emerald-400 text-sm font-black leading-tight border border-emerald-500/60">
+                        株
+                      </span>
+                    </div>
+                  ) : tile.type === 'BANK' ? (
+                    <div className="w-full h-full rounded-md bg-gradient-to-b from-amber-200 to-amber-400 border border-amber-800 flex flex-col items-center justify-between p-0.5">
+                      <FacilityPixelSprite type="BANK" size={isCompactZoom ? 32 : 36} />
+                      <span className="font-dq w-full text-center rounded bg-[#05070d] text-amber-300 text-[11px] font-black tracking-wider border border-amber-400">
+                        BANK
                       </span>
                     </div>
                   ) : tile.type === 'MONSTER' ? (
@@ -915,7 +985,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                         monsterId={monsterTierSpriteId}
                         size={isCompactZoom ? 32 : 36}
                       />
-                      <span className="font-dq px-1.5 rounded bg-rose-700 text-white text-[10px] font-black mt-0.5 border border-white/60">
+                      <span className="font-dq px-1.5 rounded bg-rose-700 text-white text-[10px] font-black mt-0.5 border border-white/70">
                         {shortLabel}
                       </span>
                     </div>
@@ -930,16 +1000,12 @@ export const BoardView: React.FC<BoardViewProps> = ({
                     </div>
                   )}
 
-                  {tile.type === 'VACANT' && tile.ownerId ? (
-                    <div className="font-dq px-1.5 py-0.5 rounded-full bg-slate-950/90 border border-rose-400/70 text-rose-300 text-[10px] font-black leading-none">
+                  {tile.type === 'VACANT' && tile.ownerId && (
+                    <div className="font-dq px-1.5 py-0.5 rounded bg-[#05070d] border border-rose-400/70 text-rose-300 text-[10px] font-black leading-none">
                       {isRivalShop ? `払${fee}G` : `料${fee}G`}
                     </div>
-                  ) : !isCompactZoom && tile.type !== 'MONSTER' ? (
-                    <div className="text-[8px] font-bold opacity-85 truncate w-full text-center leading-tight">
-                      {tile.name}
-                    </div>
-                  ) : null}
-                </>
+                  )}
+                </div>
               )}
             </button>
           );
@@ -979,6 +1045,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
               } ${isCurrent ? 'z-30' : 'z-20'} ${isHopping ? 'animate-token-hop' : ''}`}
               title={clickableToRoll ? 'クリックしてサイコロを振る' : `${p.name} Lv.${p.level}`}
             >
+              {clickableToRoll && (
+                /* 2枚目参考画像風：自キャラ頭上の大きな立体白サイコロ（赤の1の目） */
+                <div
+                  className="animate-overhead-dice absolute -top-12 left-1/2 z-40 w-10 h-10 rounded-xl bg-gradient-to-br from-white via-slate-100 to-slate-300 border-2 border-slate-800 shadow-[0_6px_14px_rgba(0,0,0,0.65)] flex items-center justify-center"
+                  title="タップしてサイコロを振る！"
+                >
+                  <span className="w-3.5 h-3.5 rounded-full bg-rose-600 shadow-inner border border-rose-800" />
+                </div>
+              )}
               {isCurrent && state.phase === 'MOVING' && state.stepMove && (
                 <div className="font-dq absolute -top-6 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-amber-400 border-2 border-white text-slate-950 font-black text-[11px] shadow-md whitespace-nowrap">
                   あと{state.stepMove.remainingSteps}歩
@@ -986,9 +1061,12 @@ export const BoardView: React.FC<BoardViewProps> = ({
               )}
               <div
                 className={`relative flex flex-col items-center ${
-                  isCurrent ? 'scale-115 drop-shadow-[0_0_10px_rgba(251,191,36,0.95)]' : 'drop-shadow-[0_3px_4px_rgba(0,0,0,0.8)]'
+                  isCurrent ? 'scale-115 drop-shadow-[0_0_12px_rgba(251,191,36,0.95)]' : 'drop-shadow-[0_3px_4px_rgba(0,0,0,0.8)]'
                 }`}
               >
+                {isCurrent && (
+                  <div className="absolute -bottom-1 w-12 h-4 rounded-full bg-amber-400/55 border-2 border-amber-200 animate-pulse pointer-events-none" />
+                )}
                 <CharacterPixelSprite
                   characterId={p.characterId}
                   jobId={p.jobId}
@@ -998,7 +1076,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   size={isCurrent ? 44 : 38}
                 />
                 <div
-                  className="w-7 h-2 rounded-full border border-white/90 -mt-1"
+                  className="w-7 h-2 rounded-full border border-white/90 -mt-1 relative z-10"
                   style={{ backgroundColor: p.color }}
                 />
               </div>
@@ -1081,8 +1159,49 @@ export const BoardView: React.FC<BoardViewProps> = ({
         })}
       </div>
 
-      {/* 盤面右下コントロール：追従⇔全体ワンタップ切替＋ズーム */}
-      <div className="absolute bottom-3 right-3 z-20 flex flex-col items-end gap-1.5">
+      {/* 盤面左下：金縁全体ミニマップ ＋ カメラ操作ボタン */}
+      <div className="absolute bottom-3 left-3 z-20 flex items-end gap-2">
+        <MiniMap
+          state={state}
+          autoFollow={autoFollow}
+          onToggleCameraMode={() => {
+            if (autoFollow) {
+              setAutoFollow(false);
+              fitBoard();
+            } else {
+              setAutoFollow(true);
+              if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+            }
+          }}
+        />
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setAutoFollow(false);
+              setScale((s) => Math.min(1.65, s + 0.18));
+            }}
+            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/50 hover:bg-slate-800"
+            title="拡大"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoFollow(false);
+              setScale((s) => Math.max(0.28, s - 0.18));
+            }}
+            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/50 hover:bg-slate-800"
+            title="縮小"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* スマホ用 右下追従切替ボタン */}
+      <div className="sm:hidden absolute bottom-3 right-3 z-20">
         <button
           type="button"
           onClick={() => {
@@ -1113,31 +1232,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
             </>
           )}
         </button>
-
-        <div className="flex flex-col gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setAutoFollow(false);
-              setScale((s) => Math.min(1.65, s + 0.18));
-            }}
-            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/40 hover:bg-slate-800"
-            title="拡大"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAutoFollow(false);
-              setScale((s) => Math.max(0.28, s - 0.18));
-            }}
-            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/40 hover:bg-slate-800"
-            title="縮小"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-        </div>
       </div>
 
       {/* マス詳細ポップアップ（ドラクエ風ウィンドウ＋建物グレード表示） */}

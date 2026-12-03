@@ -637,7 +637,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
               {/* マップ選択（全4マップ） */}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-slate-300">収録マップ（4種）</div>
+                <div className="text-xs font-bold text-slate-300">収録マップ（5種）</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
                   {MAPS.map((m) => (
                     <button

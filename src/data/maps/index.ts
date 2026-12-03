@@ -3,6 +3,7 @@ import { SIMPLE_RING_MAP } from './simpleRing';
 import { SUNLIGHT_RING_MAP } from './sunlightRing';
 import { GRAND_METRO_CROSS_MAP } from './grandMetroCross';
 import { ASTRAL_ISLANDS_MAP } from './astralIslands';
+import { DRAGON_CASTLE_MAP } from './dragonCastle';
 
 // 隣接グラフが必ず双方向になるように正規化する
 function normalizeMap(def: MapDefinition): MapDefinition {
@@ -32,6 +33,7 @@ export const MAPS: MapDefinition[] = [
   normalizeMap(SUNLIGHT_RING_MAP),
   normalizeMap(GRAND_METRO_CROSS_MAP),
   normalizeMap(ASTRAL_ISLANDS_MAP),
+  normalizeMap(DRAGON_CASTLE_MAP),
 ];
 
 export const MAP_BY_ID: Record<string, MapDefinition> = Object.fromEntries(

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAPS } from '../../data/maps';
 
 describe('Map Definitions Integrity', () => {
-  it('all 4 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
-    expect(MAPS.length).toBe(4);
+  it('all 5 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
+    expect(MAPS.length).toBe(5);
 
     for (const map of MAPS) {
       const byId = new Map(map.tiles.map((t) => [t.id, t]));

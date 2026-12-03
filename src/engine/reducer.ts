@@ -1649,9 +1649,6 @@ export function reduceGameState(
           logs: [...nextState.logs, `${currentPlayer.name}は「${actualTile.name}」に到着した。`],
         };
         let landed = resolveLandingTile(cleared, currentPlayer.id, finalPos, events);
-        if (landed.phase === 'TURN_END') {
-          landed = advanceTurn(landed, events);
-        }
         return { state: { ...landed, seq: state.seq + 1 }, events };
       }
 
@@ -1778,12 +1775,12 @@ export function reduceGameState(
         players: nextPlayers,
         tiles: nextTiles,
         pendingShop: null,
+        lastBannerText: `🏪 ${currentPlayer.name} は「${tile.name}」を ${price}G で買った！`,
         logs: [...state.logs, `${currentPlayer.name}は「${tile.name}」を ${price}G で購入した！`],
       };
       updated = { ...updated, areas: recalculateAllAreas(updated) };
       updated = grantExpAndLevelUp(updated, currentPlayer.id, 20, events);
-      const nextState = advanceTurn(updated, events);
-      return { state: { ...nextState, seq: state.seq + 1 }, events };
+      return { state: { ...updated, phase: 'TURN_END', seq: state.seq + 1 }, events };
     }
 
     case 'INVEST_SHOP': {
@@ -1854,7 +1851,15 @@ export function reduceGameState(
       if (inBankPhase) {
         return { state: { ...updatedState, seq: state.seq + 1 }, events };
       }
-      return { state: { ...advanceTurn(updatedState, events), seq: state.seq + 1 }, events };
+      return {
+        state: {
+          ...updatedState,
+          phase: 'TURN_END',
+          lastBannerText: `🏗 ${currentPlayer.name} が「${tile.name}」に ${investAmt}G 増資！（価値 ${newShopVal}G）`,
+          seq: state.seq + 1,
+        },
+        events,
+      };
     }
 
     case 'BUYOUT_SHOP_5X': {
@@ -1895,13 +1900,14 @@ export function reduceGameState(
         players: nextPlayers,
         tiles: nextTiles,
         pendingShop: null,
+        lastBannerText: `🔥 ${currentPlayer.name} が「${tile.name}」を ${buyoutCost}G で5倍買い！`,
         logs: [
           ...state.logs,
           `【5倍買い】${currentPlayer.name}が「${tile.name}」を ${buyoutCost}G で強制買収した！`,
         ],
       };
       updatedState = { ...updatedState, areas: recalculateAllAreas(updatedState) };
-      return { state: { ...advanceTurn(updatedState, events), seq: state.seq + 1 }, events };
+      return { state: { ...updatedState, phase: 'TURN_END', seq: state.seq + 1 }, events };
     }
 
     case 'SKIP_SHOP_ACTION': {
@@ -1950,11 +1956,11 @@ export function reduceGameState(
         players: nextPlayers,
         tiles: nextTiles,
         pendingVacantTileId: null,
+        lastBannerText: `🏗 ${currentPlayer.name} が「${facName}」を建設した！`,
         logs: [...state.logs, `${currentPlayer.name}は空き地に「${facName}」(${cost}G)を建設した！`],
       };
       updated = grantExpAndLevelUp(updated, currentPlayer.id, 20, events);
-      const nextState = advanceTurn(updated, events);
-      return { state: { ...nextState, seq: state.seq + 1 }, events };
+      return { state: { ...updated, phase: 'TURN_END', seq: state.seq + 1 }, events };
     }
 
     case 'SKIP_VACANT_BUILD': {
