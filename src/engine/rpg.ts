@@ -16,6 +16,7 @@ import {
   GameState,
   JobId,
   LevelUpBannerInfo,
+  PlayerMatchStats,
   PlayerState,
   PlayerStats,
   TreasureRewardState,
@@ -1069,6 +1070,67 @@ export function shouldOfferDarkLord(state: GameState, playerId: string): boolean
   const highest = worths[worths.length - 1];
   if (lowest.id !== playerId) return false;
   return highest.worth > 0 && lowest.worth <= highest.worth * 0.55;
+}
+
+export function createDefaultPlayerMatchStats(initialWorth = 1500): PlayerMatchStats {
+  return {
+    battleWins: 0,
+    pvpWins: 0,
+    monsterWins: 0,
+    battleLosses: 0,
+    shopsBought: 0,
+    maxFeeCollected: 0,
+    peakNetWorth: initialWorth,
+  };
+}
+
+export function createInitialMatchStats(players: PlayerState[]): Record<string, PlayerMatchStats> {
+  return Object.fromEntries(players.map((p) => [p.id, createDefaultPlayerMatchStats(p.cash)]));
+}
+
+export function updatePlayerMatchStats(
+  state: GameState,
+  playerId: string | null | undefined,
+  updater: (prev: PlayerMatchStats) => PlayerMatchStats,
+): GameState {
+  if (!playerId) return state;
+  const base = state.matchStats ?? createInitialMatchStats(state.players);
+  const current = base[playerId] ?? createDefaultPlayerMatchStats();
+  return {
+    ...state,
+    matchStats: {
+      ...base,
+      [playerId]: updater(current),
+    },
+  };
+}
+
+export function recordNetWorthSnapshot(state: GameState): GameState {
+  const worthByPlayerId: Record<string, number> = {};
+  let nextStats = state.matchStats ?? createInitialMatchStats(state.players);
+  for (const p of state.players) {
+    const worth = calculatePlayerNetWorth(state, p.id);
+    worthByPlayerId[p.id] = worth;
+    const prev = nextStats[p.id] ?? createDefaultPlayerMatchStats(worth);
+    if (worth > prev.peakNetWorth) {
+      nextStats = {
+        ...nextStats,
+        [p.id]: { ...prev, peakNetWorth: worth },
+      };
+    }
+  }
+  const history = [...(state.netWorthHistory ?? [])];
+  const point = { turn: state.turn, worthByPlayerId };
+  if (history.length > 0 && history[history.length - 1].turn === state.turn) {
+    history[history.length - 1] = point;
+  } else {
+    history.push(point);
+  }
+  return {
+    ...state,
+    netWorthHistory: history,
+    matchStats: nextStats,
+  };
 }
 
 export function acceptDarkLordContract(

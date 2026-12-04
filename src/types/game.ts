@@ -200,7 +200,13 @@ export type WeaponSpecialEffect =
   | 'GOLD_STEAL'
   | 'GAMBLE_STRIKE'
   | 'UNDERDOG_POWER'
-  | 'TRIPLE_BREAKER';
+  | 'TRIPLE_BREAKER'
+  | 'DOUBLE_STRIKE'
+  | 'SPECIAL_BOOST'
+  | 'COUNTER_BREAKER'
+  | 'FIRST_STRIKE'
+  | 'EXP_BOOST'
+  | 'WEALTH_BLADE';
 
 export interface WeaponItem {
   id: string;
@@ -666,6 +672,21 @@ export interface GameEvent {
   levelUpInfo?: LevelUpBannerInfo;
 }
 
+export interface PlayerMatchStats {
+  battleWins: number;
+  pvpWins: number;
+  monsterWins: number;
+  battleLosses: number;
+  shopsBought: number;
+  maxFeeCollected: number;
+  peakNetWorth: number;
+}
+
+export interface NetWorthHistoryPoint {
+  turn: number;
+  worthByPlayerId: Record<string, number>;
+}
+
 export interface GameState {
   version: number;
   seq: number;
@@ -708,6 +729,8 @@ export interface GameState {
   auctionQueue: { tileId: string; sellerId: string }[];
   darkLordOfferPlayerId: string | null;
   winnerId: string | null;
+  netWorthHistory?: NetWorthHistoryPoint[];
+  matchStats?: Record<string, PlayerMatchStats>;
 }
 
 export type GameAction =

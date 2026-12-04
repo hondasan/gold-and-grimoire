@@ -37,7 +37,23 @@ function renderPixelGrid(
 }
 
 export interface CharacterSpriteProfile {
-  hairStyle: 'SPIKY' | 'LONG' | 'TWIN' | 'SHORT' | 'PARTED' | 'CURLY' | 'BOB' | 'SIDE';
+  hairStyle:
+    | 'SPIKY'
+    | 'LONG'
+    | 'TWIN'
+    | 'SHORT'
+    | 'PARTED'
+    | 'CURLY'
+    | 'BOB'
+    | 'SIDE'
+    | 'PONYTAIL'
+    | 'BUNS'
+    | 'ELF_LONG'
+    | 'CAT_EARS'
+    | 'BEARD'
+    | 'GLASSES_DRILL'
+    | 'MECHA'
+    | 'EYEPATCH';
   hair: string;
   hairShade: string;
   skin: string;
@@ -118,6 +134,78 @@ export const CHARACTER_SPRITE_PROFILES: Record<string, CharacterSpriteProfile> =
     skinShade: '#fdba74',
     eye: '#065f46',
     defaultColor: '#16a34a',
+  },
+  ren: {
+    hairStyle: 'PONYTAIL',
+    hair: '#1e293b',
+    hairShade: '#0f172a',
+    skin: '#fed7aa',
+    skinShade: '#fdba74',
+    eye: '#be123c',
+    defaultColor: '#e11d48',
+  },
+  mei: {
+    hairStyle: 'BUNS',
+    hair: '#451a03',
+    hairShade: '#290f02',
+    skin: '#ffe4d6',
+    skinShade: '#fdba74',
+    eye: '#ea580c',
+    defaultColor: '#f97316',
+  },
+  sylph: {
+    hairStyle: 'ELF_LONG',
+    hair: '#e2e8f0',
+    hairShade: '#94a3b8',
+    skin: '#fff1f2',
+    skinShade: '#ffe4e6',
+    eye: '#0d9488',
+    defaultColor: '#14b8a6',
+  },
+  kuro: {
+    hairStyle: 'CAT_EARS',
+    hair: '#334155',
+    hairShade: '#1e293b',
+    skin: '#fed7aa',
+    skinShade: '#fdba74',
+    eye: '#facc15',
+    defaultColor: '#a855f7',
+  },
+  baron: {
+    hairStyle: 'BEARD',
+    hair: '#f1f5f9',
+    hairShade: '#cbd5e1',
+    skin: '#fed7aa',
+    skinShade: '#f59e0b',
+    eye: '#334155',
+    defaultColor: '#64748b',
+  },
+  claire: {
+    hairStyle: 'GLASSES_DRILL',
+    hair: '#fde047',
+    hairShade: '#ca8a04',
+    skin: '#ffe4e6',
+    skinShade: '#fecdd3',
+    eye: '#0284c7',
+    defaultColor: '#0284c7',
+  },
+  bolt: {
+    hairStyle: 'MECHA',
+    hair: '#38bdf8',
+    hairShade: '#0284c7',
+    skin: '#cbd5e1',
+    skinShade: '#64748b',
+    eye: '#22d3ee',
+    defaultColor: '#06b6d4',
+  },
+  morgan: {
+    hairStyle: 'EYEPATCH',
+    hair: '#9a3412',
+    hairShade: '#7c2d12',
+    skin: '#fdba74',
+    skinShade: '#ea580c',
+    eye: '#1e293b',
+    defaultColor: '#ca8a04',
   },
 };
 
@@ -247,6 +335,81 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     drawRow(9, 12, 'HO');
     drawRow(10, 12, 'hO');
     drawRow(11, 12, 'HO');
+  } else if (prof.hairStyle === 'PONYTAIL') {
+    drawRow(3, 4, 'OHHHHHHO');
+    drawRow(4, 3, 'OHHHHHHHHO');
+    drawRow(5, 3, 'OHhHHHhhHO');
+    put(13, 5, 'H');
+    put(14, 6, 'H');
+    put(14, 7, 'h');
+    put(14, 8, 'H');
+    put(13, 9, 'h');
+  } else if (prof.hairStyle === 'BUNS') {
+    drawRow(2, 3, 'OHO..OHO');
+    drawRow(3, 2, 'OHHOOOOHHO');
+    drawRow(4, 3, 'OHHHHHHHHO');
+    drawRow(5, 3, 'OHhHHHhhHO');
+    put(3, 3, 'R');
+    put(12, 3, 'R');
+  } else if (prof.hairStyle === 'ELF_LONG') {
+    drawRow(3, 4, 'OHHHHHHO');
+    drawRow(4, 3, 'OHHHHHHHHO');
+    // 尖ったエルフ耳
+    drawRow(7, 1, 'OSS');
+    drawRow(7, 12, 'SSO');
+    put(2, 8, 'O');
+    put(13, 8, 'O');
+    for (let y = 8; y <= 12; y++) {
+      put(3, y, 'H');
+      put(12, y, 'H');
+    }
+  } else if (prof.hairStyle === 'CAT_EARS') {
+    drawRow(2, 3, 'O.O..O.O');
+    drawRow(3, 3, 'OHOOOHO');
+    drawRow(4, 3, 'OHHHHHHHHO');
+    put(4, 3, 'Y');
+    put(11, 3, 'Y');
+    put(3, 7, 'h');
+    put(12, 7, 'h');
+  } else if (prof.hairStyle === 'BEARD') {
+    drawRow(3, 4, 'OHHHHHHO');
+    drawRow(4, 3, 'OHHHHHHHHO');
+    // 白い眉とふさふさ顎ひげ
+    drawRow(6, 5, 'HH..HH');
+    drawRow(9, 4, 'OHHHHHHO');
+    drawRow(10, 5, 'OHhHhO');
+    drawRow(11, 6, 'OHHO');
+  } else if (prof.hairStyle === 'GLASSES_DRILL') {
+    drawRow(3, 4, 'OHHHHHHO');
+    drawRow(4, 3, 'OHHHHHHHHO');
+    // 眼鏡と縦ロール
+    drawRow(7, 4, 'OGEOGEO');
+    for (let y = 6; y <= 11; y++) {
+      put(2, y, y % 2 === 0 ? 'H' : 'h');
+      put(13, y, y % 2 === 0 ? 'H' : 'h');
+      put(1, y, 'O');
+      put(14, y, 'O');
+    }
+  } else if (prof.hairStyle === 'MECHA') {
+    // 金属ボディ＋発光バイザー＋アンテナ
+    drawRow(1, 7, 'BO');
+    drawRow(2, 7, 'IO');
+    drawRow(3, 4, 'OIIIIIIO');
+    drawRow(4, 3, 'OIIIIIIIIO');
+    drawRow(5, 3, 'OIssssssIO');
+    drawRow(6, 3, 'OIIIIIIIIO');
+    drawRow(7, 4, 'OBBBBBBO');
+    drawRow(8, 4, 'OIIIIIIO');
+  } else if (prof.hairStyle === 'EYEPATCH') {
+    drawRow(3, 4, 'OHHHHHHO');
+    drawRow(4, 3, 'OHHHHHHHHO');
+    // ワイルド長髪＋左目眼帯
+    drawRow(6, 4, 'OOO');
+    drawRow(7, 4, 'OOOESSSO');
+    for (let y = 6; y <= 11; y++) {
+      put(3, y, 'H');
+      put(12, y, 'h');
+    }
   }
 
   // 2) 職業別の帽子・兜（キャラの目・前髪は残しつつトップを上書き）

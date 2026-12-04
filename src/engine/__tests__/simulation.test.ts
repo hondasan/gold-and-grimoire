@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeCpuAction } from '../../ai/cpuDecision';
+import { CHARACTER_SPRITE_PROFILES } from '../../components/PixelSprites';
+import { CHARACTERS } from '../../data/characters';
 import { MAPS } from '../../data/maps';
 import { getExpectedActorIds } from '../../network/localTransport';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
@@ -157,5 +159,73 @@ describe('Full 4-CPU Automated Game Simulation', () => {
 
     expect(state.phase).toBe('GAME_OVER');
     expect(state.winnerId).not.toBeNull();
+    expect((state.netWorthHistory ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(state.matchStats).toBeDefined();
+  });
+
+  it('randomizes initial turn order across seeds and defines sprites for all 16 characters', () => {
+    const slots: LobbyPlayerSlot[] = [
+      {
+        slotIndex: 0,
+        name: 'A',
+        isCpu: false,
+        cpuDifficulty: 'NORMAL',
+        cpuPersonality: 'BALANCED',
+        characterId: 'crow',
+        jobId: 'WARRIOR',
+        reconnectToken: 't1',
+      },
+      {
+        slotIndex: 1,
+        name: 'B',
+        isCpu: true,
+        cpuDifficulty: 'NORMAL',
+        cpuPersonality: 'INVESTOR',
+        characterId: 'ren',
+        jobId: 'PRIEST',
+        reconnectToken: 't2',
+      },
+      {
+        slotIndex: 2,
+        name: 'C',
+        isCpu: true,
+        cpuDifficulty: 'NORMAL',
+        cpuPersonality: 'FIGHTER',
+        characterId: 'sylph',
+        jobId: 'MAGE',
+        reconnectToken: 't3',
+      },
+      {
+        slotIndex: 3,
+        name: 'D',
+        isCpu: true,
+        cpuDifficulty: 'NORMAL',
+        cpuPersonality: 'TRICKSTER',
+        characterId: 'bolt',
+        jobId: 'THIEF',
+        reconnectToken: 't4',
+      },
+    ];
+    const settings: LobbySettings = {
+      mapId: MAPS[0].id,
+      victoryMode: 'TARGET_NET_WORTH',
+      targetNetWorth: 8000,
+      turnLimit: 30,
+      bankruptcyMode: 'REVIVE',
+      turnTimerSeconds: 0,
+    };
+
+    const firstOrders = new Set<string>();
+    for (const seed of [101, 202, 303, 404, 505, 606, 707, 808]) {
+      const s = createInitialGameState(settings, slots, seed);
+      expect(s.players.map((p) => p.id).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
+      firstOrders.add(s.players.map((p) => p.id).join(','));
+    }
+    expect(firstOrders.size).toBeGreaterThan(1);
+
+    expect(CHARACTERS.length).toBe(16);
+    for (const c of CHARACTERS) {
+      expect(CHARACTER_SPRITE_PROFILES[c.id]).toBeDefined();
+    }
   });
 });

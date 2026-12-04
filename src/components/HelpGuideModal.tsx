@@ -12,8 +12,14 @@ export const HelpGuideModal: React.FC<HelpGuideModalProps> = ({ open, onClose })
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-      <div className="dq-window rounded-2xl max-w-2xl w-full p-5 space-y-4 max-h-[88vh] flex flex-col">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="dq-window rounded-2xl max-w-2xl w-full p-5 space-y-4 max-h-[88vh] flex flex-col"
+      >
         <div className="flex items-center justify-between border-b border-white/25 pb-2.5">
           <h2 className="font-dq font-black text-lg text-amber-300 flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-sky-300" />

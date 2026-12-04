@@ -123,6 +123,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     const res = state.battleResult;
     const canAck = controlledPlayerIds.includes(res.ackPlayerId);
     const ackPlayer = state.players.find((p) => p.id === res.ackPlayerId);
+    if (!canAck && ackPlayer?.isCpu) return null;
     const isAckWinner = res.winnerId === res.ackPlayerId;
     const winnerPlayer = res.winnerId
       ? state.players.find((p) => p.id === res.winnerId)
@@ -260,6 +261,8 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   if (state.phase === 'PVP_REWARD_RESULT' && state.pvpRewardSummary) {
     const sum = state.pvpRewardSummary;
     const canAck = controlledPlayerIds.includes(sum.ackPlayerId);
+    const ackPlayer = state.players.find((p) => p.id === sum.ackPlayerId);
+    if (!canAck && ackPlayer?.isCpu) return null;
     const isLoserViewing = sum.ackPlayerId === sum.loserId;
 
     return (
@@ -298,6 +301,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   if (state.phase === 'PVP_REWARD' && state.pvpRewardWinnerId && state.pvpRewardLoserId) {
     const winner = state.players.find((p) => p.id === state.pvpRewardWinnerId)!;
     const loser = state.players.find((p) => p.id === state.pvpRewardLoserId)!;
+    if (!controlledPlayerIds.includes(winner.id) && winner.isCpu && loser.isCpu) return null;
     const canAct = controlledPlayerIds.includes(winner.id);
     const loserShops = state.tileOrder.filter((id) => state.tiles[id].ownerId === loser.id);
     const cashRatio = winner.jobId === 'THIEF' || winner.jobId === 'NINJA' ? 0.35 : 0.25;
@@ -548,6 +552,9 @@ export const BattleModal: React.FC<BattleModalProps> = ({
 
   if (state.phase !== 'BATTLE' || !state.battle) return null;
   const b = state.battle;
+  if (!controlledPlayerIds.includes(b.attackerId) && !controlledPlayerIds.includes(b.defenderId)) {
+    return null;
+  }
   const { atkActorId, defActorId } = getActiveBattleActorIds(b);
 
   const playerA = state.players.find((p) => p.id === b.attackerId)!;

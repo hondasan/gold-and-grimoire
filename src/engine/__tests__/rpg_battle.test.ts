@@ -12,6 +12,7 @@ import {
   getItemRarity,
   isShopPurchasable,
   ITEM_BY_ID,
+  RARE_NONSHOP_ITEMS,
   WEAPONS,
 } from '../../data/items';
 import { MONSTERS } from '../../data/monsters';
@@ -81,7 +82,7 @@ function makeTestState() {
     bankruptcyMode: 'REVIVE',
     turnTimerSeconds: 0,
   };
-  return createInitialGameState(cfg, settings, 777);
+  return createInitialGameState(cfg, settings, 777, { randomizeTurnOrder: false });
 }
 
 describe('RPG & Battle Mechanics', () => {
@@ -380,5 +381,119 @@ describe('RPG & Battle Mechanics', () => {
     const dmgMetal = dmgMetalRes.battle?.logs[0]?.damageToDefender ?? dmgMetalRes.battleResult?.damageToDefender ?? 0;
     expect(dmgNormal).toBeGreaterThan(20);
     expect(dmgMetal).toBeLessThan(dmgNormal);
+  });
+
+  it('registers 12 new non-shop rare weapons and activates all 6 new weapon effects and battle win stats', () => {
+    const newRareIds = [
+      'w_swift_rapier',
+      'w_scholar_blade',
+      'w_twin_chakram',
+      'w_breaker_axe',
+      'w_crimson_katana',
+      'w_golden_halberd',
+      'w_storm_claws',
+      'w_metal_slayer_blade',
+      'w_chrono_scythe',
+      'w_titan_hammer',
+      'w_dragon_emperor_sword',
+      'w_billionaire_scepter',
+    ];
+    for (const id of newRareIds) {
+      const w = WEAPONS.find((item) => item.id === id);
+      expect(w, `Missing weapon ${id}`).toBeDefined();
+      expect(isShopPurchasable(w!)).toBe(false);
+      expect(RARE_NONSHOP_ITEMS.some((r) => r.id === id)).toBe(true);
+    }
+
+    const base = makeTestState();
+
+    // 1. FIRST_STRIKE: 先攻判定SP+25%（同じSP10の相手に先攻できる）
+    let firstState = {
+      ...base,
+      players: base.players.map((p) => {
+        if (p.id === 'p1') return { ...p, weaponId: 'w_chrono_scythe', stats: { ...p.stats, sp: 10 } };
+        if (p.id === 'p2') return { ...p, weaponId: null, stats: { ...p.stats, sp: 24 } };
+        return p;
+      }),
+    };
+    firstState = initPvpBattle(firstState, 'p2', 'p1', []);
+    // p1: (10+14)*1.25 = 30 >= p2: 24 -> p1先攻
+    expect(firstState.battle?.turnOrder[0]).toBe('p1');
+
+    // 2. COUNTER_BREAKER: SPECIAL vs COUNTER で大反撃を抑えて押し切る
+    let cbState = initPvpBattle(base, 'p1', 'p2', []);
+    cbState.battle!.currentAttackerSide = 'A';
+    cbState.players = cbState.players.map((p) => {
+      if (p.id === 'p1') return { ...p, weaponId: 'w_titan_hammer', stats: { ...p.stats, hp: 150, maxHp: 150 } };
+      if (p.id === 'p2') return { ...p, stats: { ...p.stats, hp: 150, maxHp: 150 } };
+      return p;
+    });
+    const cbRes = resolveBattleExchange(cbState, 'SPECIAL', 'COUNTER', []);
+    const cbLog = cbRes.battle?.logs[0];
+    expect(cbLog?.clashLabel).toContain('カウンター粉砕');
+    expect(cbLog?.damageToDefender).toBeGreaterThan(0);
+
+    // 3. DOUBLE_STRIKE: 連撃追撃ログが入る
+    let dsState = initPvpBattle(base, 'p1', 'p2', []);
+    dsState.battle!.currentAttackerSide = 'A';
+    dsState.players = dsState.players.map((p) =>
+      p.id === 'p1'
+        ? { ...p, weaponId: 'w_storm_claws' }
+        : p.id === 'p2'
+          ? { ...p, stats: { ...p.stats, hp: 200, maxHp: 200 } }
+          : p,
+    );
+    const dsRes = resolveBattleExchange(dsState, 'ATTACK', 'BARRIER', []);
+    expect(dsRes.battle?.logs[0]?.note).toContain('連撃追撃');
+
+    // 4. SPECIAL_BOOST & WEALTH_BLADE: 与ダメが通常武器より伸びる
+    let specBase = initPvpBattle(base, 'p1', 'p2', []);
+    specBase.battle!.currentAttackerSide = 'A';
+    specBase.players = specBase.players.map((p) =>
+      p.id === 'p1'
+        ? { ...p, weaponId: 'w_iron_blade', stats: { ...p.stats, at: 30 } }
+        : p.id === 'p2'
+          ? { ...p, stats: { ...p.stats, hp: 300, maxHp: 300 } }
+          : p,
+    );
+    const dmgPlain = resolveBattleExchange(specBase, 'SPECIAL', 'BARRIER', []).battle?.logs[0]?.damageToDefender ?? 0;
+
+    let specBoost = initPvpBattle(base, 'p1', 'p2', []);
+    specBoost.battle!.currentAttackerSide = 'A';
+    specBoost.players = specBoost.players.map((p) =>
+      p.id === 'p1'
+        ? { ...p, weaponId: 'w_dragon_emperor_sword', stats: { ...p.stats, at: 30 } }
+        : p.id === 'p2'
+          ? { ...p, stats: { ...p.stats, hp: 300, maxHp: 300 } }
+          : p,
+    );
+    const dmgSpecialBoost = resolveBattleExchange(specBoost, 'SPECIAL', 'BARRIER', []).battle?.logs[0]?.damageToDefender ?? 0;
+    expect(dmgSpecialBoost).toBeGreaterThan(dmgPlain);
+
+    let wealthState = initPvpBattle(base, 'p1', 'p2', []);
+    wealthState.battle!.currentAttackerSide = 'A';
+    wealthState.players = wealthState.players.map((p) =>
+      p.id === 'p1'
+        ? { ...p, cash: 4000, weaponId: 'w_billionaire_scepter', stats: { ...p.stats, at: 30 } }
+        : p.id === 'p2'
+          ? { ...p, stats: { ...p.stats, hp: 300, maxHp: 300 } }
+          : p,
+    );
+    const dmgWealth = resolveBattleExchange(wealthState, 'ATTACK', 'BARRIER', []).battle?.logs[0]?.damageToDefender ?? 0;
+    expect(dmgWealth).toBeGreaterThan(15);
+
+    // 5. EXP_BOOST & battleWins戦績記録: モンスター撃破でEXP1.5倍＆victoryカウント+1
+    let pveState = initMonsterBattle(base, 'p1', 1, []);
+    pveState.battle!.currentAttackerSide = 'A';
+    pveState.battle!.monster!.stats.hp = 1;
+    pveState.players = pveState.players.map((p) =>
+      p.id === 'p1' ? { ...p, weaponId: 'w_metal_slayer_blade', stats: { ...p.stats, at: 50 } } : p,
+    );
+    const expectedExp = Math.round(pveState.battle!.monster!.rewardExp * 1.5);
+    const pveDone = resolveBattleExchange(pveState, 'ATTACK', 'DEFEND', []);
+    expect(pveDone.battleResult?.winnerId).toBe('p1');
+    expect(pveDone.battleResult?.rewardExp).toBe(expectedExp);
+    expect(pveDone.matchStats?.p1.battleWins).toBe(1);
+    expect(pveDone.matchStats?.p1.monsterWins).toBe(1);
   });
 });

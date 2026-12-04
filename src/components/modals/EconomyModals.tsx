@@ -21,6 +21,7 @@ import {
   ULTIMATE_JOBS,
 } from '../../data/jobs';
 import {
+  calculatePlayerAssetBreakdown,
   getAreaChainCount,
   getMaxInvestAmount,
   getShopPurchaseCost,
@@ -62,6 +63,7 @@ interface EconomyModalsProps {
   onCloseStockSellModal: () => void;
   onCloseMagicItemModal: () => void;
   onCloseInspectPlayer: () => void;
+  onSelectInspectPlayer?: (playerId: string) => void;
   onRequestTileSelection: (callback: (tileId: string) => void, prompt: string) => void;
   onDispatch: (action: GameAction) => void;
 }
@@ -258,6 +260,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
   onCloseStockSellModal,
   onCloseMagicItemModal,
   onCloseInspectPlayer,
+  onSelectInspectPlayer,
   onRequestTileSelection,
   onDispatch,
 }) => {
@@ -271,11 +274,17 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
   const [bankGearTab, setBankGearTab] = useState<BankGearTab>('WEAPON');
   const [pendingSpellId, setPendingSpellId] = useState<string | null>(null);
 
-  // 1. 株価ボード（連動店舗チップ＆記号タグ表示・DQウィンドウ統一）
+  // 1. 株価ボード（連動店舗チップ＆記号タグ表示・DQウィンドウ統一・最前面）
   if (showStockBoard) {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 space-y-3 max-h-[86vh] flex flex-col">
+      <div
+        onClick={onCloseStockBoard}
+        className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 space-y-3 max-h-[86vh] flex flex-col"
+        >
           <div className="shrink-0 flex items-center justify-between gap-2 border-b border-white/25 pb-2.5">
             <div>
               <h2 className="font-dq font-black text-base sm:text-lg text-amber-300">
@@ -346,13 +355,18 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 2. プレイヤー装備・職業ステータス確認モーダル
+  // 2. プレイヤー装備・職業ステータス確認モーダル（4人タブ切替対応・最前面）
   if (inspectedPlayerId) {
     const p = state.players.find((pl) => pl.id === inspectedPlayerId);
     if (!p) return null;
     const eff = getEffectiveStats(p);
     const power = calculateCombatPower(p);
     const rank = getPowerRank(power);
+    const breakdown = calculatePlayerAssetBreakdown(state, p.id);
+    const ownedShopCount = state.tileOrder.filter(
+      (tid) => state.tiles[tid].ownerId === p.id && state.tiles[tid].type === 'SHOP',
+    ).length;
+    const totalShares = Object.values(p.stocks).reduce((sum, n) => sum + n, 0);
     const w = p.weaponId ? ITEM_BY_ID[p.weaponId] : null;
     const a = p.armorId ? ITEM_BY_ID[p.armorId] : null;
     const as = p.attackSpellId ? ITEM_BY_ID[p.attackSpellId] : null;
@@ -364,8 +378,51 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window rounded-2xl max-w-md w-full p-5 space-y-3">
+      <div
+        onClick={onCloseInspectPlayer}
+        className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="dq-window rounded-2xl max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto"
+        >
+          {/* 4人ワンクリック切り替えタブ */}
+          {onSelectInspectPlayer && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {state.players.map((pl) => {
+                const isActive = pl.id === p.id;
+                const plPow = calculateCombatPower(pl);
+                return (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    onClick={() => onSelectInspectPlayer(pl.id)}
+                    className={`px-2 py-1.5 rounded-xl border text-left transition flex items-center gap-1.5 min-w-0 ${
+                      isActive
+                        ? 'bg-amber-400 text-slate-950 border-white font-black shadow'
+                        : 'bg-slate-900 hover:bg-slate-800 border-white/30 text-slate-200 font-bold'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/70"
+                      style={{ backgroundColor: pl.color }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-dq text-[11px] truncate">{pl.name}</div>
+                      <div
+                        className={`text-[9px] truncate ${
+                          isActive ? 'text-slate-800' : 'text-amber-300'
+                        }`}
+                      >
+                        Lv{pl.level} ⚔{plPow}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex items-start justify-between border-b border-white/25 pb-2.5 gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <CharPortrait
@@ -401,6 +458,25 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             >
               とじる
             </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-1.5 text-center bg-slate-900/90 p-2 rounded-xl border border-amber-400/35 text-[11px]">
+            <div>
+              <div className="text-[9px] text-slate-400">総資産</div>
+              <div className="font-dq font-black text-amber-300">{breakdown.total.toLocaleString()}G</div>
+            </div>
+            <div>
+              <div className="text-[9px] text-slate-400">現金</div>
+              <div className="font-dq font-black text-white">{p.cash.toLocaleString()}G</div>
+            </div>
+            <div>
+              <div className="text-[9px] text-slate-400">所有店舗</div>
+              <div className="font-dq font-black text-sky-300">{ownedShopCount}軒</div>
+            </div>
+            <div>
+              <div className="text-[9px] text-slate-400">保有株</div>
+              <div className="font-dq font-black text-emerald-300">{totalShares}株</div>
+            </div>
           </div>
           <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-900 p-2.5 rounded-xl border border-white/30">
             {[
@@ -794,8 +870,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 5. 銀行通過・株購入・自店増資・転職・出張武具モーダル（濃紺×ゴールドRPGフレーム統一）
+  // 5. 銀行通過・株購入・自店増資・転職・出張武具モーダル（CPU単体行動時は非表示）
   if (state.phase === 'PASSING_BANK' && state.bankPass) {
+    if (!isMyTurn && current?.isCpu) return null;
     const bp = state.bankPass;
     const ownInvestableShops = state.tileOrder
       .map((id) => state.tiles[id])
@@ -1271,8 +1348,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 6. 店舗購入 / 同エリア増資 / 5倍買い モーダル（濃紺×ゴールドRPGフレーム + ワンタップ）
+  // 6. 店舗購入 / 同エリア増資 / 5倍買い モーダル（CPU単体行動時は非表示）
   if (state.phase === 'SHOP_ACTION' && state.pendingShop) {
+    if (!isMyTurn && current?.isCpu) return null;
     const ctx = state.pendingShop;
     const landedTile = state.tiles[ctx.tileId];
     const price = getShopPurchaseCost(landedTile, current);
@@ -1565,8 +1643,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 7. 空き地改築モーダル（DQウィンドウ統一）
+  // 7. 空き地改築モーダル（CPU単体行動時は非表示）
   if (state.phase === 'VACANT_BUILD' && state.pendingVacantTileId) {
+    if (!isMyTurn && current?.isCpu) return null;
     const tid = state.pendingVacantTileId;
     const facilities: VacantFacilityType[] = [
       'CHECKPOINT',
@@ -1627,8 +1706,9 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
     );
   }
 
-  // 8. 町の武器・防具屋 / 魔法と道具のお店（市販品のみ・レア装備はドロップ/宝箱/カジノ案内）
+  // 8. 町の武器・防具屋 / 魔法と道具のお店（CPU単体行動時は非表示）
   if (state.phase === 'EQUIPMENT_SHOP' && state.pendingEquipShopType) {
+    if (!isMyTurn && current?.isCpu) return null;
     const isArmory = state.pendingEquipShopType === 'ARMORY';
     const curPower = calculateCombatPower(current);
     const curWeapon = current.weaponId ? ITEM_BY_ID[current.weaponId]?.name : 'なし';

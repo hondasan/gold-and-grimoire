@@ -250,6 +250,151 @@ export const WEAPONS: WeaponItem[] = [
     tier: 3,
     effect: 'TRIPLE_BREAKER',
   },
+  // 非売品レア武器 12種追加
+  {
+    id: 'w_swift_rapier',
+    kind: 'WEAPON',
+    name: 'しっぷうのレイピア',
+    flavor: '風のように素早い細剣。先攻を取りやすく1ターン目の与ダメージが+25%上がる。',
+    price: 1240,
+    atBonus: 14,
+    mgBonus: 3,
+    spBonus: 11,
+    tier: 2,
+    effect: 'FIRST_STRIKE',
+  },
+  {
+    id: 'w_scholar_blade',
+    kind: 'WEAPON',
+    name: 'しゅぎょうの剣',
+    flavor: '持つ者の成長を促す不思議な剣。バトル勝利時の獲得EXPが1.5倍になる。',
+    price: 1260,
+    atBonus: 15,
+    mgBonus: 8,
+    spBonus: 5,
+    tier: 2,
+    effect: 'EXP_BOOST',
+  },
+  {
+    id: 'w_twin_chakram',
+    kind: 'WEAPON',
+    name: 'そうじんのチャクラム',
+    flavor: '手元に戻る双刃の輪。物理攻撃が命中したとき+35%の追撃が発生する。',
+    price: 1320,
+    atBonus: 14,
+    mgBonus: 5,
+    spBonus: 8,
+    tier: 2,
+    effect: 'DOUBLE_STRIKE',
+  },
+  {
+    id: 'w_breaker_axe',
+    kind: 'WEAPON',
+    name: 'まじんのオノ',
+    flavor: '重厚な破壊の斧。相手のカウンターをへし折って反撃ダメージを60%軽減する。',
+    price: 1380,
+    atBonus: 19,
+    mgBonus: 0,
+    spBonus: 2,
+    tier: 2,
+    effect: 'COUNTER_BREAKER',
+  },
+  {
+    id: 'w_crimson_katana',
+    kind: 'WEAPON',
+    name: 'ようとうムラマサ',
+    flavor: '鋭い妖気をまとう名刀。必殺とくぎの威力が+30%強化される。',
+    price: 2180,
+    atBonus: 28,
+    mgBonus: 6,
+    spBonus: 10,
+    tier: 3,
+    effect: 'SPECIAL_BOOST',
+  },
+  {
+    id: 'w_golden_halberd',
+    kind: 'WEAPON',
+    name: '黄金のハルバード',
+    flavor: '黄金に輝く豪奢な戦斧槍。所持金が多いほど与ダメージが最大+35%伸びる。',
+    price: 2280,
+    atBonus: 25,
+    mgBonus: 8,
+    spBonus: 7,
+    tier: 3,
+    effect: 'WEALTH_BLADE',
+  },
+  {
+    id: 'w_storm_claws',
+    kind: 'WEAPON',
+    name: 'らいじんのツメ',
+    flavor: '雷の如き連撃を叩き込む神速の爪。物理ヒット時に+35%の追撃が入る。',
+    price: 2320,
+    atBonus: 24,
+    mgBonus: 7,
+    spBonus: 15,
+    tier: 3,
+    effect: 'DOUBLE_STRIKE',
+  },
+  {
+    id: 'w_metal_slayer_blade',
+    kind: 'WEAPON',
+    name: 'はぐれメタルの剣',
+    flavor: '秘伝の鍛造で生まれた銀閃の剣。バトル勝利時の獲得EXPが1.5倍になる。',
+    price: 2380,
+    atBonus: 26,
+    mgBonus: 10,
+    spBonus: 14,
+    tier: 3,
+    effect: 'EXP_BOOST',
+  },
+  {
+    id: 'w_chrono_scythe',
+    kind: 'WEAPON',
+    name: 'じくうの大鎌',
+    flavor: '時を断ち先手を奪う究極の大鎌。先攻判定SP+25%＆初撃ダメージ+25%。',
+    price: 2580,
+    atBonus: 28,
+    mgBonus: 20,
+    spBonus: 14,
+    tier: 3,
+    effect: 'FIRST_STRIKE',
+  },
+  {
+    id: 'w_titan_hammer',
+    kind: 'WEAPON',
+    name: 'ギガントハンマー',
+    flavor: '大地をも砕く巨神の槌。必殺で相手のカウンターを粉砕し反撃を大幅軽減！',
+    price: 2680,
+    atBonus: 34,
+    mgBonus: 4,
+    spBonus: 4,
+    tier: 3,
+    effect: 'COUNTER_BREAKER',
+  },
+  {
+    id: 'w_dragon_emperor_sword',
+    kind: 'WEAPON',
+    name: 'りゅうおうの魔剣',
+    flavor: '竜王の闘気を封じた覇剣。必殺とくぎの威力が+30%跳ね上がる！',
+    price: 2750,
+    atBonus: 32,
+    mgBonus: 18,
+    spBonus: 10,
+    tier: 3,
+    effect: 'SPECIAL_BOOST',
+  },
+  {
+    id: 'w_billionaire_scepter',
+    kind: 'WEAPON',
+    name: '億万長者の王笏',
+    flavor: '財力そのものを力に変える至宝の王笏。所持金に応じ全攻撃が最大+35%強化！',
+    price: 2900,
+    atBonus: 26,
+    mgBonus: 28,
+    spBonus: 11,
+    tier: 3,
+    effect: 'WEALTH_BLADE',
+  },
 ];
 
 export const ARMORS: ArmorItem[] = [
@@ -923,6 +1068,18 @@ export function getEquipmentSpecialBadge(item: EquipmentOrSpell): string | null 
         return 'ピンチで威力+60%';
       case 'TRIPLE_BREAKER':
         return '貫通+会心+回復';
+      case 'DOUBLE_STRIKE':
+        return '2回攻撃(+35%)';
+      case 'SPECIAL_BOOST':
+        return '必殺威力+30%';
+      case 'COUNTER_BREAKER':
+        return 'カウンター破り';
+      case 'FIRST_STRIKE':
+        return '先制&初撃+25%';
+      case 'EXP_BOOST':
+        return '勝利EXP+50%';
+      case 'WEALTH_BLADE':
+        return '所持金で最大+35%';
       default:
         return null;
     }

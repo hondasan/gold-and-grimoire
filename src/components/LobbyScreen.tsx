@@ -23,6 +23,7 @@ interface LobbyScreenProps {
   onCreateOnlineRoom: (settings: LobbySettings, slots: LobbyPlayerSlot[]) => void;
   onUpdateOnlineRoom: (settings: LobbySettings, slots: LobbyPlayerSlot[]) => void;
   onStartOnlineGame: () => void;
+  onUpdateClientProfile?: (name: string, characterId: string, jobId: JobId) => void;
   onJoinOnlineRoom: (
     roomId: string,
     name: string,
@@ -57,74 +58,103 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onCreateOnlineRoom,
   onUpdateOnlineRoom,
   onStartOnlineGame,
+  onUpdateClientProfile,
   onJoinOnlineRoom,
   onResumeSnapshot,
   onDiscardSnapshot,
   onCancelOnline,
 }) => {
-  const [tab, setTab] = useState<'LOCAL' | 'HOST' | 'JOIN'>(
-    initialRoomCodeFromUrl ? 'JOIN' : 'LOCAL',
+  const [tab, setTab] = useState<'LOCAL' | 'HOST' | 'JOIN'>(() =>
+    roomStatus?.mode === 'HOST'
+      ? 'HOST'
+      : roomStatus?.mode === 'CLIENT'
+        ? 'JOIN'
+        : initialRoomCodeFromUrl
+          ? 'JOIN'
+          : 'LOCAL',
   );
-  const [joinCode, setJoinCode] = useState(initialRoomCodeFromUrl ?? '');
+  const [joinCode, setJoinCode] = useState(
+    () => roomStatus?.roomId ?? initialRoomCodeFromUrl ?? '',
+  );
   const [copied, setCopied] = useState(false);
 
-  const [settings, setSettings] = useState<LobbySettings>({
-    mapId: MAPS[0].id,
-    victoryMode: 'TARGET_NET_WORTH',
-    targetNetWorth: MAPS[0].recommendedTargetWorth.STANDARD,
-    turnLimit: 50,
-    bankruptcyMode: 'REVIVE',
-    turnTimerSeconds: 0,
-  });
+  const [settings, setSettings] = useState<LobbySettings>(
+    () =>
+      roomStatus?.settings ?? {
+        mapId: MAPS[0].id,
+        victoryMode: 'TARGET_NET_WORTH',
+        targetNetWorth: MAPS[0].recommendedTargetWorth.STANDARD,
+        turnLimit: 50,
+        bankruptcyMode: 'REVIVE',
+        turnTimerSeconds: 0,
+      },
+  );
 
-  const [slots, setSlots] = useState<LobbyPlayerSlot[]>([
-    {
-      slotIndex: 0,
-      name: 'プレイヤー1',
-      isCpu: false,
-      cpuDifficulty: 'NORMAL',
-      cpuPersonality: 'BALANCED',
-      characterId: CHARACTERS[0].id,
-      jobId: 'WARRIOR',
-      reconnectToken: `tok_${Math.random().toString(36).slice(2, 10)}`,
-    },
-    {
-      slotIndex: 1,
-      name: `${CHARACTERS[1].name}(CPU)`,
-      isCpu: true,
-      cpuDifficulty: 'NORMAL',
-      cpuPersonality: 'INVESTOR',
-      characterId: CHARACTERS[1].id,
-      jobId: 'PRIEST',
-      reconnectToken: 'cpu_2',
-    },
-    {
-      slotIndex: 2,
-      name: `${CHARACTERS[2].name}(CPU)`,
-      isCpu: true,
-      cpuDifficulty: 'NORMAL',
-      cpuPersonality: 'FIGHTER',
-      characterId: CHARACTERS[2].id,
-      jobId: 'MAGE',
-      reconnectToken: 'cpu_3',
-    },
-    {
-      slotIndex: 3,
-      name: `${CHARACTERS[5].name}(CPU)`,
-      isCpu: true,
-      cpuDifficulty: 'NORMAL',
-      cpuPersonality: 'TRICKSTER',
-      characterId: CHARACTERS[5].id,
-      jobId: 'THIEF',
-      reconnectToken: 'cpu_4',
-    },
-  ]);
+  const [slots, setSlots] = useState<LobbyPlayerSlot[]>(() =>
+    roomStatus && roomStatus.members.length > 0
+      ? roomStatus.members
+      : [
+          {
+            slotIndex: 0,
+            name: 'プレイヤー1',
+            isCpu: false,
+            cpuDifficulty: 'NORMAL',
+            cpuPersonality: 'BALANCED',
+            characterId: CHARACTERS[0].id,
+            jobId: 'WARRIOR',
+            reconnectToken: `tok_${Math.random().toString(36).slice(2, 10)}`,
+          },
+          {
+            slotIndex: 1,
+            name: `${CHARACTERS[1].name}(CPU)`,
+            isCpu: true,
+            cpuDifficulty: 'NORMAL',
+            cpuPersonality: 'INVESTOR',
+            characterId: CHARACTERS[1].id,
+            jobId: 'PRIEST',
+            reconnectToken: 'cpu_2',
+          },
+          {
+            slotIndex: 2,
+            name: `${CHARACTERS[2].name}(CPU)`,
+            isCpu: true,
+            cpuDifficulty: 'NORMAL',
+            cpuPersonality: 'FIGHTER',
+            characterId: CHARACTERS[2].id,
+            jobId: 'MAGE',
+            reconnectToken: 'cpu_3',
+          },
+          {
+            slotIndex: 3,
+            name: `${CHARACTERS[5].name}(CPU)`,
+            isCpu: true,
+            cpuDifficulty: 'NORMAL',
+            cpuPersonality: 'TRICKSTER',
+            characterId: CHARACTERS[5].id,
+            jobId: 'THIEF',
+            reconnectToken: 'cpu_4',
+          },
+        ],
+  );
 
   const displayedMembers =
     roomStatus && roomStatus.members.length > 0 ? roomStatus.members : slots;
 
   const displayedSettings =
     roomStatus?.mode === 'CLIENT' ? roomStatus.settings : settings;
+
+  const isClientConnected = Boolean(
+    roomStatus?.mode === 'CLIENT' && roomStatus.myPlayerId,
+  );
+  const mySlotIdx =
+    isClientConnected && roomStatus?.myPlayerId
+      ? Math.max(0, Number(roomStatus.myPlayerId.replace(/^p/, '')) - 1)
+      : 0;
+  const mySlot =
+    (isClientConnected ? displayedMembers[mySlotIdx] : undefined) ?? slots[0];
+  const isProfileReadOnly = Boolean(
+    roomStatus?.mode === 'CLIENT' && !roomStatus.myPlayerId,
+  );
 
   const currentMap = MAP_BY_ID[displayedSettings.mapId] ?? MAPS[0];
 
@@ -150,6 +180,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   const updateSlot = (idx: number, patch: Partial<LobbyPlayerSlot>) => {
+    if (isClientConnected && idx === mySlotIdx) {
+      const merged = { ...mySlot, ...patch };
+      setSlots((prev) =>
+        prev.map((s, i) => (i === 0 ? { ...s, ...patch } : s)),
+      );
+      onUpdateClientProfile?.(merged.name, merged.characterId, merged.jobId);
+      return;
+    }
     const base = roomStatus?.mode === 'HOST' ? displayedMembers : slots;
     if (
       roomStatus?.mode === 'HOST' &&
@@ -358,9 +396,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <input
                   type="text"
                   maxLength={14}
-                  value={slots[0].name}
-                  onChange={(e) => updateSlot(0, { name: e.target.value })}
-                  disabled={Boolean(roomStatus?.mode === 'CLIENT')}
+                  value={mySlot.name}
+                  onChange={(e) => updateSlot(mySlotIdx, { name: e.target.value })}
+                  disabled={isProfileReadOnly}
                   className="mt-1 w-full px-3 py-2 rounded-xl border border-white/40 bg-slate-900 text-white text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
               </label>
@@ -369,13 +407,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <div className="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {BASIC_JOBS.map((jid) => {
                     const j = JOBS[jid];
-                    const active = slots[0].jobId === jid;
+                    const active = mySlot.jobId === jid;
                     return (
                       <button
                         key={jid}
                         type="button"
-                        disabled={Boolean(roomStatus?.mode === 'CLIENT')}
-                        onClick={() => updateSlot(0, { jobId: jid })}
+                        disabled={isProfileReadOnly}
+                        onClick={() => updateSlot(mySlotIdx, { jobId: jid })}
                         className={`dq-cmd px-2 py-1.5 rounded-xl border text-left text-xs transition ${
                           active
                             ? 'bg-amber-400 text-slate-950 border-white font-black'
@@ -396,27 +434,27 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </div>
             </div>
 
-            {/* 8体ドット絵グリッド（職業連動・重複不可） */}
+            {/* 全キャラクター ドット絵グリッド（職業連動・重複不可） */}
             <div>
               <div className="text-xs font-bold text-slate-300 mb-1.5">
-                キャラクター（8体から選択・職業でドット絵衣装が変化！）
+                キャラクター（{CHARACTERS.length}体から選択・職業でドット絵衣装が変化！）
               </div>
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
                 {CHARACTERS.map((c) => {
-                  const selected = slots[0].characterId === c.id;
+                  const selected = mySlot.characterId === c.id;
                   const usedByIdx =
                     tab === 'JOIN' && !roomStatus
                       ? -1
                       : displayedMembers.findIndex(
-                          (m, idx) => idx !== 0 && m.characterId === c.id,
+                          (m, idx) => idx !== mySlotIdx && m.characterId === c.id,
                         );
                   const taken = usedByIdx >= 0;
                   return (
                     <button
                       key={c.id}
                       type="button"
-                      disabled={Boolean(roomStatus?.mode === 'CLIENT') || taken}
-                      onClick={() => updateSlot(0, { characterId: c.id })}
+                      disabled={isProfileReadOnly || taken}
+                      onClick={() => updateSlot(mySlotIdx, { characterId: c.id })}
                       className={`relative flex flex-col items-center p-1.5 rounded-xl border-2 transition ${
                         selected
                           ? 'border-amber-400 bg-amber-400/20 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.4)]'
@@ -427,8 +465,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     >
                       <CharPortrait
                         characterId={c.id}
-                        jobId={slots[0].jobId}
-                        playerColor={PLAYER_COLORS[0]}
+                        jobId={mySlot.jobId}
+                        playerColor={PLAYER_COLORS[mySlotIdx % PLAYER_COLORS.length]}
                         size="sm"
                       />
                       <span className="font-dq text-[10px] font-black mt-1 truncate w-full text-center text-white">
@@ -445,21 +483,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </div>
               <div className="mt-2 bg-slate-900 rounded-xl p-2.5 text-xs border border-white/35 flex items-center gap-3">
                 <CharPortrait
-                  characterId={slots[0].characterId}
-                  jobId={slots[0].jobId}
-                  playerColor={PLAYER_COLORS[0]}
+                  characterId={mySlot.characterId}
+                  jobId={mySlot.jobId}
+                  playerColor={PLAYER_COLORS[mySlotIdx % PLAYER_COLORS.length]}
                   animated
                   size="md"
                 />
                 <div>
                   <div className="font-dq font-black text-sm text-amber-300">
-                    {CHARACTERS.find((c) => c.id === slots[0].characterId)?.name}
+                    {CHARACTERS.find((c) => c.id === mySlot.characterId)?.name}
                     <span className="ml-2 text-xs font-bold text-sky-300">
-                      [{JOBS[slots[0].jobId].name}] {CHARACTERS.find((c) => c.id === slots[0].characterId)?.subtitle}
+                      [{JOBS[mySlot.jobId].name}] {CHARACTERS.find((c) => c.id === mySlot.characterId)?.subtitle}
                     </span>
                   </div>
                   <p className="text-slate-300 mt-0.5">
-                    {CHARACTERS.find((c) => c.id === slots[0].characterId)?.description}
+                    {CHARACTERS.find((c) => c.id === mySlot.characterId)?.description}
                   </p>
                 </div>
               </div>
@@ -472,8 +510,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   対戦メンバー（4人・CPUキャラも変更可能）
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {displayedMembers.slice(1).map((m, i) => {
-                    const idx = i + 1;
+                  {displayedMembers
+                    .map((m, idx) => ({ m, idx }))
+                    .filter(({ idx }) => idx !== mySlotIdx)
+                    .map(({ m, idx }) => {
                     const usedByOthers = new Set(
                       displayedMembers
                         .filter((_, oIdx) => oIdx !== idx)

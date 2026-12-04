@@ -56,13 +56,16 @@ import { pickOne, randInt } from './rng';
 import {
   acceptDarkLordContract,
   changePlayerJob,
+  createInitialMatchStats,
   expForNextLevel,
   getEffectiveStats,
   grantExpAndLevelUp,
   previewEquipmentPurchase,
+  recordNetWorthSnapshot,
   rollRandomTreasure,
   shouldOfferDarkLord,
   unlockAndTransformSecretJob,
+  updatePlayerMatchStats,
   useFieldItem,
   useFieldSpell,
 } from './rpg';
@@ -113,12 +116,14 @@ export function createInitialGameState(
   settings: LobbySettings,
   slots: LobbyPlayerSlot[],
   seed: number = Date.now(),
+  options?: { randomizeTurnOrder?: boolean },
 ): GameState {
   const mapDef = MAP_BY_ID[settings.mapId];
   if (!mapDef) {
     throw new Error(`Unknown mapId: ${settings.mapId}`);
   }
 
+  let rng = seed | 0 || 1234567;
   const bankTile = mapDef.tiles.find((t) => t.type === 'BANK') ?? mapDef.tiles[0];
   const tiles: Record<string, TileState> = {};
   const tileOrder: string[] = [];
@@ -201,10 +206,22 @@ export function createInitialGameState(
     };
   });
 
+  if (options?.randomizeTurnOrder !== false && players.length > 1) {
+    for (let i = players.length - 1; i > 0; i--) {
+      const r = randInt(rng, 0, i);
+      rng = r.nextState;
+      const tmp = players[i];
+      players[i] = players[r.value];
+      players[r.value] = tmp;
+    }
+  }
+
+  const orderSummary = players.map((p, idx) => `${idx + 1}.${p.name}`).join(' → ');
+
   const initial: GameState = {
     version: 3,
     seq: 1,
-    rngState: seed | 0 || 1234567,
+    rngState: rng,
     settings,
     mapId: mapDef.id,
     mapName: mapDef.name,
@@ -220,8 +237,8 @@ export function createInitialGameState(
     tileOrder,
     areas,
     areaOrder,
-    logs: [`「${mapDef.name}」でゲームスタート！ まずはサイコロを振ろう！`],
-    lastBannerText: `${players[0].name} のターン！ サイコロを振ろう`,
+    logs: [`「${mapDef.name}」でゲームスタート！ 行動順: ${orderSummary}`],
+    lastBannerText: `${players[0].name} が1番手！ サイコロを振ろう`,
     rolledDice: null,
     stepMove: null,
     bankPass: null,
@@ -242,6 +259,13 @@ export function createInitialGameState(
     auctionQueue: [],
     darkLordOfferPlayerId: null,
     winnerId: null,
+    matchStats: createInitialMatchStats(players),
+    netWorthHistory: [
+      {
+        turn: 1,
+        worthByPlayerId: Object.fromEntries(players.map((p) => [p.id, p.cash])),
+      },
+    ],
   };
 
   return {
@@ -296,9 +320,16 @@ function chargeOrLiquidate(
       if (creditorId && p.id === creditorId) return { ...p, cash: p.cash + amount };
       return p;
     });
+    let nextState: GameState = { ...state, players: nextPlayers };
+    if (creditorId && creditorId !== payerId) {
+      nextState = updatePlayerMatchStats(nextState, creditorId, (s) => ({
+        ...s,
+        maxFeeCollected: Math.max(s.maxFeeCollected, amount),
+      }));
+    }
     return {
       paid: true,
-      state: { ...state, players: nextPlayers },
+      state: nextState,
     };
   }
 
@@ -389,12 +420,12 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
       accentColor: '#f59e0b',
       isCutin: true,
     });
-    return {
+    return recordNetWorthSnapshot({
       ...state,
       phase: 'GAME_OVER',
       winnerId: winId,
       lastBannerText: `🏆 ${alive[0]?.name ?? ''} の優勝！！`,
-    };
+    });
   }
 
   const prevPlayer = getCurrentPlayer(state);
@@ -478,14 +509,14 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
           accentColor: '#f59e0b',
           isCutin: true,
         });
-        return {
+        return recordNetWorthSnapshot({
           ...tempState,
           turn: state.settings.turnLimit,
           phase: 'GAME_OVER',
           winnerId: winner.id,
           lastBannerText: `🏆 規定ターン終了！ ${winner.name} の優勝！`,
           logs: [...logs, `規定ターン到達！ ${winner.name}が総資産1位で優勝した！`],
-        };
+        });
       }
     }
 
@@ -612,6 +643,9 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
 
   if (cursedChanged || roundAdvanced) {
     nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
+  }
+  if (roundAdvanced) {
+    nextState = recordNetWorthSnapshot(nextState);
   }
 
   if (shouldOfferDarkLord(nextState, activeP.id)) {
@@ -1682,7 +1716,7 @@ export function reduceGameState(
               isCutin: true,
             });
             return {
-              state: {
+              state: recordNetWorthSnapshot({
                 ...nextState,
                 seq: state.seq + 1,
                 stepMove: null,
@@ -1693,7 +1727,7 @@ export function reduceGameState(
                   ...nextState.logs,
                   `【勝利！】${currentPlayer.name}が目標資産(${nextState.settings.targetNetWorth.toLocaleString()}G)を達成し銀行へ帰還！`,
                 ],
-              },
+              }),
               events,
             };
           }
@@ -1880,6 +1914,10 @@ export function reduceGameState(
       updated = { ...updated, areas: recalculateAllAreas(updated) };
       checkAndEmitMonopoly(updated, tile.areaId, currentPlayer.id, events);
       updated = grantExpAndLevelUp(updated, currentPlayer.id, 20, events);
+      updated = updatePlayerMatchStats(updated, currentPlayer.id, (s) => ({
+        ...s,
+        shopsBought: s.shopsBought + 1,
+      }));
       return { state: { ...updated, phase: 'TURN_END', seq: state.seq + 1 }, events };
     }
 
@@ -2022,6 +2060,10 @@ export function reduceGameState(
       };
       updatedState = { ...updatedState, areas: recalculateAllAreas(updatedState) };
       checkAndEmitMonopoly(updatedState, tile.areaId, currentPlayer.id, events);
+      updatedState = updatePlayerMatchStats(updatedState, currentPlayer.id, (s) => ({
+        ...s,
+        shopsBought: s.shopsBought + 1,
+      }));
       return { state: { ...updatedState, phase: 'TURN_END', seq: state.seq + 1 }, events };
     }
 
@@ -2886,6 +2928,12 @@ export function reduceGameState(
           ...nextState.logs,
           `${payer.name}は資金を捻出し、${liq.owedAmount}G を完済した！`,
         ];
+        if (liq.creditorId && liq.creditorId !== payer.id) {
+          nextState = updatePlayerMatchStats(nextState, liq.creditorId, (s) => ({
+            ...s,
+            maxFeeCollected: Math.max(s.maxFeeCollected, liq.owedAmount),
+          }));
+        }
         if (liq.sourceAreaId) {
           nextState = distributeDividends(nextState, liq.sourceAreaId, liq.owedAmount, events);
         }

@@ -7,27 +7,37 @@ import { previewEquipmentPurchase } from '../../engine/rpg';
 import { GameAction, GameState, NegotiationOffer } from '../../types/game';
 import { CharPortrait } from '../CharPortrait';
 import { CharacterPixelSprite } from '../PixelSprites';
+import { ResultStatsView } from '../ResultStatsView';
 import { CasinoModal } from './CasinoModal';
 
 interface SpecialModalsProps {
   state: GameState;
   controlledPlayerIds: string[];
+  roomMode: 'LOCAL' | 'HOST' | 'CLIENT';
+  roomId?: string | null;
   showNegotiationBuilder: boolean;
   onCloseNegotiationBuilder: () => void;
   onDispatch: (action: GameAction) => void;
+  onRematch?: () => void;
+  onReturnToRoomLobby?: () => void;
   onReturnToLobby: () => void;
 }
 
 export const SpecialModals: React.FC<SpecialModalsProps> = ({
   state,
   controlledPlayerIds,
+  roomMode,
+  roomId,
   showNegotiationBuilder,
   onCloseNegotiationBuilder,
   onDispatch,
+  onRematch,
+  onReturnToRoomLobby,
   onReturnToLobby,
 }) => {
   const current = state.players[state.currentPlayerIndex];
   const isMyTurn = controlledPlayerIds.includes(current?.id);
+  const [resultTab, setResultTab] = useState<'RANKING' | 'STATS'>('RANKING');
 
   const [targetId, setTargetId] = useState<string>(
     state.players.find((p) => p.id !== current?.id && !p.isEliminated)?.id ?? 'p2',
@@ -182,12 +192,13 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 2. 交渉受信モーダル
+  // 2. 交渉受信モーダル（CPU同士なら非表示）
   if (state.phase === 'NEGOTIATION' && state.negotiation) {
     const off = state.negotiation;
     const fromP = state.players.find((p) => p.id === off.fromPlayerId)!;
     const toP = state.players.find((p) => p.id === off.toPlayerId)!;
     const canRespond = controlledPlayerIds.includes(toP.id);
+    if (!canRespond && fromP.isCpu && toP.isCpu) return null;
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
@@ -242,10 +253,11 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 3. 最下位「漆黒の契約」モーダル（メリット＆悪魔の代償を対比明示）
+  // 3. 最下位「漆黒の契約」モーダル（CPU単体行動時は非表示）
   if (state.phase === 'DARK_LORD_OFFER' && state.darkLordOfferPlayerId) {
     const target = state.players.find((p) => p.id === state.darkLordOfferPlayerId)!;
     const canAct = controlledPlayerIds.includes(target.id);
+    if (!canAct && target.isCpu) return null;
     const tribute = Math.max(0, Math.floor(target.cash * 0.3));
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
@@ -310,11 +322,12 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 4-B. ランダム宝箱オープンモーダル
+  // 4-B. ランダム宝箱オープンモーダル（CPU単体行動時は非表示）
   if (state.phase === 'TREASURE_EVENT' && state.treasure) {
     const tr = state.treasure;
     const opener = state.players.find((p) => p.id === tr.playerId)!;
     const canAct = controlledPlayerIds.includes(opener.id);
+    if (!canAct && opener.isCpu) return null;
     const item = tr.itemId ? ITEM_BY_ID[tr.itemId] : null;
     const rarity = item ? getItemRarity(item) : null;
     const spBadge = item ? getEquipmentSpecialBadge(item) : null;
@@ -459,8 +472,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 4. チャンスカードモーダル
+  // 4. チャンスカードモーダル（CPU単体行動時は非表示）
   if (state.phase === 'CHANCE_EVENT' && state.pendingChanceCard) {
+    if (!isMyTurn && current.isCpu) return null;
     const card = state.pendingChanceCard;
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
@@ -490,8 +504,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 5. カジノモーダル（豪華4種＋観戦同期対応）
+  // 5. カジノモーダル（CPU単体行動時は非表示）
   if (state.phase === 'CASINO' && state.casino) {
+    if (!isMyTurn && current.isCpu) return null;
     return (
       <CasinoModal
         state={state}
@@ -501,11 +516,12 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 6. 資金不足清算モーダル（ドラクエ風＋株1株単位売却＋全装備対応＋資産残存ロック）
+  // 6. 資金不足清算モーダル（CPU単体行動時は非表示）
   if (state.phase === 'LIQUIDATION' && state.liquidation) {
     const liq = state.liquidation;
     const payer = state.players.find((p) => p.id === liq.playerId)!;
     const canAct = controlledPlayerIds.includes(payer.id);
+    if (!canAct && payer.isCpu) return null;
     const short = Math.max(0, liq.owedAmount - payer.cash);
     const heldAreas = state.areaOrder.filter((aid) => (payer.stocks[aid] ?? 0) > 0);
     const ownShops = state.tileOrder.filter((tid) => state.tiles[tid].ownerId === payer.id);
@@ -836,13 +852,17 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 7. 競売（オークション）モーダル（ドラクエ風）
+  // 7. 競売（オークション）モーダル（人間に誰も入札権がない場合は非表示）
   if (state.phase === 'AUCTION' && state.auction) {
     const auc = state.auction;
     const tile = state.tiles[auc.tileId];
     const bidderId = auc.turnOrder[auc.currentBidderIndex];
     const bidder = state.players.find((p) => p.id === bidderId)!;
     const canBid = controlledPlayerIds.includes(bidder.id);
+    const anyHumanStillInAuction = auc.turnOrder.some(
+      (id) => !auc.passedPlayerIds.includes(id) && controlledPlayerIds.includes(id),
+    );
+    if (!canBid && !anyHumanStillInAuction) return null;
     const minNext = auc.highestBidderId ? auc.currentBid + 50 : auc.startingBid;
 
     return (
@@ -927,61 +947,164 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
       });
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-xl w-full p-6 space-y-4">
-          <div className="text-center">
-            <Crown className="w-12 h-12 text-amber-400 mx-auto" />
-            <h2 className="font-dq text-2xl font-black text-amber-300 mt-1">
+      <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[92vh] flex flex-col">
+          <div className="text-center shrink-0">
+            <Crown className="w-11 h-11 text-amber-400 mx-auto" />
+            <h2 className="font-dq text-xl sm:text-2xl font-black text-amber-300 mt-1">
               優勝：{rankings[0].player.name}！！
             </h2>
             <p className="font-dq text-xs text-slate-300">
               マップ: {state.mapName} / 全{state.turn}ターン
+              {roomId ? ` / ROOM: ${roomId}` : ''}
             </p>
           </div>
 
-          <div className="space-y-2">
-            {rankings.map((r, idx) => (
-              <div
-                key={r.player.id}
-                className={`p-3 rounded-xl border-2 flex items-center gap-3 ${
-                  idx === 0
-                    ? 'border-amber-400 bg-amber-400/15'
-                    : 'border-white/30 bg-slate-900'
-                }`}
-              >
-                <div className="text-xl font-black w-7 text-center">
-                  {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '4位'}
-                </div>
-                <CharPortrait
-                  characterId={r.player.characterId}
-                  jobId={r.player.jobId}
-                  playerColor={r.player.color}
-                  size="sm"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="font-dq font-black text-sm text-white">
-                    {r.player.name} <span className="text-amber-300 text-xs">Lv.{r.player.level}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-300">
-                    現金 {r.breakdown.cash.toLocaleString()}G / 店{' '}
-                    {r.breakdown.shops.toLocaleString()}G / 株{' '}
-                    {r.breakdown.stocks.toLocaleString()}G
-                  </div>
-                </div>
-                <div className="font-dq font-black text-base text-amber-300">
-                  {r.breakdown.total.toLocaleString()}G
-                </div>
-              </div>
-            ))}
+          {/* リザルトタブ切替 */}
+          <div className="grid grid-cols-2 gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setResultTab('RANKING')}
+              className={`dq-cmd font-dq py-2 rounded-xl text-xs font-black border-2 transition ${
+                resultTab === 'RANKING'
+                  ? 'bg-amber-400 text-slate-950 border-white shadow'
+                  : 'bg-slate-900 text-slate-200 border-white/30 hover:bg-slate-800'
+              }`}
+            >
+              🏆 最終順位・資産内訳
+            </button>
+            <button
+              type="button"
+              onClick={() => setResultTab('STATS')}
+              className={`dq-cmd font-dq py-2 rounded-xl text-xs font-black border-2 transition ${
+                resultTab === 'STATS'
+                  ? 'bg-amber-400 text-slate-950 border-white shadow'
+                  : 'bg-slate-900 text-slate-200 border-white/30 hover:bg-slate-800'
+              }`}
+            >
+              📈 資産推移グラフ・戦闘戦績
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onReturnToLobby}
-            className="dq-cmd font-dq w-full py-3.5 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white"
-          >
-            ▶ ロビーに戻る
-          </button>
+          <div className="overflow-y-auto space-y-3 pr-1 flex-1 min-h-0">
+            {resultTab === 'RANKING' ? (
+              <div className="space-y-2">
+                {rankings.map((r, idx) => {
+                  const battleWins = state.matchStats?.[r.player.id]?.battleWins ?? 0;
+                  return (
+                    <div
+                      key={r.player.id}
+                      className={`p-3 rounded-xl border-2 flex items-center gap-3 ${
+                        idx === 0
+                          ? 'border-amber-400 bg-amber-400/15'
+                          : 'border-white/30 bg-slate-900'
+                      }`}
+                    >
+                      <div className="text-xl font-black w-7 text-center shrink-0">
+                        {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : '4位'}
+                      </div>
+                      <CharPortrait
+                        characterId={r.player.characterId}
+                        jobId={r.player.jobId}
+                        playerColor={r.player.color}
+                        size="sm"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="font-dq font-black text-sm text-white flex items-center gap-1.5 flex-wrap">
+                          <span>{r.player.name}</span>
+                          <span className="text-amber-300 text-xs">Lv.{r.player.level}</span>
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px]">
+                            ⚔{battleWins}勝
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-300">
+                          現金 {r.breakdown.cash.toLocaleString()}G / 店{' '}
+                          {r.breakdown.shops.toLocaleString()}G / 株{' '}
+                          {r.breakdown.stocks.toLocaleString()}G
+                        </div>
+                      </div>
+                      <div className="font-dq font-black text-base text-amber-300 shrink-0">
+                        {r.breakdown.total.toLocaleString()}G
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <ResultStatsView state={state} />
+            )}
+          </div>
+
+          {/* 終了後アクション（オンライン同部屋継続対応） */}
+          <div className="shrink-0 pt-1 space-y-2">
+            {roomMode === 'HOST' && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {onRematch && (
+                    <button
+                      type="button"
+                      onClick={onRematch}
+                      className="dq-cmd font-dq py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm shadow-lg border-2 border-white"
+                    >
+                      ▶ 同じ設定でもう一戦！
+                    </button>
+                  )}
+                  {onReturnToRoomLobby && (
+                    <button
+                      type="button"
+                      onClick={onReturnToRoomLobby}
+                      className="dq-cmd font-dq py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-xs sm:text-sm shadow-lg border-2 border-white"
+                    >
+                      ▶ 同じ部屋で設定を変える
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={onReturnToLobby}
+                  className="font-dq w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/40 text-slate-200 font-bold text-xs"
+                >
+                  部屋を解散してトップへ戻る
+                </button>
+              </>
+            )}
+
+            {roomMode === 'CLIENT' && (
+              <>
+                <div className="font-dq text-center text-xs font-bold text-sky-200 bg-indigo-950/70 border border-sky-400/50 rounded-xl py-2.5 px-3">
+                  ⏳ ホストの次の操作を待っています…（このまま同じ部屋で連戦できます）
+                </div>
+                <button
+                  type="button"
+                  onClick={onReturnToLobby}
+                  className="font-dq w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/40 text-slate-200 font-bold text-xs"
+                >
+                  部屋を出てトップへ戻る
+                </button>
+              </>
+            )}
+
+            {roomMode === 'LOCAL' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {onRematch && (
+                  <button
+                    type="button"
+                    onClick={onRematch}
+                    className="dq-cmd font-dq py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white"
+                  >
+                    ▶ 同じ設定でもう一戦！
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onReturnToLobby}
+                  className="dq-cmd font-dq py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white"
+                >
+                  ▶ ロビーに戻る
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     );

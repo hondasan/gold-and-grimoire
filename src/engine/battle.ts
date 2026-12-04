@@ -24,6 +24,7 @@ import {
   getBattleEra,
   getEffectiveStats,
   grantExpAndLevelUp,
+  updatePlayerMatchStats,
 } from './rpg';
 
 function getCombatantStats(state: GameState, combatantId: string, battle: BattleState): PlayerStats {
@@ -115,21 +116,21 @@ export function initPvpBattle(
   const a = state.players.find((p) => p.id === attackerId)!;
   const d = state.players.find((p) => p.id === defenderId)!;
   const aSpeedMult =
-    a.jobId === 'LIQUID_METAL_SLIME'
+    (a.jobId === 'LIQUID_METAL_SLIME'
       ? 1.4
       : a.jobId === 'NINJA'
         ? 1.2
         : a.jobId === 'MARTIAL_ARTIST' || a.jobId === 'GODHAND'
           ? 1.1
-          : 1.0;
+          : 1.0) * (getWeapon(a.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
   const dSpeedMult =
-    d.jobId === 'LIQUID_METAL_SLIME'
+    (d.jobId === 'LIQUID_METAL_SLIME'
       ? 1.4
       : d.jobId === 'NINJA'
         ? 1.2
         : d.jobId === 'MARTIAL_ARTIST' || d.jobId === 'GODHAND'
           ? 1.1
-          : 1.0;
+          : 1.0) * (getWeapon(d.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
   const aSp = getEffectiveStats(a).sp * aSpeedMult;
   const dSp = getEffectiveStats(d).sp * dSpeedMult;
   const firstId = aSp >= dSp ? a.id : d.id;
@@ -201,13 +202,13 @@ export function initMonsterBattle(
 
   const player = state.players.find((p) => p.id === playerId)!;
   const pSpeedMult =
-    player.jobId === 'LIQUID_METAL_SLIME'
+    (player.jobId === 'LIQUID_METAL_SLIME'
       ? 1.4
       : player.jobId === 'NINJA'
         ? 1.2
         : player.jobId === 'MARTIAL_ARTIST' || player.jobId === 'GODHAND'
           ? 1.1
-          : 1.0;
+          : 1.0) * (getWeapon(player.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
   const pSp = getEffectiveStats(player).sp * pSpeedMult;
   const firstId = pSp >= scaledStats.sp ? player.id : monster.id;
   const secondId = firstId === player.id ? monster.id : player.id;
@@ -380,6 +381,15 @@ export function resolveBattleExchange(
         const missingRatio = 1 - Math.min(1, atkStats.hp / Math.max(1, atkStats.maxHp));
         atkJobMult *= 1 + missingRatio * 0.6;
       }
+      if (atkWeapon?.effect === 'FIRST_STRIKE' && battle.round === 1) {
+        atkJobMult *= 1.25;
+      }
+      if (atkWeapon?.effect === 'SPECIAL_BOOST' && atkCmd === 'SPECIAL') {
+        atkJobMult *= 1.3;
+      }
+      if (atkWeapon?.effect === 'WEALTH_BLADE') {
+        atkJobMult *= 1 + (Math.min(3000, Math.max(0, atkPlayer.cash)) / 3000) * 0.35;
+      }
     }
 
     if (atkWeapon?.effect === 'GAMBLE_STRIKE' && atkCmd !== 'MAGIC') {
@@ -441,9 +451,19 @@ export function resolveBattleExchange(
       );
       if (defCmd === 'COUNTER') {
         const knightBoost = defPlayer?.jobId === 'KNIGHT' ? 1.25 : 1.0;
-        dmgToAtk = Math.max(12, Math.floor(baseSpecial * 1.35 * knightBoost * counterBoost));
-        clashLabel = '⚡ 倍返しカウンター!!';
-        note = `${defName}のカウンターが必殺技を完全返り討ち！！`;
+        if (atkWeapon?.effect === 'COUNTER_BREAKER') {
+          dmgToAtk = Math.max(
+            5,
+            Math.floor(baseSpecial * 1.35 * knightBoost * counterBoost * 0.4),
+          );
+          dmgToDef = Math.max(10, Math.floor(baseSpecial * 0.65 * defJobReduce));
+          clashLabel = '🔨 カウンター粉砕!!';
+          note = `${atkName}の豪撃が${defName}のカウンターをへし折った！`;
+        } else {
+          dmgToAtk = Math.max(12, Math.floor(baseSpecial * 1.35 * knightBoost * counterBoost));
+          clashLabel = '⚡ 倍返しカウンター!!';
+          note = `${defName}のカウンターが必殺技を完全返り討ち！！`;
+        }
       } else if (defCmd === 'DEFEND') {
         dmgToDef = Math.max(12, Math.floor(baseSpecial * 1.35 * defJobReduce));
         clashLabel = '💥 ガード粉砕!!';
@@ -490,6 +510,15 @@ export function resolveBattleExchange(
       }
     }
 
+    if (
+      dmgToDef > 0 &&
+      (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL') &&
+      atkWeapon?.effect === 'DOUBLE_STRIKE'
+    ) {
+      const bonusHit = Math.max(4, Math.floor(dmgToDef * 0.35));
+      dmgToDef += bonusHit;
+      note += ` (連撃追撃 +${bonusHit}!)`;
+    }
     if (
       dmgToDef > 0 &&
       (atkWeapon?.effect === 'LIFESTEAL' || atkWeapon?.effect === 'TRIPLE_BREAKER')
@@ -721,7 +750,10 @@ export function resolveBattleExchange(
 
     if (winnerId === player.id) {
       rewardGold = battle.monster.rewardGold;
-      rewardExp = battle.monster.rewardExp;
+      rewardExp =
+        getWeapon(player.weaponId)?.effect === 'EXP_BOOST'
+          ? Math.round(battle.monster.rewardExp * 1.5)
+          : battle.monster.rewardExp;
       const mDef = MONSTERS.find((m) => m.id === battle.monster!.defId);
       let bonusText = `${rewardGold}G / ${rewardExp}EXP`;
       let droppedId: string | null = null;
@@ -858,6 +890,11 @@ export function resolveBattleExchange(
         });
       }
       nextState = grantExpAndLevelUp(nextState, player.id, rewardExp, events);
+      nextState = updatePlayerMatchStats(nextState, player.id, (s) => ({
+        ...s,
+        battleWins: s.battleWins + 1,
+        monsterWins: s.monsterWins + 1,
+      }));
     } else {
       rewardExp = 30;
       const bankId =
@@ -878,6 +915,10 @@ export function resolveBattleExchange(
         logs: [...nextState.logs, `${player.name}は「${battle.monster.name}」に敗北した…。`],
       };
       nextState = grantExpAndLevelUp(nextState, player.id, rewardExp, events);
+      nextState = updatePlayerMatchStats(nextState, player.id, (s) => ({
+        ...s,
+        battleLosses: s.battleLosses + 1,
+      }));
     }
 
     const won = winnerId === player.id;
@@ -940,10 +981,14 @@ export function resolveBattleExchange(
 
     let bountyText = '';
     let bountyCash = 0;
-    const bountyExp = loser.darkLordTurns > 0 ? 250 : 160;
+    const baseBountyExp = loser.darkLordTurns > 0 ? 250 : 160;
+    const bountyExp =
+      getWeapon(winner.weaponId)?.effect === 'EXP_BOOST'
+        ? Math.round(baseBountyExp * 1.5)
+        : baseBountyExp;
     if (loser.darkLordTurns > 0) {
       bountyCash = Math.min(1200, Math.max(300, Math.floor(loser.cash * 0.25)));
-      bountyText = `【魔王討伐懸賞金 ${bountyCash.toLocaleString()}G ＆ 250EXP 獲得！】`;
+      bountyText = `【魔王討伐懸賞金 ${bountyCash.toLocaleString()}G ＆ ${bountyExp}EXP 獲得！】`;
     }
 
     const bankId =
@@ -976,6 +1021,15 @@ export function resolveBattleExchange(
 
     nextState = grantExpAndLevelUp(nextState, winner.id, bountyExp, events);
     nextState = grantExpAndLevelUp(nextState, loser.id, 40, events);
+    nextState = updatePlayerMatchStats(nextState, winner.id, (s) => ({
+      ...s,
+      battleWins: s.battleWins + 1,
+      pvpWins: s.pvpWins + 1,
+    }));
+    nextState = updatePlayerMatchStats(nextState, loser.id, (s) => ({
+      ...s,
+      battleLosses: s.battleLosses + 1,
+    }));
 
     events.push({
       id: `evt_${state.seq}_pvp_end`,

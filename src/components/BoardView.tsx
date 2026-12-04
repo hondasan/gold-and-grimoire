@@ -274,22 +274,22 @@ export const BoardView: React.FC<BoardViewProps> = ({
     setAutoFollow(shouldFollow);
   }, [state.mapId, isLargeMap]);
 
-  // スマホ自動追従カメラ（手番キャラが変わったり1マス進むたびに滑らか追従）
+  // 自動追従カメラ（人間プレイヤーの手番・移動時のみ追従し、CPU番では勝手に視点を引き戻さない）
   useEffect(() => {
-    if (!autoFollow || !currentPlayer) return;
+    if (!autoFollow || !currentPlayer || currentPlayer.isCpu) return;
     focusPlayerCamera(currentPlayer.positionTileId, true);
-  }, [autoFollow, currentPlayer?.id, currentPlayer?.positionTileId, W, H]);
+  }, [autoFollow, currentPlayer?.id, currentPlayer?.isCpu, currentPlayer?.positionTileId, W, H]);
 
   // PC時や追従OFF時はリサイズに合わせて全体フィット
   useEffect(() => {
     if (!autoFollow) {
       fitBoard();
-    } else if (currentPlayer) {
+    } else if (currentPlayer && !currentPlayer.isCpu) {
       focusPlayerCamera(currentPlayer.positionTileId, true);
     }
     const onResize = () => {
       if (!autoFollow) fitBoard();
-      else if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+      else if (currentPlayer && !currentPlayer.isCpu) focusPlayerCamera(currentPlayer.positionTileId, true);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);

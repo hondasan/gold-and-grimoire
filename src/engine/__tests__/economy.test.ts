@@ -65,7 +65,7 @@ function makeTestState() {
       reconnectToken: 't4',
     },
   ];
-  return createInitialGameState(settings, slots, 42);
+  return createInitialGameState(settings, slots, 42, { randomizeTurnOrder: false });
 }
 
 describe('Economy & Stock System', () => {

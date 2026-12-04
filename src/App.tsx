@@ -79,8 +79,29 @@ export function App() {
   } | null>(null);
 
   const transportRef = useRef<GameTransport | null>(null);
+  const lastLocalConfigRef = useRef<{
+    settings: LobbySettings;
+    slots: LobbyPlayerSlot[];
+  } | null>(null);
   const cutinTimerRef = useRef<number | null>(null);
   const levelUpTimerRef = useRef<number | null>(null);
+
+  const resetInGameOverlays = () => {
+    setShowStockBoard(false);
+    setShowStockSellModal(false);
+    setShowMagicItemModal(false);
+    setShowNegotiationBuilder(false);
+    setShowHelpGuide(false);
+    setInspectedPlayerId(null);
+    setTileSelectPrompt(null);
+    setDiceTrigger(null);
+    setFloatingPopups([]);
+    setLevelUpBannerInfo(null);
+    setCutinEvent(null);
+    setHoveredAreaId(null);
+    setPinnedAreaId(null);
+    setShowLogs(false);
+  };
 
   const cleanupTransport = () => {
     transportRef.current?.destroy();
@@ -103,13 +124,17 @@ export function App() {
     const diceEv = events.find((e) => e.type === 'DICE_ROLLED');
     if (diceEv && nextState.rolledDice) {
       const actor = nextState.players.find((p) => p.id === diceEv.actorId);
-      setDiceTrigger({
-        key: `${nextState.seq}_${diceEv.id}`,
-        rolls: nextState.rolledDice,
-        playerName: actor?.name ?? '',
-        playerColor: actor?.color ?? '#3b82f6',
-        isDarkLord: (actor?.darkLordTurns ?? 0) > 0,
-      });
+      const isViewingModal =
+        showStockBoard || Boolean(inspectedPlayerId) || showHelpGuide;
+      if (!(actor?.isCpu && isViewingModal)) {
+        setDiceTrigger({
+          key: `${nextState.seq}_${diceEv.id}`,
+          rolls: nextState.rolledDice,
+          playerName: actor?.name ?? '',
+          playerColor: actor?.color ?? '#3b82f6',
+          isDarkLord: (actor?.darkLordTurns ?? 0) > 0,
+        });
+      }
     }
 
     const pops: FloatingPopup[] = events
@@ -141,7 +166,9 @@ export function App() {
     }
 
     const big = [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
-    if (big && nextState.phase !== 'BATTLE' && nextState.phase !== 'PVP_REWARD') {
+    const isViewingModal =
+      showStockBoard || Boolean(inspectedPlayerId) || showHelpGuide;
+    if (big && nextState.phase !== 'BATTLE' && nextState.phase !== 'PVP_REWARD' && !isViewingModal) {
       setCutinEvent(big);
       if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
       const isCelebration =
@@ -171,11 +198,18 @@ export function App() {
       handleEvents(nextState, events);
     },
     onStamp: handleStamp,
+    onReturnToRoomLobby: () => {
+      setGameState(null);
+      resetInGameOverlays();
+      setSavedSnapshot(loadSavedHostSnapshot());
+    },
   };
 
   const startLocal = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
     cleanupTransport();
     setRoomStatus(null);
+    lastLocalConfigRef.current = { settings, slots };
+    resetInGameOverlays();
     const tr = new LocalTransport(settings, slots, callbacks);
     tr.setSpeed(speedMult);
     transportRef.current = tr;
@@ -184,6 +218,8 @@ export function App() {
   const startQuickLocal = (settings: LobbySettings, slots: LobbyPlayerSlot[]) => {
     cleanupTransport();
     setRoomStatus(null);
+    lastLocalConfigRef.current = { settings, slots };
+    resetInGameOverlays();
     setSpeedMult(1);
     const tr = new LocalTransport(settings, slots, callbacks);
     tr.setSpeed(1);
@@ -205,7 +241,31 @@ export function App() {
 
   const startOnlineGame = () => {
     if (transportRef.current instanceof PeerHostTransport) {
+      resetInGameOverlays();
       transportRef.current.startGame();
+    }
+  };
+
+  const updateClientProfile = (name: string, characterId: string, jobId: JobId) => {
+    if (transportRef.current instanceof PeerClientTransport) {
+      transportRef.current.updateMemberProfile(name, characterId, jobId);
+    }
+  };
+
+  const rematchSameSettings = () => {
+    if (transportRef.current instanceof PeerHostTransport) {
+      resetInGameOverlays();
+      transportRef.current.startGame();
+      return;
+    }
+    if (lastLocalConfigRef.current) {
+      startLocal(lastLocalConfigRef.current.settings, lastLocalConfigRef.current.slots);
+    }
+  };
+
+  const returnToOnlineRoomLobby = () => {
+    if (transportRef.current instanceof PeerHostTransport) {
+      transportRef.current.returnToRoomLobby();
     }
   };
 
@@ -278,18 +338,7 @@ export function App() {
     setGameState(null);
     setRoomStatus(null);
     setSavedSnapshot(loadSavedHostSnapshot());
-    setShowStockBoard(false);
-    setShowStockSellModal(false);
-    setShowMagicItemModal(false);
-    setShowNegotiationBuilder(false);
-    setShowHelpGuide(false);
-    setInspectedPlayerId(null);
-    setTileSelectPrompt(null);
-    setDiceTrigger(null);
-    setFloatingPopups([]);
-    setLevelUpBannerInfo(null);
-    setHoveredAreaId(null);
-    setPinnedAreaId(null);
+    resetInGameOverlays();
   };
 
   const dispatchAction = (action: GameAction) => {
@@ -381,6 +430,7 @@ export function App() {
         onCreateOnlineRoom={createOnlineRoom}
         onUpdateOnlineRoom={updateOnlineRoom}
         onStartOnlineGame={startOnlineGame}
+        onUpdateClientProfile={updateClientProfile}
         onJoinOnlineRoom={joinOnlineRoom}
         onResumeSnapshot={resumeSnapshot}
         onDiscardSnapshot={() => {
@@ -732,6 +782,7 @@ export function App() {
         onCloseStockSellModal={() => setShowStockSellModal(false)}
         onCloseMagicItemModal={() => setShowMagicItemModal(false)}
         onCloseInspectPlayer={() => setInspectedPlayerId(null)}
+        onSelectInspectPlayer={(pid) => setInspectedPlayerId(pid)}
         onRequestTileSelection={(callback, prompt) =>
           setTileSelectPrompt({ callback, prompt })
         }
@@ -741,9 +792,21 @@ export function App() {
       <SpecialModals
         state={gameState}
         controlledPlayerIds={controlledPlayerIds}
+        roomMode={roomStatus?.mode ?? 'LOCAL'}
+        roomId={roomStatus?.roomId ?? null}
         showNegotiationBuilder={showNegotiationBuilder}
         onCloseNegotiationBuilder={() => setShowNegotiationBuilder(false)}
         onDispatch={dispatchAction}
+        onRematch={
+          roomStatus?.mode === 'CLIENT'
+            ? undefined
+            : roomStatus?.mode === 'HOST' || Boolean(lastLocalConfigRef.current)
+              ? rematchSameSettings
+              : undefined
+        }
+        onReturnToRoomLobby={
+          roomStatus?.mode === 'HOST' ? returnToOnlineRoomLobby : undefined
+        }
         onReturnToLobby={returnToLobby}
       />
 

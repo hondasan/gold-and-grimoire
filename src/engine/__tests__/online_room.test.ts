@@ -3,7 +3,9 @@ import {
   assignGuestToLobbyMembers,
   assignGuestToRunningGame,
   mergeHostSettingsMembers,
+  resetRoomMembersForLobbyReturn,
   sanitizeHostInitialMembers,
+  updateGuestInLobbyMembers,
 } from '../../network/onlineRoomLogic';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { createInitialGameState } from '../reducer';
@@ -131,7 +133,9 @@ describe('オンライン参加・枠維持ロジック', () => {
 
   it('試合開始直後や途中参加(JOIN_REQUEST遅着)でも空きCPU枠を乗っ取り、isCpu=falseとして操作可能になる', () => {
     const base = sanitizeHostInitialMembers(makeMembers());
-    const runningState = createInitialGameState(DEFAULT_SETTINGS, base, 12345);
+    const runningState = createInitialGameState(DEFAULT_SETTINGS, base, 12345, {
+      randomizeTurnOrder: false,
+    });
     expect(runningState.players[1].isCpu).toBe(true);
 
     // 開始直後にJOIN_REQUESTが遅れて到着
@@ -169,5 +173,71 @@ describe('オンライン参加・枠維持ロジック', () => {
     expect(rejoin.assignedPlayerId).toBe('p2');
     expect(rejoin.nextState.players[1].isCpu).toBe(false);
     expect(rejoin.nextState.players[1].isDisconnected).toBe(false);
+  });
+
+  it('行動順シャッフル後でも途中参加・再接続が正しいプレイヤーIDとスロットに紐づく', () => {
+    const base = sanitizeHostInitialMembers(makeMembers());
+    // ランダムシャッフル有効でゲーム生成
+    const shuffledState = createInitialGameState(DEFAULT_SETTINGS, base, 54321);
+    expect(shuffledState.players.map((p) => p.id).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
+
+    const lateJoin = assignGuestToRunningGame(shuffledState, base, 'peer_guest_x', {
+      name: 'シャッフル参加',
+      characterId: 'ren',
+      jobId: 'THIEF',
+      reconnectToken: 'tok_shuffle',
+    });
+    expect(lateJoin.assignedPlayerId).not.toBeNull();
+    expect(lateJoin.assignedPlayerId).not.toBe('p1');
+    const slotIdx = Number(lateJoin.assignedPlayerId!.slice(1)) - 1;
+    expect(lateJoin.nextMembers[slotIdx].peerId).toBe('peer_guest_x');
+    expect(lateJoin.nextMembers[slotIdx].isCpu).toBe(false);
+    const joinedPlayer = lateJoin.nextState.players.find(
+      (p) => p.id === lateJoin.assignedPlayerId,
+    )!;
+    expect(joinedPlayer.isCpu).toBe(false);
+    expect(joinedPlayer.name).toBe('シャッフル参加');
+  });
+
+  it('同部屋で待機ロビーへ戻る際に接続中ゲストを維持しつつ切断ゲストをCPUリセットでき、ゲストがキャラと職業を変更できる', () => {
+    const base = sanitizeHostInitialMembers(makeMembers());
+    const g1 = assignGuestToLobbyMembers(base, 'peer_g1', {
+      name: 'ゲスト1',
+      characterId: 'nox',
+      jobId: 'MAGE',
+      reconnectToken: 'tok_g1',
+    });
+    const g2 = assignGuestToLobbyMembers(g1.nextMembers, 'peer_g2', {
+      name: 'ゲスト2',
+      characterId: 'astral',
+      jobId: 'THIEF',
+      reconnectToken: 'tok_g2',
+    });
+
+    // g1は自分のキャラ・職業を変更（ホスト使用中 'crow' を指定しても重複回避される）
+    const updated1 = updateGuestInLobbyMembers(g2.nextMembers, 'peer_g1', {
+      name: '改名ゲスト1',
+      characterId: 'ren',
+      jobId: 'MARTIAL_ARTIST',
+    });
+    expect(updated1[1].name).toBe('改名ゲスト1');
+    expect(updated1[1].characterId).toBe('ren');
+    expect(updated1[1].jobId).toBe('MARTIAL_ARTIST');
+
+    const conflictAttempt = updateGuestInLobbyMembers(updated1, 'peer_g1', {
+      name: '改名ゲスト1',
+      characterId: 'crow',
+      jobId: 'WARRIOR',
+    });
+    expect(conflictAttempt[1].characterId).not.toBe('crow');
+
+    // peer_g2 だけ切断された状態でロビー復帰すると、peer_g1は維持されp3はCPUに戻る
+    const reset = resetRoomMembersForLobbyReturn(updated1, new Set(['peer_g1']));
+    expect(reset[0].isCpu).toBe(false);
+    expect(reset[1].isCpu).toBe(false);
+    expect(reset[1].peerId).toBe('peer_g1');
+    expect(reset[2].isCpu).toBe(true);
+    expect(reset[2].peerId).toBeUndefined();
+    expect(reset[3].isCpu).toBe(true);
   });
 });

@@ -150,6 +150,11 @@ export function assignGuestToLobbyMembers(
   return { nextMembers, assignedPlayerId };
 }
 
+export function getSlotIndexFromPlayerId(playerId: string): number {
+  const num = Number(playerId.replace(/^p/, ''));
+  return Number.isFinite(num) && num >= 1 ? num - 1 : -1;
+}
+
 /**
  * 試合開始後(this.stateが存在する状態)の JOIN_REQUEST を処理する。
  * 1) reconnectToken または切断中同名の復帰
@@ -167,14 +172,15 @@ export function assignGuestToRunningGame(
 } {
   const cleanName = req.name.trim();
   const reconnectIdx = state.players.findIndex(
-    (p, i) =>
-      i > 0 &&
+    (p) =>
+      p.id !== 'p1' &&
       (p.reconnectToken === req.reconnectToken ||
         (p.isDisconnected && cleanName.length > 0 && p.name === cleanName)),
   );
 
   if (reconnectIdx >= 0) {
     const matchedPlayer = state.players[reconnectIdx];
+    const slotIdx = getSlotIndexFromPlayerId(matchedPlayer.id);
     const nextState: GameState = {
       ...state,
       players: state.players.map((p) =>
@@ -189,8 +195,8 @@ export function assignGuestToRunningGame(
       ),
       logs: [...state.logs, `${matchedPlayer.name}がオンラインに復帰した！`],
     };
-    const nextMembers = members.map((m, idx) =>
-      idx === reconnectIdx
+    const nextMembers = members.map((m) =>
+      m.slotIndex === slotIdx
         ? {
             ...m,
             isCpu: false,
@@ -204,11 +210,12 @@ export function assignGuestToRunningGame(
 
   // 試合開始とJOIN_REQUESTが前後した場合や途中合流: 空きCPU枠を人間プレイヤーへ引き継ぐ
   const openCpuIdx = state.players.findIndex(
-    (p, i) => i > 0 && p.isCpu && !p.isEliminated,
+    (p) => p.id !== 'p1' && p.isCpu && !p.isEliminated,
   );
   if (openCpuIdx >= 0) {
     const cpuPlayer = state.players[openCpuIdx];
-    const joinedName = cleanName || `プレイヤー${openCpuIdx + 1}`;
+    const slotIdx = getSlotIndexFromPlayerId(cpuPlayer.id);
+    const joinedName = cleanName || `プレイヤー${slotIdx + 1}`;
     const nextState: GameState = {
       ...state,
       players: state.players.map((p) =>
@@ -224,8 +231,8 @@ export function assignGuestToRunningGame(
       ),
       logs: [...state.logs, `【オンライン参戦】${joinedName}がルームに合流した！`],
     };
-    const nextMembers = members.map((m, idx) =>
-      idx === openCpuIdx
+    const nextMembers = members.map((m) =>
+      m.slotIndex === slotIdx
         ? {
             ...m,
             name: joinedName,
@@ -239,4 +246,65 @@ export function assignGuestToRunningGame(
   }
 
   return { nextState: state, nextMembers: members, assignedPlayerId: null };
+}
+
+/**
+ * 待機ロビー中のゲストが自分の名前・キャラクター・初期職業を更新する。
+ * 他プレイヤーとキャラクターが重複する場合は元のキャラまたは空きキャラへフォールバックする。
+ */
+export function updateGuestInLobbyMembers(
+  members: LobbyPlayerSlot[],
+  peerId: string,
+  patch: { name: string; characterId: string; jobId: JobId },
+): LobbyPlayerSlot[] {
+  const target = members.find((m) => m.slotIndex > 0 && m.peerId === peerId);
+  if (!target) return members;
+
+  const usedCharIds = new Set(
+    members.filter((m) => m.slotIndex !== target.slotIndex).map((m) => m.characterId),
+  );
+  const preferredCharId = usedCharIds.has(patch.characterId)
+    ? target.characterId
+    : patch.characterId;
+  const uniqueCharId = pickUniqueCharId(preferredCharId, usedCharIds);
+  const cleanName = patch.name.trim() || `プレイヤー${target.slotIndex + 1}`;
+
+  return members.map((m) =>
+    m.slotIndex === target.slotIndex
+      ? {
+          ...m,
+          name: cleanName,
+          characterId: uniqueCharId,
+          jobId: patch.jobId,
+        }
+      : m,
+  );
+}
+
+/**
+ * 試合終了後に同じ部屋のまま待機ロビーへ戻る際、接続中のゲストは維持し、
+ * 切断していたゲスト枠は空きCPU枠へリセットする。
+ */
+export function resetRoomMembersForLobbyReturn(
+  members: LobbyPlayerSlot[],
+  activePeerIds: Set<string>,
+): LobbyPlayerSlot[] {
+  return members.map((m) => {
+    if (m.slotIndex === 0) {
+      return { ...m, isCpu: false, peerId: undefined };
+    }
+    const isConnectedGuest = !m.isCpu && Boolean(m.peerId) && activePeerIds.has(m.peerId!);
+    if (isConnectedGuest) {
+      return { ...m };
+    }
+    const charName = CHARACTERS.find((c) => c.id === m.characterId)?.name ?? 'CPU';
+    const nextName = m.isCpu && m.name ? m.name : `${charName}(CPU)`;
+    return {
+      ...m,
+      isCpu: true,
+      peerId: undefined,
+      reconnectToken: `cpu_${m.slotIndex + 1}`,
+      name: nextName,
+    };
+  });
 }

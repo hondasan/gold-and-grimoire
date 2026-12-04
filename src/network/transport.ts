@@ -33,6 +33,7 @@ export interface TransportCallbacks {
   onRoomStatus: (status: RoomStatus) => void;
   onGameState: (state: GameState, events: GameEvent[]) => void;
   onStamp: (stamp: StampMessage) => void;
+  onReturnToRoomLobby?: () => void;
 }
 
 export interface GameTransport {

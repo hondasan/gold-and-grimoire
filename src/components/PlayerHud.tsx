@@ -30,7 +30,8 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
   const [mobileExpanded, setMobileExpanded] = useState(false);
 
   const currentPlayer = state.players[state.currentPlayerIndex];
-  const refPlayerId = myPlayerId ?? state.players[0]?.id;
+  const refPlayerId =
+    myPlayerId ?? state.players.find((p) => !p.isCpu)?.id ?? state.players[0]?.id;
 
   const netWorths = Object.fromEntries(
     state.players.map((p) => [p.id, calculatePlayerAssetBreakdown(state, p.id).total]),

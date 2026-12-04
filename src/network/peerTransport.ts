@@ -15,7 +15,9 @@ import {
   assignGuestToLobbyMembers,
   assignGuestToRunningGame,
   mergeHostSettingsMembers,
+  resetRoomMembersForLobbyReturn,
   sanitizeHostInitialMembers,
+  updateGuestInLobbyMembers,
 } from './onlineRoomLogic';
 import { GameTransport, RoomStatus, TransportCallbacks } from './transport';
 
@@ -48,6 +50,15 @@ type WirePacket =
   | {
       kind: 'STAMP_BROADCAST';
       stamp: StampMessage;
+    }
+  | {
+      kind: 'UPDATE_MEMBER';
+      name: string;
+      characterId: string;
+      jobId: JobId;
+    }
+  | {
+      kind: 'RETURN_TO_LOBBY';
     }
   | {
       kind: 'PING';
@@ -117,8 +128,8 @@ export class PeerHostTransport implements GameTransport {
     if (resumedState) {
       this.state = {
         ...resumedState,
-        players: resumedState.players.map((p, idx) =>
-          idx === 0 ? p : { ...p, isDisconnected: !p.isCpu },
+        players: resumedState.players.map((p) =>
+          p.id === 'p1' ? p : { ...p, isDisconnected: !p.isCpu },
         ),
       };
     }
@@ -284,6 +295,21 @@ export class PeerHostTransport implements GameTransport {
       return;
     }
 
+    if (pkt.kind === 'UPDATE_MEMBER' && !this.state) {
+      const nextMembers = updateGuestInLobbyMembers(this.status.members, conn.peer, {
+        name: pkt.name,
+        characterId: pkt.characterId,
+        jobId: pkt.jobId,
+      });
+      this.status = {
+        ...this.status,
+        members: nextMembers,
+      };
+      this.emitStatus();
+      this.broadcastRoomState();
+      return;
+    }
+
     if (pkt.kind === 'STAMP_BROADCAST') {
       this.callbacks.onStamp(pkt.stamp);
       for (const c of this.connections.values()) {
@@ -347,6 +373,7 @@ export class PeerHostTransport implements GameTransport {
   }
 
   startGame() {
+    this.clearTimers();
     this.state = createInitialGameState(
       this.status.settings,
       this.status.members,
@@ -355,6 +382,25 @@ export class PeerHostTransport implements GameTransport {
     this.broadcastRoomState();
     this.broadcastGameState([]);
     this.scheduleAutomation();
+  }
+
+  returnToRoomLobby() {
+    if (this.destroyed) return;
+    this.clearTimers();
+    this.state = null;
+    this.status = {
+      ...this.status,
+      members: resetRoomMembersForLobbyReturn(
+        this.status.members,
+        new Set(this.connections.keys()),
+      ),
+    };
+    this.emitStatus();
+    for (const conn of this.connections.values()) {
+      this.sendPacketSafe(conn, { kind: 'RETURN_TO_LOBBY' });
+    }
+    this.broadcastRoomState();
+    this.callbacks.onReturnToRoomLobby?.();
   }
 
   private broadcastRoomState() {
@@ -609,6 +655,8 @@ export class PeerClientTransport implements GameTransport {
           this.callbacks.onGameState(pkt.state, pkt.events);
         } else if (pkt.kind === 'STAMP_BROADCAST') {
           this.callbacks.onStamp(pkt.stamp);
+        } else if (pkt.kind === 'RETURN_TO_LOBBY') {
+          this.callbacks.onReturnToRoomLobby?.();
         }
       });
 
@@ -671,6 +719,19 @@ export class PeerClientTransport implements GameTransport {
   sendAction(action: GameAction) {
     if (!this.conn || !this.conn.open || this.destroyed) return;
     this.conn.send({ kind: 'ACTION_INTENT', action } satisfies WirePacket);
+  }
+
+  updateMemberProfile(name: string, characterId: string, jobId: JobId) {
+    this.myName = name;
+    this.myCharId = characterId;
+    this.myJobId = jobId;
+    if (!this.conn || !this.conn.open || this.destroyed) return;
+    this.conn.send({
+      kind: 'UPDATE_MEMBER',
+      name,
+      characterId,
+      jobId,
+    } satisfies WirePacket);
   }
 
   sendStamp(stampId: string, text: string) {
