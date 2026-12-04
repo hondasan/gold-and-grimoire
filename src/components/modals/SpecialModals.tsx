@@ -5,6 +5,7 @@ import { calculatePlayerAssetBreakdown } from '../../engine/economy';
 import { previewEquipmentPurchase } from '../../engine/rpg';
 import { GameAction, GameState, NegotiationOffer } from '../../types/game';
 import { CharPortrait } from '../CharPortrait';
+import { CasinoModal } from './CasinoModal';
 
 interface SpecialModalsProps {
   state: GameState;
@@ -467,172 +468,14 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 5. カジノモーダル（ドラクエ風ゴールドウィンドウ）
+  // 5. カジノモーダル（豪華4種＋観戦同期対応）
   if (state.phase === 'CASINO' && state.casino) {
-    const c = state.casino;
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-4">
-          <div className="text-center border-b border-white/25 pb-2.5">
-            <div className="font-dq text-xs font-black text-amber-300">🎰 CASINO</div>
-            <h2 className="font-dq text-xl font-black text-white mt-0.5">ラッキーカジノ</h2>
-            <p className="font-dq text-xs text-sky-200 mt-1">{c.message}</p>
-          </div>
-
-          {!isMyTurn ? (
-            <div className="font-dq py-6 text-center text-sm font-bold text-amber-200">
-              {current.name} が カジノで あそんでいる…
-            </div>
-          ) : c.step === 'SELECT_GAME' ? (
-            <div className="space-y-2">
-              {(
-                [
-                  ['HIGH_LOW', '🃏 ハイ＆ロー（最大3連勝で倍率UP）', 100],
-                  ['ROULETTE', '🎡 魔導ルーレット（最大5倍）', 150],
-                  ['MONSTER_RACE', '🐉 モンスターレース（最大8倍）', 150],
-                ] as const
-              ).map(([gt, label, wager]) => (
-                <button
-                  key={gt}
-                  type="button"
-                  disabled={current.cash < 50}
-                  onClick={() =>
-                    onDispatch({
-                      type: 'CASINO_SELECT_GAME',
-                      playerId: current.id,
-                      gameType: gt,
-                      wager: Math.min(wager, current.cash),
-                    })
-                  }
-                  className="dq-cmd font-dq w-full p-3 rounded-xl bg-slate-900 hover:bg-slate-800 border-2 border-amber-400/70 text-left font-bold text-xs flex justify-between items-center"
-                >
-                  <span className="flex items-center gap-1">
-                    <span className="dq-cursor">▶</span>
-                    <span>{label}</span>
-                  </span>
-                  <span className="text-amber-300 font-black">賭け {Math.min(wager, current.cash)}G</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => onDispatch({ type: 'CASINO_SKIP', playerId: current.id })}
-                className="dq-cmd font-dq w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/40 text-xs font-bold flex items-center justify-center gap-1"
-              >
-                <span className="dq-cursor">▶</span>
-                <span>あそばずに でる</span>
-              </button>
-            </div>
-          ) : c.step === 'PLAYING' ? (
-            <div className="space-y-3">
-              {c.gameType === 'HIGH_LOW' && (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onDispatch({
-                          type: 'CASINO_PLAY_STEP',
-                          playerId: current.id,
-                          choice: 'HIGH',
-                        })
-                      }
-                      className="dq-cmd font-dq py-3 rounded-xl bg-rose-700 hover:bg-rose-600 border-2 border-rose-300 font-black text-sm flex items-center justify-center gap-1"
-                    >
-                      <span className="dq-cursor">▶</span>
-                      <span>⬆️ HIGH (大)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onDispatch({
-                          type: 'CASINO_PLAY_STEP',
-                          playerId: current.id,
-                          choice: 'LOW',
-                        })
-                      }
-                      className="dq-cmd font-dq py-3 rounded-xl bg-sky-700 hover:bg-sky-600 border-2 border-sky-300 font-black text-sm flex items-center justify-center gap-1"
-                    >
-                      <span className="dq-cursor">▶</span>
-                      <span>⬇️ LOW (小)</span>
-                    </button>
-                  </div>
-                  {(c.streak ?? 0) > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onDispatch({ type: 'CASINO_CASH_OUT', playerId: current.id })
-                      }
-                      className="dq-cmd font-dq w-full py-2.5 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 border-2 border-white font-black text-xs"
-                    >
-                      ▶ ここで かくていして うけとる ({c.accumulatedPrize}G)
-                    </button>
-                  )}
-                </>
-              )}
-
-              {c.gameType === 'ROULETTE' && (
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    ['RED', '紅 (2倍)', 'bg-rose-700 border-rose-300'],
-                    ['BLUE', '蒼 (2倍)', 'bg-sky-700 border-sky-300'],
-                    ['GOLD', '黄金 (5倍)', 'bg-amber-400 border-white text-slate-950'],
-                  ].map(([ch, label, cls]) => (
-                    <button
-                      key={ch}
-                      type="button"
-                      onClick={() =>
-                        onDispatch({
-                          type: 'CASINO_PLAY_STEP',
-                          playerId: current.id,
-                          choice: ch,
-                        })
-                      }
-                      className={`dq-cmd font-dq py-3 rounded-xl border-2 ${cls} font-black text-xs`}
-                    >
-                      ▶ {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {c.gameType === 'MONSTER_RACE' && (
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    ['SLIME', 'ゼリー号 (2倍)'],
-                    ['WOLF', 'フェンリル号 (3倍)'],
-                    ['WYVERN', 'ワイバーン号 (4倍)'],
-                    ['DRAGON', 'ドラゴン号 (8倍)'],
-                  ].map(([ch, label]) => (
-                    <button
-                      key={ch}
-                      type="button"
-                      onClick={() =>
-                        onDispatch({
-                          type: 'CASINO_PLAY_STEP',
-                          playerId: current.id,
-                          choice: ch,
-                        })
-                      }
-                      className="dq-cmd font-dq py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 border-2 border-indigo-300 font-bold text-xs flex items-center justify-center gap-1"
-                    >
-                      <span className="dq-cursor">▶</span>
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onDispatch({ type: 'CASINO_CASH_OUT', playerId: current.id })}
-              className="dq-cmd font-dq w-full py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 border-2 border-white font-black text-sm"
-            >
-              ▶ カジノを でる
-            </button>
-          )}
-        </div>
-      </div>
+      <CasinoModal
+        state={state}
+        controlledPlayerIds={controlledPlayerIds}
+        onDispatch={onDispatch}
+      />
     );
   }
 

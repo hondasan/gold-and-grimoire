@@ -15,8 +15,9 @@ import {
   WEAPONS,
 } from '../../data/items';
 import { MONSTERS } from '../../data/monsters';
-import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
+import { GameState, LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
+import { cashOutCasino, playCasinoStep, selectCasinoGame, startCasinoSession } from '../casino';
 import { getActionHint } from '../hints';
 import { createInitialGameState, reduceGameState } from '../reducer';
 import {
@@ -273,5 +274,51 @@ describe('RPG & Battle Mechanics', () => {
     });
     expect(res.state.players[0].weaponId).not.toBe('w_ragnarok_star');
     expect(res.state.players[0].cash).toBe(10000);
+  });
+
+  it('records clashLabel & loserInCoffin on lethal SPECIAL vs COUNTER and supports SLIME_SLOT casino', () => {
+    let state = makeTestState();
+    state = initPvpBattle(state, 'p1', 'p2', []);
+    const atkId =
+      state.battle!.currentAttackerSide === 'A'
+        ? state.battle!.attackerId
+        : state.battle!.defenderId;
+
+    // 攻撃側のHPを低くして必殺vsカウンターで即棺桶に入る状況を作る
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === atkId ? { ...p, isCpu: false, stats: { ...p.stats, hp: 10 } } : p,
+      ),
+    };
+
+    const res = resolveBattleExchange(state, 'SPECIAL', 'COUNTER', []);
+    expect(res.phase).toBe('BATTLE_RESULT');
+    expect(res.battleResult?.finalAtkCmd).toBe('SPECIAL');
+    expect(res.battleResult?.finalDefCmd).toBe('COUNTER');
+    expect(res.battleResult?.finalClashLabel).toBe('⚡ 倍返しカウンター!!');
+    expect(res.battleResult?.damageToAttacker).toBeGreaterThan(0);
+    expect(res.battleResult?.loserInCoffin).toBe(true);
+    const downedAtk = res.players.find((p) => p.id === atkId)!;
+    expect(downedAtk.downTurns).toBe(1);
+
+    // カジノ第4ゲーム：スライムスロット
+    let casinoState: GameState = {
+      ...makeTestState(),
+      phase: 'CASINO',
+      casino: startCasinoSession('p1'),
+    };
+    casinoState = selectCasinoGame(casinoState, 'p1', 'SLIME_SLOT', 150);
+    expect(casinoState.casino?.gameType).toBe('SLIME_SLOT');
+    expect(casinoState.casino?.roundNonce).toBe(1);
+
+    casinoState = playCasinoStep(casinoState, 'p1', 'SPIN', []);
+    expect(casinoState.casino?.slotReels?.length).toBe(3);
+    expect(casinoState.casino?.roundNonce).toBe(2);
+    expect(casinoState.casino?.step).toBe('RESULT');
+
+    const afterCashOut = cashOutCasino(casinoState, 'p1', []);
+    expect(afterCashOut.casino).toBeNull();
+    expect(afterCashOut.phase).toBe('TURN_END');
   });
 });

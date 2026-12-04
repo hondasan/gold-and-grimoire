@@ -390,6 +390,14 @@ export interface BattleResultSummary {
   bountyGold: number;
   endedByFlee: boolean;
   ackPlayerId: string;
+  finalAtkCmd?: BattleAttackCommand;
+  finalDefCmd?: BattleDefenseCommand;
+  finalClashLabel?: string;
+  finalAttackerName?: string;
+  finalDefenderName?: string;
+  damageToDefender?: number;
+  damageToAttacker?: number;
+  loserInCoffin?: boolean;
 }
 
 export interface PvpRewardSummary {
@@ -422,6 +430,9 @@ export interface BattleRoundLog {
   defCmd: BattleDefenseCommand;
   damageToDefender: number;
   damageToAttacker: number;
+  isCrit?: boolean;
+  clashLabel?: string;
+  spellName?: string | null;
   note: string;
 }
 
@@ -449,7 +460,7 @@ export interface BattleState {
   endedBySurrender: boolean;
 }
 
-export type CasinoGameType = 'HIGH_LOW' | 'ROULETTE' | 'MONSTER_RACE';
+export type CasinoGameType = 'HIGH_LOW' | 'ROULETTE' | 'MONSTER_RACE' | 'SLIME_SLOT';
 
 export interface CasinoState {
   playerId: string;
@@ -464,6 +475,12 @@ export interface CasinoState {
   // Roulette / Race
   chosenOption?: string;
   winningOption?: string;
+  // Slime Slot
+  slotReels?: [string, string, string];
+  slotMatchLabel?: string;
+  // Shared live broadcast & win bonus
+  roundNonce?: number;
+  bonusLootName?: string | null;
   prizeWon: number;
   message: string;
 }

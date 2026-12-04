@@ -430,7 +430,9 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       if (c.step === 'SELECT_GAME') {
         if (player.cash < 150) return { type: 'CASINO_SKIP', playerId };
         const wager = Math.min(200, Math.floor(player.cash * 0.2));
-        return { type: 'CASINO_SELECT_GAME', playerId, gameType: 'HIGH_LOW', wager };
+        const games = ['HIGH_LOW', 'ROULETTE', 'MONSTER_RACE', 'SLIME_SLOT'] as const;
+        const picked = games[pseudoRand % games.length];
+        return { type: 'CASINO_SELECT_GAME', playerId, gameType: picked, wager };
       }
       if (c.step === 'PLAYING') {
         if (c.gameType === 'HIGH_LOW') {
@@ -442,6 +444,9 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
         }
         if (c.gameType === 'ROULETTE') {
           return { type: 'CASINO_PLAY_STEP', playerId, choice: 'RED' };
+        }
+        if (c.gameType === 'SLIME_SLOT') {
+          return { type: 'CASINO_PLAY_STEP', playerId, choice: 'SPIN' };
         }
         return { type: 'CASINO_PLAY_STEP', playerId, choice: 'SLIME' };
       }

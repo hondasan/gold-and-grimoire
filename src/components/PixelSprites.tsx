@@ -1178,3 +1178,57 @@ export const FacilityPixelSprite: React.FC<{
     </svg>
   );
 };
+
+/** ドラクエ風・お馴染みの木製「棺桶（かんおけ）」ドット絵スプライト */
+export const CoffinPixelSprite: React.FC<{
+  size?: number;
+  ribbonColor?: string;
+  floatingSoul?: boolean;
+  className?: string;
+}> = ({ size = 36, ribbonColor = '#ef4444', floatingSoul = true, className = '' }) => {
+  const palette: Record<string, string> = {
+    O: '#0f172a',
+    W: '#92400e',
+    L: '#b45309',
+    H: '#d97706',
+    D: '#451a03',
+    G: '#facc15',
+    Y: '#fef08a',
+    R: ribbonColor,
+    S: '#bae6fd',
+    U: '#7dd3fc',
+  };
+
+  const rows = [
+    floatingSoul ? '.......SS.......' : '................',
+    floatingSoul ? '......SUUS......' : '................',
+    '....OOOOOOOO....',
+    '...OHHHHHHHHO...',
+    '..OHLLGGGLLHHO..',
+    '.OHLLGGYGGLLHHO.',
+    '.OLLWWGGGWWLLLO.',
+    '.OWWWWRRRWWWWWO.',
+    '.OWWWWRRRWWWWWO.',
+    '.OWWWWGGGWWWWWO.',
+    '.OWWWWGGGWWWWWO.',
+    '..OWWWGGGWWWWO..',
+    '..ODWWGGGWWWDO..',
+    '..ODDDDDDDDDDO..',
+    '...ODDDDDDDDO...',
+    '...OOOOOOOOOO...',
+    '................',
+    '................',
+  ];
+
+  return (
+    <svg
+      width={size}
+      height={Math.round(size * 1.125)}
+      viewBox="0 0 16 18"
+      className={`pixelated shrink-0 select-none ${className}`}
+      shapeRendering="crispEdges"
+    >
+      {renderPixelGrid(rows, palette)}
+    </svg>
+  );
+};

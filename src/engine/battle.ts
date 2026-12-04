@@ -302,11 +302,15 @@ export function resolveBattleExchange(
   let atkCashSpent = 0;
   let defGoldInsurance = 0;
   let note = '';
+  let clashLabel = '';
+  let isCrit = false;
+  let usedSpellName: string | undefined;
   let endedByFlee = false;
   let endedBySurrender = false;
 
   if (defCmd === 'SURRENDER') {
     endedBySurrender = true;
+    clashLabel = '🏳 こうさん';
     note = `${defName}は降参した！`;
   } else if (atkCmd === 'FLEE') {
     const fleeBonus =
@@ -316,8 +320,10 @@ export function resolveBattleExchange(
     rng = roll.nextState;
     if (roll.value <= rate) {
       endedByFlee = true;
+      clashLabel = '💨 逃走成功';
       note = `${atkName}は素早く戦場から逃走した！`;
     } else {
+      clashLabel = '⛔ 逃走失敗';
       note = `${atkName}の逃走は失敗した！`;
     }
   } else {
@@ -380,6 +386,7 @@ export function resolveBattleExchange(
       rng = critRoll.nextState;
       if (critRoll.value <= Math.min(60, critChance)) {
         atkJobMult *= 1.35;
+        isCrit = true;
       }
     }
 
@@ -397,13 +404,16 @@ export function resolveBattleExchange(
       if (defCmd === 'DEFEND') {
         const knightRed = defPlayer?.jobId === 'KNIGHT' ? 0.35 : 0.5;
         dmgToDef = Math.max(3, Math.floor(baseDmg * knightRed * defJobReduce));
+        clashLabel = '🛡 ぼうぎょ軽減';
         note = `${defName}の防御が通常攻撃を軽減！`;
       } else if (defCmd === 'COUNTER') {
         dmgToDef = Math.max(8, Math.floor(baseDmg * 1.2 * defJobReduce));
+        clashLabel = '⚔️ カウンター潰し!!';
         note = `${atkName}の通常攻撃がカウンターを潰した！`;
       } else {
         dmgToDef = Math.max(6, Math.floor(baseDmg * defJobReduce));
-        note = `${atkName}の通常攻撃がヒット！`;
+        clashLabel = isCrit ? '⚡ かいしんのいちげき!!' : '⚔️ 通常こうげき';
+        note = `${atkName}の${isCrit ? '会心の通常攻撃' : '通常攻撃'}がヒット！`;
       }
     } else if (atkCmd === 'SPECIAL') {
       const baseSpecial = Math.max(
@@ -413,17 +423,21 @@ export function resolveBattleExchange(
       if (defCmd === 'COUNTER') {
         const knightBoost = defPlayer?.jobId === 'KNIGHT' ? 1.25 : 1.0;
         dmgToAtk = Math.max(12, Math.floor(baseSpecial * 1.35 * knightBoost * counterBoost));
+        clashLabel = '⚡ 倍返しカウンター!!';
         note = `${defName}のカウンターが必殺技を完全返り討ち！！`;
       } else if (defCmd === 'DEFEND') {
         dmgToDef = Math.max(12, Math.floor(baseSpecial * 1.35 * defJobReduce));
+        clashLabel = '💥 ガード粉砕!!';
         note = `${atkName}の必殺技が防御を粉砕した！`;
       } else {
         dmgToDef = Math.max(10, Math.floor(baseSpecial * defJobReduce));
+        clashLabel = isCrit ? '💥 かいしん必殺!!' : '💥 必殺炸裂!!';
         note = `${atkName}の必殺技が炸裂！`;
       }
     } else if (atkCmd === 'MAGIC') {
       const spellPower = atkSpell?.power ?? 16;
       const spellName = atkSpell?.name ?? '魔力弾';
+      usedSpellName = spellName;
       let extraMagic = 0;
       if (atkSpell?.effect === 'GRAVITY') {
         extraMagic = Math.floor(defStats.hp * 0.22);
@@ -443,10 +457,12 @@ export function resolveBattleExchange(
         if (defSpell?.absorbHealRatio) {
           healDef += Math.max(3, Math.floor((baseMagic - dmgToDef) * defSpell.absorbHealRatio));
         }
+        clashLabel = '🔮 魔法軽減＆反射!!';
         note = `${defName}の${defSpell?.name ?? '魔法障壁'}が【${spellName}】を軽減＆反射！`;
       } else {
         const armorMagicRed = defArmor?.effect === 'MAGIC_GUARD' ? 0.8 : 1.0;
         dmgToDef = Math.max(10, Math.floor(baseMagic * armorMagicRed * defJobReduce));
+        clashLabel = atkSpell?.ignoreBarrier ? '✨ 障壁貫通魔法!!' : '✨ 魔法直撃!!';
         note = `${atkName}が【${spellName}】を放った！`;
       }
 
@@ -520,6 +536,9 @@ export function resolveBattleExchange(
     damageToDefender: dmgToDef,
     damageToAttacker: dmgToAtk,
     note,
+    isCrit,
+    clashLabel,
+    spellName: usedSpellName,
   });
 
   const humanInvolved = isHumanInvolvedInBattle(state, battle);
@@ -624,6 +643,16 @@ export function resolveBattleExchange(
         ? `${atkName}に ${dmgToAtk} の反撃ダメージ！`
         : note;
 
+  const finalClashFields = {
+    finalAtkCmd: atkCmd,
+    finalDefCmd: defCmd,
+    finalClashLabel: clashLabel,
+    finalAttackerName: atkName,
+    finalDefenderName: defName,
+    damageToDefender: dmgToDef,
+    damageToAttacker: dmgToAtk,
+  };
+
   if (endedByFlee) {
     const playerA = nextState.players.find((p) => p.id === battle.attackerId)!;
     if (humanInvolved) {
@@ -647,6 +676,8 @@ export function resolveBattleExchange(
           droppedItemName: null,
           bountyGold: 0,
           endedByFlee: true,
+          loserInCoffin: false,
+          ...finalClashFields,
           ackPlayerId: ackId,
         },
         lastBannerText: `💨 ${note}`,
@@ -843,6 +874,7 @@ export function resolveBattleExchange(
     });
 
     if (humanInvolved) {
+      const updatedPlayerAfterPve = nextState.players.find((p) => p.id === player.id);
       return {
         ...nextState,
         battle: null,
@@ -865,6 +897,8 @@ export function resolveBattleExchange(
           droppedItemName,
           bountyGold: 0,
           endedByFlee: false,
+          loserInCoffin: !won && Boolean(updatedPlayerAfterPve && updatedPlayerAfterPve.stats.hp <= 0),
+          ...finalClashFields,
           ackPlayerId: player.id,
         },
       };
@@ -938,6 +972,7 @@ export function resolveBattleExchange(
 
     if (humanInvolved) {
       const ackId = !winner.isCpu ? winner.id : loser.id;
+      const loserAfterPvp = nextState.players.find((p) => p.id === loser.id);
       return {
         ...nextState,
         battle: null,
@@ -960,6 +995,8 @@ export function resolveBattleExchange(
           droppedItemName: null,
           bountyGold: bountyCash,
           endedByFlee: false,
+          loserInCoffin: Boolean(loserAfterPvp && loserAfterPvp.stats.hp <= 0),
+          ...finalClashFields,
           ackPlayerId: ackId,
         },
       };

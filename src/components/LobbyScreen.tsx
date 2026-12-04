@@ -635,10 +635,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </div>
               )}
 
-              {/* マップ選択（全4マップ） */}
+              {/* マップ選択（全9マップ） */}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-slate-300">収録マップ（5種）</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+                <div className="text-xs font-bold text-slate-300">収録マップ（{MAPS.length}種）</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5 max-h-72 overflow-y-auto pr-1">
                   {MAPS.map((m) => (
                     <button
                       key={m.id}

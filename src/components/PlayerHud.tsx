@@ -5,6 +5,7 @@ import { calculatePlayerAssetBreakdown } from '../engine/economy';
 import { calculateCombatPower, getPowerRank } from '../engine/rpg';
 import { GameState, SuitMark } from '../types/game';
 import { CharPortrait } from './CharPortrait';
+import { CoffinPixelSprite } from './PixelSprites';
 
 interface PlayerHudProps {
   state: GameState;
@@ -63,6 +64,9 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                 <div className="bg-[#1a120b] px-1.5 py-0.5 flex items-center justify-between gap-1 text-[11px]">
                   <div className="flex items-center gap-1 min-w-0">
                     {isMyCur && <span className="text-amber-300 font-black">▶</span>}
+                    {!myPlayer.isEliminated && (myPlayer.downTurns > 0 || myPlayer.stats.hp <= 0) && (
+                      <span className="text-rose-300 font-black" title="棺桶">⚰</span>
+                    )}
                     <span className="font-dq font-black text-white truncate">
                       {myPlayer.name}
                     </span>
@@ -136,6 +140,7 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                     <div className="bg-[#1a120b] px-1 py-0.5 flex items-center justify-between text-[10px] font-dq text-white">
                       <span className="truncate">
                         {isCur ? '▶' : ''}
+                        {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? '⚰' : ''}
                         {p.name.replace('(CPU)', '').slice(0, 3)}
                       </span>
                       <span className="text-amber-300 shrink-0">Lv{p.level} ⚔{power}</span>
@@ -223,17 +228,31 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                   {/* 上段：顔アイコン ＋ 名前 ＋ Lv・強さ ＋ 4マーク */}
                   <div className="bg-gradient-to-r from-[#241911] via-[#362516] to-[#1a120b] px-2 py-0.5 flex items-center justify-between gap-1.5 border-b border-amber-400/50">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <CharPortrait
-                        characterId={p.characterId}
-                        jobId={p.jobId}
-                        playerColor={p.color}
-                        isDarkLord={p.darkLordTurns > 0}
-                        size="xs"
-                        className="!w-6 !h-6 rounded border border-amber-300/80"
-                      />
+                      {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? (
+                        <div
+                          className="w-6 h-6 rounded border border-rose-400/90 bg-slate-950 flex items-center justify-center shrink-0"
+                          title="棺桶（1ターン休み）"
+                        >
+                          <CoffinPixelSprite size={20} ribbonColor={p.color} floatingSoul={false} />
+                        </div>
+                      ) : (
+                        <CharPortrait
+                          characterId={p.characterId}
+                          jobId={p.jobId}
+                          playerColor={p.color}
+                          isDarkLord={p.darkLordTurns > 0}
+                          size="xs"
+                          className="!w-6 !h-6 rounded border border-amber-300/80"
+                        />
+                      )}
                       <span className="font-dq font-black text-xs text-white truncate">
                         {p.name}
                       </span>
+                      {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) && (
+                        <span className="font-dq px-1 rounded bg-rose-700 border border-rose-300 text-white text-[9px] font-black shrink-0">
+                          ⚰休み
+                        </span>
+                      )}
                       {isMe && (
                         <span className="font-dq px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-black shrink-0">
                           YOU

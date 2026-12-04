@@ -266,6 +266,55 @@ class SoundEngine {
     this.playTone(1046.5, 0.1, 'square', 0.065, 0.055);
   }
 
+  playCasinoSpin() {
+    for (let i = 0; i < 6; i++) {
+      this.playTone(440 + i * 75, 0.045, 'square', 0.055, i * 0.065);
+    }
+  }
+
+  playSlotStop(index = 0) {
+    const pitches = [587.33, 659.25, 783.99];
+    this.playTone(pitches[index % 3] ?? 659.25, 0.08, 'square', 0.09, 0, 440);
+  }
+
+  playCasinoWin(isJackpot = false) {
+    if (isJackpot) {
+      this.playBigCelebration();
+      return;
+    }
+    const notes: [number, number, number][] = [
+      [783.99, 0.07, 0],
+      [987.77, 0.07, 0.075],
+      [1174.66, 0.1, 0.15],
+      [1567.98, 0.28, 0.25],
+    ];
+    notes.forEach(([f, dur, d]) => {
+      this.playTone(f, dur, 'square', 0.075, d);
+    });
+  }
+
+  playCounterSpark() {
+    this.playTone(880, 0.06, 'sawtooth', 0.1, 0, 1480);
+    this.playTone(440, 0.16, 'square', 0.1, 0.06, 180);
+  }
+
+  playCritImpact() {
+    this.playTone(920, 0.08, 'square', 0.11, 0, 1560);
+    this.playTone(210, 0.22, 'sawtooth', 0.12, 0.04, 75);
+  }
+
+  playKoCoffin() {
+    const notes: [number, number, number][] = [
+      [392.0, 0.14, 0],
+      [349.23, 0.14, 0.16],
+      [311.13, 0.18, 0.32],
+      [261.63, 0.36, 0.52],
+    ];
+    notes.forEach(([f, dur, d]) => {
+      this.playTone(f, dur, 'triangle', 0.11, d);
+    });
+  }
+
   playForEvent(type: GameEventType) {
     switch (type) {
       case 'DICE_ROLLED':

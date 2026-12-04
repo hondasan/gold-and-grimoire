@@ -92,6 +92,8 @@ export function startCasinoSession(playerId: string): CasinoState {
     gameType: null,
     wager: 0,
     step: 'SELECT_GAME',
+    roundNonce: 0,
+    bonusLootName: null,
     prizeWon: 0,
     message: '挑戦するゲームと賭け金を選んでください！',
   };
@@ -136,6 +138,8 @@ export function selectCasinoGame(
         currentCard: cardRoll.value,
         streak: 0,
         accumulatedPrize: actualWager,
+        roundNonce: 1,
+        bonusLootName: null,
         prizeWon: 0,
         message: `現在の数字は「${cardRoll.value}」。次の数字は HIGH(大) か LOW(小) か？`,
       },
@@ -151,8 +155,28 @@ export function selectCasinoGame(
         gameType,
         wager: actualWager,
         step: 'PLAYING',
+        roundNonce: 1,
+        bonusLootName: null,
         prizeWon: 0,
         message: 'どの色・枠に賭ける？（紅 2倍 / 蒼 2倍 / 黄金 5倍）',
+      },
+    };
+  }
+
+  if (gameType === 'SLIME_SLOT') {
+    return {
+      ...state,
+      players: nextPlayers,
+      casino: {
+        playerId,
+        gameType,
+        wager: actualWager,
+        step: 'PLAYING',
+        slotReels: ['SLIME', 'SWORD', 'GEM'],
+        roundNonce: 1,
+        bonusLootName: null,
+        prizeWon: 0,
+        message: 'レバーを引いて3つのリールを揃えよう！（777で10倍！）',
       },
     };
   }
@@ -166,6 +190,8 @@ export function selectCasinoGame(
       gameType,
       wager: actualWager,
       step: 'PLAYING',
+      roundNonce: 1,
+      bonusLootName: null,
       prizeWon: 0,
       message: '1着になるモンスターを予想しよう！',
     },
@@ -183,6 +209,7 @@ export function playCasinoStep(
   if (!casino || !player || casino.step !== 'PLAYING') return state;
 
   let rng = state.rngState;
+  const nextNonce = (casino.roundNonce ?? 0) + 1;
 
   if (casino.gameType === 'HIGH_LOW') {
     const cur = casino.currentCard ?? 7;
@@ -200,6 +227,7 @@ export function playCasinoStep(
         rngState: rng,
         casino: {
           ...casino,
+          roundNonce: nextNonce,
           currentCard: nextCard,
           nextCard,
           message: `引き分け！(${nextCard}) もう一度 HIGH か LOW を選ぼう！`,
@@ -229,12 +257,14 @@ export function playCasinoStep(
           players: nextPlayers,
           casino: {
             ...casino,
+            roundNonce: nextNonce,
             step: 'RESULT',
             currentCard: nextCard,
             nextCard,
             streak: nextStreak,
             accumulatedPrize: bonus.finalPrize,
             prizeWon: bonus.finalPrize,
+            bonusLootName: bonus.bonusMsg ? bonus.bonusMsg.trim() : null,
             message: `数字は「${nextCard}」！ 3連勝達成で ${bonus.finalPrize}G 獲得！！${bonus.bonusMsg}`,
           },
           logs: [...extraLogs, `${player.name}はハイ＆ロー3連勝で ${bonus.finalPrize}G 獲得した！`],
@@ -246,6 +276,7 @@ export function playCasinoStep(
         rngState: rng,
         casino: {
           ...casino,
+          roundNonce: nextNonce,
           currentCard: nextCard,
           nextCard,
           streak: nextStreak,
@@ -269,6 +300,7 @@ export function playCasinoStep(
       rngState: rng,
       casino: {
         ...casino,
+        roundNonce: nextNonce,
         step: 'RESULT',
         nextCard,
         prizeWon: 0,
@@ -312,10 +344,12 @@ export function playCasinoStep(
       players: nextPlayers,
       casino: {
         ...casino,
+        roundNonce: nextNonce,
         step: 'RESULT',
         chosenOption: choice,
         winningOption: winning,
         prizeWon: finalWon,
+        bonusLootName: bonusMsg ? bonusMsg.trim() : null,
         message:
           finalWon > 0
             ? `大当たり！出目は「${winning}」！ ${finalWon}G を獲得！${bonusMsg}`
@@ -326,6 +360,88 @@ export function playCasinoStep(
         finalWon > 0
           ? `${player.name}はルーレットで ${finalWon}G 勝ち取った！`
           : `${player.name}はルーレットで外れた。`,
+      ],
+    };
+  }
+
+  if (casino.gameType === 'SLIME_SLOT') {
+    const symbols = [
+      { id: 'SLIME', label: 'スライム', weight: 36, tripleMult: 2.5 },
+      { id: 'SWORD', label: 'つるぎ', weight: 26, tripleMult: 3.0 },
+      { id: 'GEM', label: '宝石', weight: 18, tripleMult: 4.0 },
+      { id: 'CROWN', label: 'おうかん', weight: 12, tripleMult: 6.0 },
+      { id: 'SEVEN', label: '777', weight: 8, tripleMult: 10.0 },
+    ] as const;
+    const drawReel = () => {
+      const r = randInt(rng, 1, 100);
+      rng = r.nextState;
+      let acc = 0;
+      for (const s of symbols) {
+        acc += s.weight;
+        if (r.value <= acc) return s;
+      }
+      return symbols[0];
+    };
+    const r1 = drawReel();
+    const r2 = drawReel();
+    const r3 = drawReel();
+    const reels: [string, string, string] = [r1.id, r2.id, r3.id];
+
+    let mult = 0;
+    let slotMatchLabel = 'ハズレ…';
+    if (r1.id === r2.id && r2.id === r3.id) {
+      mult = r1.tripleMult;
+      slotMatchLabel = r1.id === 'SEVEN' ? '👑 777 ジャックポット (10倍)!!' : `✨ ${r1.label} 3つ揃い (${mult}倍)!`;
+    } else if (r1.id === r2.id || r2.id === r3.id || r1.id === r3.id) {
+      const pairSym = r1.id === r2.id ? r1.id : r2.id === r3.id ? r2.id : r1.id;
+      mult = pairSym === 'SEVEN' ? 2.0 : 1.2;
+      slotMatchLabel = pairSym === 'SEVEN' ? '🔥 7が2つ揃い (2倍)!' : `🍒 ペア成立 (${mult}倍)`;
+    }
+
+    const baseWon = Math.floor(casino.wager * mult);
+    const extraLogs = [...state.logs];
+    let finalWon = baseWon;
+    let bonusMsg = '';
+    let nextPlayers = state.players;
+    if (baseWon > 0) {
+      const bonus = applyCasinoWinBonus(player, baseWon, rng, state.seq, events, extraLogs);
+      rng = bonus.rngState;
+      finalWon = bonus.finalPrize;
+      bonusMsg = bonus.bonusMsg;
+      nextPlayers = state.players.map((p) => (p.id === playerId ? bonus.player : p));
+    }
+
+    events.push({
+      id: `evt_${state.seq}_slot`,
+      type: 'CASINO_RESULT',
+      title: finalWon > 0 ? `スロット的中！ +${finalWon}G` : `スロット外れ…`,
+      detail: `${r1.label} / ${r2.label} / ${r3.label}`,
+      actorId: playerId,
+      accentColor: mult >= 6 ? '#facc15' : finalWon > 0 ? '#10b981' : '#64748b',
+    });
+
+    return {
+      ...state,
+      rngState: rng,
+      players: nextPlayers,
+      casino: {
+        ...casino,
+        roundNonce: nextNonce,
+        step: 'RESULT',
+        slotReels: reels,
+        slotMatchLabel,
+        prizeWon: finalWon,
+        bonusLootName: bonusMsg ? bonusMsg.trim() : null,
+        message:
+          finalWon > 0
+            ? `${slotMatchLabel} ${finalWon}G を獲得！${bonusMsg}`
+            : `残念！揃わなかった…。(${r1.label} / ${r2.label} / ${r3.label})`,
+      },
+      logs: [
+        ...extraLogs,
+        finalWon > 0
+          ? `${player.name}はスライムスロットで「${slotMatchLabel}」により ${finalWon}G 獲得！`
+          : `${player.name}はスライムスロットで外れた。`,
       ],
     };
   }
@@ -376,10 +492,12 @@ export function playCasinoStep(
     players: nextPlayers,
     casino: {
       ...casino,
+      roundNonce: nextNonce,
       step: 'RESULT',
       chosenOption: choice,
       winningOption: winner.id,
       prizeWon: finalWon,
+      bonusLootName: bonusMsg ? bonusMsg.trim() : null,
       message:
         finalWon > 0
           ? `1着は「${winner.label}」！ 見事的中して ${finalWon}G 獲得！${bonusMsg}`

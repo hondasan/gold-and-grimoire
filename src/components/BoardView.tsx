@@ -15,6 +15,7 @@ import { CharPortrait } from './CharPortrait';
 import { MiniMap } from './MiniMap';
 import {
   CharacterPixelSprite,
+  CoffinPixelSprite,
   FacilityPixelSprite,
   getShopBuildingTier,
   getShopBuildingTierLabel,
@@ -276,7 +277,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const tileSize =
     state.mapId === 'simple_ring'
       ? { w: 112, h: 84 }
-      : state.mapId === 'astral_islands'
+      : state.mapId === 'astral_islands' ||
+          state.mapId === 'oracle_casino_palace' ||
+          state.mapId === 'pirate_wind_fort'
         ? { w: 94, h: 68 }
         : { w: 100, h: 74 };
 
@@ -1069,14 +1072,22 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 {isCurrent && (
                   <div className="absolute -bottom-1 w-12 h-4 rounded-full bg-amber-400/55 border-2 border-amber-200 animate-pulse pointer-events-none" />
                 )}
-                <CharacterPixelSprite
-                  characterId={p.characterId}
-                  jobId={p.jobId}
-                  playerColor={p.color}
-                  isDarkLord={p.darkLordTurns > 0}
-                  animated
-                  size={isCurrent ? 44 : 38}
-                />
+                {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? (
+                  <CoffinPixelSprite
+                    size={isCurrent ? 40 : 34}
+                    ribbonColor={p.color}
+                    floatingSoul
+                  />
+                ) : (
+                  <CharacterPixelSprite
+                    characterId={p.characterId}
+                    jobId={p.jobId}
+                    playerColor={p.color}
+                    isDarkLord={p.darkLordTurns > 0}
+                    animated
+                    size={isCurrent ? 44 : 38}
+                  />
+                )}
                 <div
                   className="w-7 h-2 rounded-full border border-white/90 -mt-1 relative z-10"
                   style={{ backgroundColor: p.color }}
@@ -1086,6 +1097,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 style={{ backgroundColor: p.color }}
                 className="font-dq -mt-0.5 px-1.5 py-0.2 rounded-full border border-white text-white font-black text-[9px] leading-tight whitespace-nowrap shadow-md text-center flex items-center gap-0.5"
               >
+                {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) && (
+                  <span className="text-amber-200">⚰</span>
+                )}
                 <span>{shortName}</span>
                 <span className="text-amber-200">Lv{p.level}</span>
               </div>
