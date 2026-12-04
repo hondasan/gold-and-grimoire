@@ -131,81 +131,6 @@ const MapBackdrop: React.FC<{ mapId: string; w: number; h: number }> = ({ mapId,
     );
   }
 
-  if (mapId === 'grand_metro_cross') {
-    // 王都の城下町（石畳＆お堀）
-    return (
-      <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
-        <defs>
-          <pattern id="dqCastleCobble" width="32" height="32" patternUnits="userSpaceOnUse">
-            <rect width="32" height="32" fill="#4b5563" />
-            <rect x="2" y="2" width="13" height="13" rx="2" fill="#64748b" />
-            <rect x="17" y="2" width="13" height="13" rx="2" fill="#5b6778" />
-            <rect x="2" y="17" width="13" height="13" rx="2" fill="#5b6778" />
-            <rect x="17" y="17" width="13" height="13" rx="2" fill="#64748b" />
-          </pattern>
-          <pattern id="dqMoatWater" width="24" height="24" patternUnits="userSpaceOnUse">
-            <rect width="24" height="24" fill="#0284c7" />
-            <rect x="3" y="8" width="9" height="2" fill="#bae6fd" opacity="0.7" />
-            <rect x="14" y="18" width="7" height="2" fill="#bae6fd" opacity="0.7" />
-          </pattern>
-        </defs>
-        <rect width={w} height={h} fill="url(#dqCastleCobble)" rx={24} />
-        <rect x={36} y={32} width={w - 72} height={h - 64} rx={28} fill="#3f8f3d" opacity={0.32} stroke="#14532d" strokeWidth={4} />
-        {/* お堀水路 */}
-        <rect x={w / 2 - 26} y={40} width={52} height={h - 80} fill="url(#dqMoatWater)" stroke="#1e3a8a" strokeWidth={3} rx={14} />
-        <rect x={48} y={h / 2 - 26} width={w - 96} height={52} fill="url(#dqMoatWater)" stroke="#1e3a8a" strokeWidth={3} rx={14} />
-        <circle cx={w / 2} cy={h / 2} r={96} fill="#e7d9bc" stroke="#92400e" strokeWidth={4} />
-        {[
-          [220, 180], [950, 180], [220, 560], [950, 560],
-        ].map(([tx, ty], i) => pixelTree(tx, ty, `gm_tr_${i}`))}
-      </svg>
-    );
-  }
-
-  if (mapId === 'astral_islands') {
-    // 天空の浮島（青空＋雲海＋浮遊島）
-    return (
-      <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
-        <defs>
-          <linearGradient id="dqSkyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="55%" stopColor="#7dd3fc" />
-            <stop offset="100%" stopColor="#bae6fd" />
-          </linearGradient>
-          <pattern id="dqSkyGrass" width="28" height="28" patternUnits="userSpaceOnUse">
-            <rect width="28" height="28" fill="#4ade80" />
-            <rect x="0" y="0" width="14" height="14" fill="#22c55e" opacity="0.4" />
-            <rect x="14" y="14" width="14" height="14" fill="#22c55e" opacity="0.4" />
-          </pattern>
-        </defs>
-        <rect width={w} height={h} fill="url(#dqSkyGrad)" rx={24} />
-        {/* ドット風の白い雲 */}
-        {[
-          [160, 120], [980, 110], [160, 650], [980, 650], [600, 210], [600, 570],
-        ].map(([cx, cy], i) => (
-          <g key={`cld_${i}`} opacity={0.85}>
-            <ellipse cx={cx} cy={cy} rx={65} ry={22} fill="#ffffff" />
-            <ellipse cx={cx - 25} cy={cy - 10} rx={32} ry={16} fill="#ffffff" />
-            <ellipse cx={cx + 22} cy={cy - 12} rx={34} ry={18} fill="#f8fafc" />
-          </g>
-        ))}
-        {/* 5つの緑の浮島（茶色の岩底付き） */}
-        {[
-          [390, 225, 420, 330],
-          [342, 18, 516, 178],
-          [855, 195, 285, 390],
-          [342, 584, 516, 178],
-          [60, 195, 285, 390],
-        ].map(([x, y, iw, ih], i) => (
-          <g key={`isl_${i}`}>
-            <rect x={x + 6} y={y + 12} width={iw - 12} height={ih} rx={28} fill="#78350f" />
-            <rect x={x} y={y} width={iw} height={ih} rx={28} fill="url(#dqSkyGrass)" stroke="#15803d" strokeWidth={4} />
-          </g>
-        ))}
-      </svg>
-    );
-  }
-
   // デフォルト：港町と大海原（sunlight_ring）
   return (
     <svg width={w} height={h} className="absolute inset-0 pointer-events-none">
@@ -278,8 +203,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const tileSize =
     state.mapId === 'simple_ring'
       ? { w: 112, h: 84 }
-      : state.mapId === 'astral_islands' ||
-          state.mapId === 'royal_twin_ring' ||
+      : state.mapId === 'royal_twin_ring' ||
           state.mapId === 'pirate_wind_fort' ||
           state.mapId === 'theater_aria' ||
           state.mapId === 'oracle_casino_palace'

@@ -1,7 +1,6 @@
 import React from 'react';
 import { Crosshair, Maximize2 } from 'lucide-react';
 import { GameState } from '../types/game';
-import { MonsterPixelSprite } from './PixelSprites';
 
 interface MiniMapProps {
   state: GameState;
@@ -33,13 +32,6 @@ export const MiniMap: React.FC<MiniMapProps> = ({
       title={autoFollow ? 'タップで盤面全体を表示' : 'タップで手番キャラにズーム追従'}
       className="hidden sm:block group text-left rounded-xl p-1.5 bg-gradient-to-b from-[#2b1b10] to-[#120b06] border-2 border-amber-400 shadow-[0_0_0_2px_#1c1108,0_8px_22px_rgba(0,0,0,0.8)] hover:brightness-110 transition cursor-pointer relative"
     >
-      {/* 竜王の城マップ時は上部に紫の竜王ミニボスアイコンを飾る */}
-      {state.mapId === 'dragon_castle' && (
-        <div className="absolute -top-5 left-1/2 -translate-x-1/2 pointer-events-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-          <MonsterPixelSprite monsterId="m_dragon_lord_purple" size={32} />
-        </div>
-      )}
-
       <div
         className="relative rounded-md overflow-hidden bg-slate-950/90 border border-amber-500/50"
         style={{ width: mapW, height: mapH }}

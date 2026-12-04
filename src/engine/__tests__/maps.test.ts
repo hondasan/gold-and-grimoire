@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAPS } from '../../data/maps';
 
 describe('Map Definitions Integrity', () => {
-  it('all 9 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
-    expect(MAPS.length).toBe(9);
+  it('all 6 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
+    expect(MAPS.length).toBe(6);
 
     const expectedCounts: Record<string, number> = {
       royal_twin_ring: 29,
