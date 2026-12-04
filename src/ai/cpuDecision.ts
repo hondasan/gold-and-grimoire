@@ -236,15 +236,17 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     case 'PASSING_BANK': {
       // 1. 未経験の上位職に転職（全18職対応・最上位優先）
       if (state.bankPass?.canChangeJob) {
-        const tierRank = (tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE') =>
-          tier === 'ULTIMATE' ? 3 : tier === 'ADVANCED' ? 2 : 1;
+        const tierRank = (tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE' | 'SECRET') =>
+          tier === 'SECRET' ? 4 : tier === 'ULTIMATE' ? 3 : tier === 'ADVANCED' ? 2 : 1;
         const curRank = tierRank(JOBS[player.jobId].tier);
         const availableJobs = ALL_JOB_IDS.filter((jid) => {
           if (jid === player.jobId || player.masteredJobs.includes(jid)) return false;
           return tierRank(JOBS[jid].tier) > curRank && isJobUnlocked(player, jid);
         });
         const bestUpgrade =
-          availableJobs.find((jid) => JOBS[jid].tier === 'ULTIMATE') ?? availableJobs[0];
+          availableJobs.find((jid) => JOBS[jid].tier === 'SECRET') ??
+          availableJobs.find((jid) => JOBS[jid].tier === 'ULTIMATE') ??
+          availableJobs[0];
         if (bestUpgrade) {
           return { type: 'CHANGE_JOB', playerId, jobId: bestUpgrade };
         }
@@ -402,6 +404,7 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     case 'TREASURE_EVENT': {
       const tr = state.treasure;
       if (!tr) return { type: 'RESOLVE_TREASURE', playerId, mode: 'SELL' };
+      if (tr.secretJobId) return { type: 'RESOLVE_TREASURE', playerId, mode: 'EQUIP_OR_KEEP' };
       if (!tr.itemId) return { type: 'RESOLVE_TREASURE', playerId, mode: 'EQUIP_OR_KEEP' };
       const item = ITEM_BY_ID[tr.itemId];
       if (!item) return { type: 'RESOLVE_TREASURE', playerId, mode: 'SELL' };

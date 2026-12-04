@@ -272,6 +272,39 @@ export function rollRandomTreasure(
 ): { treasure: TreasureRewardState; nextRng: number } {
   const player = state.players.find((p) => p.id === playerId)!;
   let rng = state.rngState;
+
+  // 超低確率のラッキーイベント：激レア「ドラゴンのさとり」「はぐれのさとり」
+  const secretRoll = randInt(rng, 1, 100);
+  rng = secretRoll.nextState;
+  const secretChance = player.jobId === 'GADABOUT' ? 10 : 6;
+  if (secretRoll.value <= secretChance) {
+    const owned = new Set<JobId>([
+      ...(player.unlockedSecretJobs ?? []),
+      ...player.masteredJobs,
+      player.jobId,
+    ]);
+    const unowned = (['DRAGON', 'LIQUID_METAL_SLIME'] as JobId[]).filter((j) => !owned.has(j));
+    const pool: JobId[] = unowned.length > 0 ? unowned : ['DRAGON', 'LIQUID_METAL_SLIME'];
+    const pickedJob = pickOne(rng, pool);
+    rng = pickedJob.nextState;
+    const jid = pickedJob.value;
+    const isDragon = jid === 'DRAGON';
+    return {
+      nextRng: rng,
+      treasure: {
+        playerId,
+        itemId: null,
+        secretJobId: jid,
+        goldAmount: 0,
+        sellValue: 1200,
+        headline: isDragon ? '✨激レア！ ドラゴンのさとり' : '✨激レア！ はぐれのさとり',
+        description: isDragon
+          ? '【超希少の転職書】使うと隠し職「ドラゴン」（全与ダメ+30%・会心+15%・毎ターンHP回復）へ即転職！'
+          : '【超希少の転職書】使うと隠し職「はぐれメタル」（全被ダメ-50%・先攻+40%・EXP+50%）へ即転職！',
+      },
+    };
+  }
+
   const typeRoll = randInt(rng, 1, 100);
   rng = typeRoll.nextState;
 
@@ -351,7 +384,9 @@ export function grantExpAndLevelUp(
   const previouslyUnlocked = new Set(ALL_JOB_IDS.filter((jid) => isJobUnlocked(player, jid)));
 
   let rng = state.rngState;
-  player.exp += expGain;
+  const effectiveExpGain =
+    player.jobId === 'LIQUID_METAL_SLIME' ? Math.floor(expGain * 1.5) : expGain;
+  player.exp += effectiveExpGain;
   const logs = [...state.logs];
 
   let totalDHp = 0;
@@ -467,6 +502,37 @@ export function grantExpAndLevelUp(
   };
 }
 
+function applySecretJobFirstBonus(player: PlayerState, targetJobId: JobId): PlayerState {
+  if (player.masteredJobs.includes(targetJobId) || player.jobId === targetJobId) {
+    return player;
+  }
+  if (targetJobId === 'DRAGON') {
+    const boosted: PlayerState = {
+      ...player,
+      stats: { ...player.stats, maxHp: player.stats.maxHp + 35 },
+    };
+    return {
+      ...boosted,
+      stats: { ...boosted.stats, hp: getEffectiveStats(boosted).maxHp },
+    };
+  }
+  if (targetJobId === 'LIQUID_METAL_SLIME') {
+    const boosted: PlayerState = {
+      ...player,
+      stats: {
+        ...player.stats,
+        df: player.stats.df + 12,
+        sp: player.stats.sp + 12,
+      },
+    };
+    return {
+      ...boosted,
+      stats: { ...boosted.stats, hp: getEffectiveStats(boosted).maxHp },
+    };
+  }
+  return player;
+}
+
 export function changePlayerJob(
   state: GameState,
   playerId: string,
@@ -482,23 +548,76 @@ export function changePlayerJob(
     : [...player.masteredJobs, player.jobId];
 
   const jobName = JOBS[targetJobId].name;
+  const isSpecialTier =
+    JOBS[targetJobId].tier === 'ULTIMATE' || JOBS[targetJobId].tier === 'SECRET';
   events.push({
-    id: `evt_${state.seq}_job_${playerId}`,
+    id: `evt_${state.seq}_job_${playerId}_${targetJobId}`,
     type: 'JOB_CHANGED',
-    title: `${player.name} 転職！`,
+    title: `${player.name} ${JOBS[targetJobId].tier === 'SECRET' ? '覚醒転職！' : '転職！'}`,
     detail: `新たな職業「${jobName}」に転職した！`,
     actorId: playerId,
-    accentColor: player.color,
-    isCutin: JOBS[targetJobId].tier === 'ULTIMATE',
+    accentColor: JOBS[targetJobId].tier === 'SECRET' ? '#f59e0b' : player.color,
+    isCutin: isSpecialTier,
   });
 
   return {
     ...state,
-    players: state.players.map((p) =>
-      p.id === playerId ? { ...p, jobId: targetJobId, masteredJobs: nextMastered } : p,
-    ),
+    players: state.players.map((p) => {
+      if (p.id !== playerId) return p;
+      const withBonus = applySecretJobFirstBonus(p, targetJobId);
+      return { ...withBonus, jobId: targetJobId, masteredJobs: nextMastered };
+    }),
     logs: [...state.logs, `${player.name}は「${jobName}」へ転職した！`],
   };
+}
+
+export function unlockAndTransformSecretJob(
+  state: GameState,
+  playerId: string,
+  secretJobId: JobId,
+  events: GameEvent[],
+  immediateTransform = true,
+): GameState {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) return state;
+
+  const unlocked = player.unlockedSecretJobs ?? [];
+  const nextUnlocked = unlocked.includes(secretJobId) ? unlocked : [...unlocked, secretJobId];
+  const jobName = JOBS[secretJobId].name;
+
+  if (player.jobId === secretJobId) {
+    events.push({
+      id: `evt_${state.seq}_secret_dup_${playerId}`,
+      type: 'RARE_LOOT',
+      title: `✨ ${jobName} の秘宝共鳴！`,
+      detail: `${player.name}はすでに「${jobName}」だったため、代わりに 1,000G を獲得した！`,
+      actorId: playerId,
+      accentColor: '#f59e0b',
+      isCutin: true,
+    });
+    return {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === playerId ? { ...p, cash: p.cash + 1000, unlockedSecretJobs: nextUnlocked } : p,
+      ),
+      logs: [
+        ...state.logs,
+        `【幸運覚醒】${player.name}はすでに${jobName}のため、共鳴ボーナス +1,000G を得た！`,
+      ],
+    };
+  }
+
+  let nextState: GameState = {
+    ...state,
+    players: state.players.map((p) =>
+      p.id === playerId ? { ...p, unlockedSecretJobs: nextUnlocked } : p,
+    ),
+  };
+
+  if (immediateTransform) {
+    nextState = changePlayerJob(nextState, playerId, secretJobId, events);
+  }
+  return nextState;
 }
 
 export function useFieldSpell(
@@ -531,13 +650,15 @@ export function useFieldSpell(
   const mageBoost =
     caster.jobId === 'DRUID'
       ? 1.35
-      : caster.jobId === 'SAGE'
-        ? 1.25
-        : caster.jobId === 'MAGE'
-          ? 1.2
-          : caster.jobId === 'ARMAMENTALIST'
-            ? 1.15
-            : 1.0;
+      : caster.jobId === 'DRAGON'
+        ? 1.3
+        : caster.jobId === 'SAGE'
+          ? 1.25
+          : caster.jobId === 'MAGE'
+            ? 1.2
+            : caster.jobId === 'ARMAMENTALIST'
+              ? 1.15
+              : 1.0;
   let rng = nextState.rngState;
   const logs = [...nextState.logs];
 
@@ -570,10 +691,14 @@ export function useFieldSpell(
       }
 
       if (spell.effect === 'DAMAGE' || spell.effect === 'SEAL_MAGIC') {
-        const dmg = Math.max(
+        const rawDmg = Math.max(
           10,
           Math.floor((spell.power + casterStats.mg * 0.65) * mageBoost),
         );
+        const dmg =
+          target.jobId === 'LIQUID_METAL_SLIME'
+            ? Math.max(5, Math.floor(rawDmg * 0.5))
+            : rawDmg;
         const newHp = Math.max(1, target.stats.hp - dmg);
         nextState = {
           ...nextState,

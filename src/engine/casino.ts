@@ -21,6 +21,41 @@ function applyCasinoWinBonus(
   let rng = rngState;
   let bonusMsg = '';
 
+  // カジノ大勝ち(700G以上)で超稀にレア隠し職「ドラゴン」「はぐれメタル」のさとりを解放
+  const secretChance = finalPrize >= 700 ? (player.jobId === 'GADABOUT' ? 12 : 8) : 0;
+  if (secretChance > 0) {
+    const secRoll = randInt(rng, 1, 100);
+    rng = secRoll.nextState;
+    if (secRoll.value <= secretChance) {
+      const unlockedList = nextPlayer.unlockedSecretJobs ?? [];
+      const candidates = (['DRAGON', 'LIQUID_METAL_SLIME'] as const).filter(
+        (jid) => !unlockedList.includes(jid) && !nextPlayer.masteredJobs.includes(jid) && nextPlayer.jobId !== jid,
+      );
+      if (candidates.length > 0) {
+        const pickedJob = pickOne(rng, [...candidates]);
+        rng = pickedJob.nextState;
+        const jid = pickedJob.value;
+        const satoriName = jid === 'DRAGON' ? 'ドラゴンのさとり' : 'はぐれのさとり';
+        const jobTitle = jid === 'DRAGON' ? 'ドラゴン' : 'はぐれメタル';
+        nextPlayer = {
+          ...nextPlayer,
+          unlockedSecretJobs: [...unlockedList, jid],
+        };
+        bonusMsg = ` ✨超特賞【${satoriName}】を入手し「${jobTitle}」へ転職可能になった！`;
+        logs.push(`【カジノ超特賞】${player.name}は${satoriName}を手に入れ、隠し職「${jobTitle}」が解放された！`);
+        events.push({
+          id: `evt_${seq}_casino_secret_${jid}`,
+          type: 'RARE_LOOT',
+          title: `超特賞！隠し職「${jobTitle}」解放！`,
+          detail: `${player.name}はカジノ特賞で「${satoriName}」を引き当てた！銀行で転職可能！`,
+          actorId: player.id,
+          accentColor: '#f59e0b',
+          isCutin: true,
+        });
+      }
+    }
+  }
+
   const roll = randInt(rng, 1, 100);
   rng = roll.nextState;
   const rareChance = finalPrize >= 700 ? (player.jobId === 'GADABOUT' ? 40 : 25) : 0;

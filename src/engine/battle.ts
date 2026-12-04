@@ -115,17 +115,21 @@ export function initPvpBattle(
   const a = state.players.find((p) => p.id === attackerId)!;
   const d = state.players.find((p) => p.id === defenderId)!;
   const aSpeedMult =
-    a.jobId === 'NINJA'
-      ? 1.2
-      : a.jobId === 'MARTIAL_ARTIST' || a.jobId === 'GODHAND'
-        ? 1.1
-        : 1.0;
+    a.jobId === 'LIQUID_METAL_SLIME'
+      ? 1.4
+      : a.jobId === 'NINJA'
+        ? 1.2
+        : a.jobId === 'MARTIAL_ARTIST' || a.jobId === 'GODHAND'
+          ? 1.1
+          : 1.0;
   const dSpeedMult =
-    d.jobId === 'NINJA'
-      ? 1.2
-      : d.jobId === 'MARTIAL_ARTIST' || d.jobId === 'GODHAND'
-        ? 1.1
-        : 1.0;
+    d.jobId === 'LIQUID_METAL_SLIME'
+      ? 1.4
+      : d.jobId === 'NINJA'
+        ? 1.2
+        : d.jobId === 'MARTIAL_ARTIST' || d.jobId === 'GODHAND'
+          ? 1.1
+          : 1.0;
   const aSp = getEffectiveStats(a).sp * aSpeedMult;
   const dSp = getEffectiveStats(d).sp * dSpeedMult;
   const firstId = aSp >= dSp ? a.id : d.id;
@@ -197,11 +201,13 @@ export function initMonsterBattle(
 
   const player = state.players.find((p) => p.id === playerId)!;
   const pSpeedMult =
-    player.jobId === 'NINJA'
-      ? 1.2
-      : player.jobId === 'MARTIAL_ARTIST' || player.jobId === 'GODHAND'
-        ? 1.1
-        : 1.0;
+    player.jobId === 'LIQUID_METAL_SLIME'
+      ? 1.4
+      : player.jobId === 'NINJA'
+        ? 1.2
+        : player.jobId === 'MARTIAL_ARTIST' || player.jobId === 'GODHAND'
+          ? 1.1
+          : 1.0;
   const pSp = getEffectiveStats(player).sp * pSpeedMult;
   const firstId = pSp >= scaledStats.sp ? player.id : monster.id;
   const secondId = firstId === player.id ? monster.id : player.id;
@@ -315,7 +321,10 @@ export function resolveBattleExchange(
   } else if (atkCmd === 'FLEE') {
     const fleeBonus =
       atkPlayer && (atkPlayer.jobId === 'THIEF' || atkPlayer.jobId === 'NINJA') ? 20 : 0;
-    const rate = Math.min(90, Math.max(25, 50 + (atkStats.sp - defStats.sp) * 2 + fleeBonus));
+    const rate =
+      atkPlayer?.jobId === 'LIQUID_METAL_SLIME'
+        ? 95
+        : Math.min(90, Math.max(25, 50 + (atkStats.sp - defStats.sp) * 2 + fleeBonus));
     const roll = randInt(rng, 1, 100);
     rng = roll.nextState;
     if (roll.value <= rate) {
@@ -356,6 +365,10 @@ export function resolveBattleExchange(
         atkJobMult *= atkPlayer.jobId === 'DRUID' ? 1.35 : atkPlayer.jobId === 'SAGE' ? 1.25 : 1.2;
       }
       if (atkPlayer.jobId === 'HERO') atkJobMult *= 1.15;
+      if (atkPlayer.jobId === 'DRAGON') {
+        atkJobMult *= 1.3;
+        jobCritBonus += 15;
+      }
       if (
         (atkPlayer.jobId === 'HERO' || atkWeapon?.effect === 'DARK_LORD_SLAYER') &&
         defPlayer &&
@@ -391,7 +404,13 @@ export function resolveBattleExchange(
     }
 
     const defJobReduce =
-      defPlayer?.jobId === 'PALADIN' ? 0.85 : defPlayer?.jobId === 'HERO' ? 0.9 : 1.0;
+      defPlayer?.jobId === 'LIQUID_METAL_SLIME'
+        ? 0.5
+        : defPlayer?.jobId === 'PALADIN'
+          ? 0.85
+          : defPlayer?.jobId === 'HERO'
+            ? 0.9
+            : 1.0;
     const isPierce =
       atkWeapon?.effect === 'PIERCE_DF' ||
       atkWeapon?.effect === 'TRIPLE_BREAKER' ||

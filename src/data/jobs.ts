@@ -289,6 +289,38 @@ export const JOBS: Record<JobId, JobDefinition> = {
     },
     unlockDesc: 'Lv7以上 かつ 賢者／魔法戦士／ビショップのいずれかを経験',
   },
+  DRAGON: {
+    id: 'DRAGON',
+    name: 'ドラゴン',
+    tier: 'SECRET',
+    description: '伝説の竜へと覚醒した希少なモンスター職。規格外の生命力と灼熱の破壊力を誇る。',
+    passiveName: 'しゃくねつの咆哮',
+    passiveDesc: '全与ダメ +30%・会心率 +15%・毎ターンHP15%回復（初回転職時 最大HP+35＆全快）',
+    growthRanges: {
+      hp: [20, 32],
+      at: [7, 11],
+      df: [5, 8],
+      mg: [4, 7],
+      sp: [3, 6],
+    },
+    unlockDesc: '宝箱・チャンス・カジノ特賞の激レア「ドラゴンのさとり」で稀に解放',
+  },
+  LIQUID_METAL_SLIME: {
+    id: 'LIQUID_METAL_SLIME',
+    name: 'はぐれメタル',
+    tier: 'SECRET',
+    description: '白銀の鋼体を持つ超希少モンスター職。鉄壁の耐性と電光石火の俊敏さで翻弄する。',
+    passiveName: 'メタルボディ',
+    passiveDesc: '全被ダメ -50%・先攻+40%・逃走95%・EXP+50%・サラリー+20%（初回転職時 DF+12/SP+12）',
+    growthRanges: {
+      hp: [5, 9],
+      at: [3, 6],
+      df: [9, 14],
+      mg: [4, 7],
+      sp: [9, 14],
+    },
+    unlockDesc: '宝箱・チャンス・カジノ特賞の激レア「はぐれのさとり」で稀に解放',
+  },
 };
 
 export const BASIC_JOBS: JobId[] = [
@@ -314,7 +346,14 @@ export const ADVANCED_JOBS: JobId[] = [
 
 export const ULTIMATE_JOBS: JobId[] = ['HERO', 'GODHAND', 'DRUID'];
 
-export const ALL_JOB_IDS: JobId[] = [...BASIC_JOBS, ...ADVANCED_JOBS, ...ULTIMATE_JOBS];
+export const SECRET_JOBS: JobId[] = ['DRAGON', 'LIQUID_METAL_SLIME'];
+
+export const ALL_JOB_IDS: JobId[] = [
+  ...BASIC_JOBS,
+  ...ADVANCED_JOBS,
+  ...ULTIMATE_JOBS,
+  ...SECRET_JOBS,
+];
 
 export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
   const mastered = new Set<JobId>([...player.masteredJobs, player.jobId]);
@@ -366,5 +405,8 @@ export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
         player.level >= 7 &&
         (mastered.has('SAGE') || mastered.has('ARMAMENTALIST') || mastered.has('BISHOP'))
       );
+    case 'DRAGON':
+    case 'LIQUID_METAL_SLIME':
+      return Boolean(player.unlockedSecretJobs?.includes(jobId) || mastered.has(jobId));
   }
 }

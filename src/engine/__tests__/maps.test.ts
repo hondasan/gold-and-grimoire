@@ -5,7 +5,17 @@ describe('Map Definitions Integrity', () => {
   it('all 9 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
     expect(MAPS.length).toBe(9);
 
+    const expectedCounts: Record<string, number> = {
+      royal_twin_ring: 29,
+      pirate_wind_fort: 40,
+      theater_aria: 28,
+      oracle_casino_palace: 44,
+    };
+
     for (const map of MAPS) {
+      if (expectedCounts[map.id] !== undefined) {
+        expect(map.tiles.length, `Exact tile count for ${map.id}`).toBe(expectedCounts[map.id]);
+      }
       const byId = new Map(map.tiles.map((t) => [t.id, t]));
       expect(map.tiles.length).toBe(byId.size);
 

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { Crown, Flame, Gavel, Gift, Handshake, Sparkles } from 'lucide-react';
 import { getEquipmentSpecialBadge, getItemRarity, ITEM_BY_ID } from '../../data/items';
+import { JOBS } from '../../data/jobs';
 import { calculatePlayerAssetBreakdown } from '../../engine/economy';
 import { previewEquipmentPurchase } from '../../engine/rpg';
 import { GameAction, GameState, NegotiationOffer } from '../../types/game';
 import { CharPortrait } from '../CharPortrait';
+import { CharacterPixelSprite } from '../PixelSprites';
 import { CasinoModal } from './CasinoModal';
 
 interface SpecialModalsProps {
@@ -326,6 +328,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
         : null;
 
     let statBadge = '💰 財宝';
+    if (tr.secretJobId) statBadge = '✨ 激レア転職の書（さとり）';
     if (item?.kind === 'WEAPON') statBadge = `🗡 武器 / AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
     if (item?.kind === 'ARMOR') statBadge = `🛡 防具 / DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
     if (item?.kind === 'ATTACK_SPELL') statBadge = `🔥 攻撃魔法 / 威力${item.power}`;
@@ -339,7 +342,24 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-300 text-xs font-black">
             <Gift className="w-4 h-4" /> TREASURE CHEST!
           </div>
-          <div className="text-4xl animate-bounce">🎁</div>
+          {tr.secretJobId ? (
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="rounded-2xl bg-slate-950/90 border-2 border-amber-300 p-2 shadow-[0_0_20px_rgba(251,191,36,0.65)]">
+                <CharacterPixelSprite
+                  characterId={opener.characterId}
+                  jobId={tr.secretJobId}
+                  playerColor={opener.color}
+                  animated
+                  size={64}
+                />
+              </div>
+              <span className="font-dq text-xs font-black text-amber-300">
+                隠し職業「{JOBS[tr.secretJobId].name}」へ覚醒転職！
+              </span>
+            </div>
+          ) : (
+            <div className="text-4xl animate-bounce">🎁</div>
+          )}
           <div>
             <div className="text-[11px] font-bold text-sky-300 flex items-center justify-center gap-1.5 flex-wrap">
               {rarity && (
@@ -396,7 +416,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
             <div className="text-xs font-bold text-slate-300">
               {opener.name} が宝箱の中身を確認しています…
             </div>
-          ) : !item ? (
+          ) : !item && !tr.secretJobId ? (
             <button
               type="button"
               onClick={() =>
@@ -415,11 +435,13 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 }
                 className="py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white font-black text-xs shadow-lg"
               >
-                {equipCompare
-                  ? equipCompare.tradeInRefund > 0
-                    ? `装備！(下取+${equipCompare.tradeInRefund}G)`
-                    : '装備する！'
-                  : '手に入れる！'}
+                {tr.secretJobId
+                  ? '✨ さとりを使って転職！'
+                  : equipCompare
+                    ? equipCompare.tradeInRefund > 0
+                      ? `装備！(下取+${equipCompare.tradeInRefund}G)`
+                      : '装備する！'
+                    : '手に入れる！'}
               </button>
               <button
                 type="button"

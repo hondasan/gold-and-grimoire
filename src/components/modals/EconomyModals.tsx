@@ -17,6 +17,7 @@ import {
   BASIC_JOBS,
   isJobUnlocked,
   JOBS,
+  SECRET_JOBS,
   ULTIMATE_JOBS,
 } from '../../data/jobs';
 import {
@@ -1119,6 +1120,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         ['基本職 (初期からも選択可能)', BASIC_JOBS],
                         ['上級職 (Lv.4〜5以上＆前提職で解放)', ADVANCED_JOBS],
                         ['最上位職 (Lv.7〜8以上＆上級職で解放)', ULTIMATE_JOBS],
+                        ['✨ レア隠し職 (ラッキーイベント限定)', SECRET_JOBS],
                       ] as const
                     ).map(([groupTitle, jobList]) => (
                       <div key={groupTitle} className="space-y-1.5">
@@ -1131,6 +1133,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                             const unlocked = isJobUnlocked(current, jid);
                             const isCur = current.jobId === jid;
                             const isMastered = current.masteredJobs.includes(jid);
+                            const isSecretLocked = j.tier === 'SECRET' && !unlocked;
                             return (
                               <div
                                 key={jid}
@@ -1138,29 +1141,49 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                                   isCur
                                     ? 'border-amber-400 bg-indigo-950/75'
                                     : unlocked
-                                      ? 'border-emerald-400/70 bg-slate-900'
+                                      ? j.tier === 'SECRET'
+                                        ? 'border-amber-400/90 bg-amber-950/35'
+                                        : 'border-emerald-400/70 bg-slate-900'
                                       : 'border-slate-700 bg-slate-900/60 opacity-60'
                                 }`}
                               >
                                 <div className="shrink-0 rounded-lg bg-slate-950 border border-white/25 p-0.5">
-                                  <CharacterPixelSprite
-                                    characterId={current.characterId}
-                                    jobId={jid}
-                                    playerColor={current.color}
-                                    size={38}
-                                  />
+                                  {isSecretLocked ? (
+                                    <div className="w-[38px] h-[38px] flex items-center justify-center font-dq font-black text-amber-300 text-lg">
+                                      ？
+                                    </div>
+                                  ) : (
+                                    <CharacterPixelSprite
+                                      characterId={current.characterId}
+                                      jobId={jid}
+                                      playerColor={current.color}
+                                      size={38}
+                                    />
+                                  )}
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center justify-between gap-1">
                                     <span className="font-dq font-black text-sm text-white truncate">
-                                      {j.name}
+                                      {isSecretLocked ? '？？？ (シークレット)' : j.name}
                                     </span>
                                     <span className="font-dq text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-950 border border-white/30 text-amber-300 shrink-0">
-                                      {isCur ? '現在' : isMastered ? '経験済' : j.tier === 'ULTIMATE' ? '最上位' : j.tier === 'ADVANCED' ? '上級' : '基本'}
+                                      {isCur
+                                        ? '現在'
+                                        : isMastered
+                                          ? '経験済'
+                                          : j.tier === 'SECRET'
+                                            ? 'レア隠し'
+                                            : j.tier === 'ULTIMATE'
+                                              ? '最上位'
+                                              : j.tier === 'ADVANCED'
+                                                ? '上級'
+                                                : '基本'}
                                     </span>
                                   </div>
                                   <div className="text-[11px] text-emerald-200 mt-0.5 leading-snug">
-                                    {j.passiveName}: {j.passiveDesc}
+                                    {isSecretLocked
+                                      ? 'ラッキーイベントで「さとり」を入手すると正体と極限能力が解放されます'
+                                      : `${j.passiveName}: ${j.passiveDesc}`}
                                   </div>
                                   <div className="text-[10px] text-slate-400 mt-0.5">条件: {j.unlockDesc}</div>
                                   {!isCur && unlocked && (

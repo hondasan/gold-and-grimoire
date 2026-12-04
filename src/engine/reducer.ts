@@ -62,6 +62,7 @@ import {
   previewEquipmentPurchase,
   rollRandomTreasure,
   shouldOfferDarkLord,
+  unlockAndTransformSecretJob,
   useFieldItem,
   useFieldSpell,
 } from './rpg';
@@ -85,6 +86,8 @@ const BASE_JOB_STATS: Record<JobId, PlayerState['stats']> = {
   HERO: { maxHp: 100, hp: 100, at: 18, df: 15, mg: 15, sp: 15 },
   GODHAND: { maxHp: 102, hp: 102, at: 22, df: 15, mg: 8, sp: 18 },
   DRUID: { maxHp: 80, hp: 80, at: 11, df: 13, mg: 24, sp: 15 },
+  DRAGON: { maxHp: 120, hp: 120, at: 24, df: 16, mg: 16, sp: 15 },
+  LIQUID_METAL_SLIME: { maxHp: 82, hp: 82, at: 14, df: 28, mg: 14, sp: 30 },
 };
 
 const STARTER_GEAR: Partial<
@@ -167,6 +170,7 @@ export function createInitialGameState(
       customTitleTurns: 0,
       jobId: job,
       masteredJobs: [job],
+      unlockedSecretJobs: [],
       level: 1,
       exp: 0,
       nextExp: expForNextLevel(1),
@@ -535,7 +539,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
   const armor = getArmor(activeP.armorId);
   let regenRatio = 0;
   if (activeP.jobId === 'PRIEST' || activeP.jobId === 'PALADIN') regenRatio += 0.1;
-  if (activeP.jobId === 'BISHOP') regenRatio += 0.15;
+  if (activeP.jobId === 'BISHOP' || activeP.jobId === 'DRAGON') regenRatio += 0.15;
   if (armor?.effect === 'REGEN') regenRatio += 0.08;
   if (regenRatio > 0) {
     const effMax = getEffectiveStats(activeP).maxHp;
@@ -1624,11 +1628,13 @@ export function reduceGameState(
             .filter((t) => t.ownerId === currentPlayer.id)
             .reduce((s, t) => s + (t.shopValue ?? t.basePrice ?? 250), 0);
           const salaryJobBonus =
-            updatedPlayer.jobId === 'BISHOP'
-              ? 1.15
-              : updatedPlayer.jobId === 'SUPERSTAR'
-                ? 1.1
-                : 1.0;
+            updatedPlayer.jobId === 'LIQUID_METAL_SLIME'
+              ? 1.2
+              : updatedPlayer.jobId === 'BISHOP'
+                ? 1.15
+                : updatedPlayer.jobId === 'SUPERSTAR'
+                  ? 1.1
+                  : 1.0;
           const darkPenalty = updatedPlayer.darkLordTurns > 0 ? 0.5 : 1.0;
           salaryPaid = Math.floor(
             (nextState.baseSalary + shopTotal * 0.12 + updatedPlayer.level * 55) *
@@ -2641,6 +2647,21 @@ export function reduceGameState(
           logs.push(`${currentPlayer.name}は重力の呪いで HP-20＆${card.value}ターンダイス制限を受けた…。`);
           break;
         }
+        case 'SECRET_JOB_DRAGON':
+        case 'SECRET_JOB_METAL': {
+          const targetJob: JobId =
+            card.effect === 'SECRET_JOB_DRAGON' ? 'DRAGON' : 'LIQUID_METAL_SLIME';
+          nextState = { ...nextState, rngState: rng, logs };
+          nextState = unlockAndTransformSecretJob(
+            nextState,
+            currentPlayer.id,
+            targetJob,
+            events,
+            true,
+          );
+          const done = advanceTurn(nextState, events);
+          return { state: { ...done, seq: state.seq + 1 }, events };
+        }
       }
 
       nextState = { ...nextState, rngState: rng, logs };
@@ -2657,7 +2678,31 @@ export function reduceGameState(
       const logs = [...nextState.logs];
       let banner = '';
 
-      if (!tr.itemId || action.mode === 'SELL') {
+      if (tr.secretJobId && action.mode !== 'SELL') {
+        nextState = { ...nextState, logs };
+        nextState = unlockAndTransformSecretJob(
+          nextState,
+          currentPlayer.id,
+          tr.secretJobId,
+          events,
+          true,
+        );
+        const jobLabel =
+          tr.secretJobId === 'DRAGON' ? 'ドラゴン' : 'はぐれメタル';
+        const bannerText = `✨ ${currentPlayer.name} は激レア隠し職「${jobLabel}」へ覚醒転職した！`;
+        nextState = { ...nextState, lastBannerText: bannerText };
+        const done = advanceTurn(nextState, events);
+        return { state: { ...done, seq: state.seq + 1 }, events };
+      }
+
+      if (tr.secretJobId && action.mode === 'SELL') {
+        const gain = tr.sellValue;
+        nextState.players = nextState.players.map((p) =>
+          p.id === currentPlayer.id ? { ...p, cash: p.cash + gain } : p,
+        );
+        banner = `🎁 ${currentPlayer.name} は激レアのさとりを売却し ${gain}G を獲得！`;
+        logs.push(`${currentPlayer.name}はさとりを換金し、${gain}G を手に入れた！`);
+      } else if (!tr.itemId || action.mode === 'SELL') {
         const gain = tr.itemId ? tr.sellValue : tr.goldAmount;
         nextState.players = nextState.players.map((p) =>
           p.id === currentPlayer.id ? { ...p, cash: p.cash + gain } : p,

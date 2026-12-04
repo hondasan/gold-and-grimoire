@@ -325,4 +325,18 @@ export const CHANCE_CARDS: ChanceCardDef[] = [
     effect: 'GRAVITY_CURSE',
     value: 2,
   },
+  {
+    id: 'cc_47',
+    title: '🐉 伝説の竜のさとり！',
+    description: '天の啓示により激レア職業「ドラゴン」の力が覚醒した！そのままドラゴンへ転職できる！',
+    effect: 'SECRET_JOB_DRAGON',
+    value: 1,
+  },
+  {
+    id: 'cc_48',
+    title: '💧 奇跡のはぐれのさとり！',
+    description: '白銀の閃光が舞い降り激レア職業「はぐれメタル」が覚醒！そのままはぐれメタルへ転職できる！',
+    effect: 'SECRET_JOB_METAL',
+    value: 1,
+  },
 ];

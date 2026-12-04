@@ -500,6 +500,61 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     put(0, 11, 'G');
   }
 
+  // レア隠し職：ドラゴン・はぐれメタルは専用のモンスター姿へ変化
+  if (jobId === 'DRAGON') {
+    const dragonRows = [
+      '..G..........G..',
+      '.OG..........GO.',
+      '.OGG..OOOO..GGO.',
+      '..OO.OCCCCO.OO..',
+      '.OO.OCWOCWCO.OO.',
+      'OCCOOCCCCCCOOCCO',
+      'OcCCOOCCWWOOCCCc',
+      'OccCCOOOOOOCCccO',
+      '.OcccCCCCCCcccO.',
+      '..OOOCGGGGCOOO..',
+      '...OCCGGGGCCO...',
+      '...OCCGGGGCCOR..',
+      '...OCCGGGGCCOGR.',
+      '...OCcCCCCcCOOO.',
+      '...OCCO..OCCO...',
+      '..OGGGO..OGGGO..',
+      '..OOOO....OOOO..',
+      '................',
+    ];
+    for (let y = 0; y < 18; y++) {
+      for (let x = 0; x < 16; x++) {
+        grid[y][x] = dragonRows[y][x];
+      }
+    }
+  } else if (jobId === 'LIQUID_METAL_SLIME') {
+    const slimeRows = [
+      '................',
+      '................',
+      '.........WO.....',
+      '........OWWO....',
+      '.......OWWWWO...',
+      '....OOOOOOOOO...',
+      '..OOWWWIIIIIIOO.',
+      '.OWWWIIIIIIIIIIO',
+      '.OWWIOWOIOWOIIIO',
+      'OWWIIOOWIOOWIIIc',
+      'OWIIIIIIIIIIIIIc',
+      'OIIIIWIIIIWIIIIc',
+      'OIIIIIIIIIIIIIcO',
+      '.OccCCCCCCCCccO.',
+      '..OOCCCCCCCCOO..',
+      '....OOOOOOOO....',
+      '................',
+      '................',
+    ];
+    for (let y = 0; y < 18; y++) {
+      for (let x = 0; x < 16; x++) {
+        grid[y][x] = slimeRows[y][x];
+      }
+    }
+  }
+
   const palette: Record<string, string> = {
     O: '#090d16',
     H: prof.hair,

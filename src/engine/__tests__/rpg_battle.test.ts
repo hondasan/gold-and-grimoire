@@ -27,6 +27,7 @@ import {
   getEffectiveStats,
   grantExpAndLevelUp,
   previewEquipmentPurchase,
+  unlockAndTransformSecretJob,
 } from '../rpg';
 
 function makeTestState() {
@@ -231,11 +232,13 @@ describe('RPG & Battle Mechanics', () => {
     expect(MONSTERS.every((m) => m.name.length > 0)).toBe(true);
   });
 
-  it('supports 18 DQ-inspired jobs, prevents HP overflow on level up, and blocks buying non-shop rare weapons', () => {
-    expect(ALL_JOB_IDS.length).toBe(18);
+  it('supports 20 DQ-inspired jobs including secret jobs, prevents HP overflow on level up, and blocks buying non-shop rare weapons', () => {
+    expect(ALL_JOB_IDS.length).toBe(20);
     expect(JOBS.GADABOUT.name).toBe('遊び人');
     expect(JOBS.GODHAND.name).toBe('ゴッドハンド');
     expect(JOBS.DRUID.name).toBe('天地雷鳴士');
+    expect(JOBS.DRAGON.name).toBe('ドラゴン');
+    expect(JOBS.LIQUID_METAL_SLIME.name).toBe('はぐれメタル');
 
     let state = makeTestState();
     // 遊び人 Lv4 -> 賢者・スーパースター解放 / 武闘家 Lv7 -> ゴッドハンド解放確認
@@ -320,5 +323,62 @@ describe('RPG & Battle Mechanics', () => {
     const afterCashOut = cashOutCasino(casinoState, 'p1', []);
     expect(afterCashOut.casino).toBeNull();
     expect(afterCashOut.phase).toBe('TURN_END');
+  });
+
+  it('keeps DRAGON and LIQUID_METAL_SLIME locked until lucky unlock, applies transform bonuses, 50% damage cut, and +50% EXP', () => {
+    let state = makeTestState();
+    state.players[0] = {
+      ...state.players[0],
+      jobId: 'HERO',
+      level: 10,
+      masteredJobs: ['WARRIOR', 'KNIGHT', 'HERO'],
+    };
+    // 通常レベルアップや上級職経験だけでは絶対解放されない
+    expect(isJobUnlocked(state.players[0], 'DRAGON')).toBe(false);
+    expect(isJobUnlocked(state.players[0], 'LIQUID_METAL_SLIME')).toBe(false);
+
+    // はぐれメタルのさとりで解放＆即転職（DF+12, SP+12 & EXP+50%）
+    const baseDf = state.players[0].stats.df;
+    const baseSp = state.players[0].stats.sp;
+    const baseExp = state.players[0].exp;
+    let metalState = unlockAndTransformSecretJob(state, 'p1', 'LIQUID_METAL_SLIME', [], true);
+    const metalP = metalState.players[0];
+    expect(metalP.jobId).toBe('LIQUID_METAL_SLIME');
+    expect(isJobUnlocked(metalP, 'LIQUID_METAL_SLIME')).toBe(true);
+    expect(metalP.stats.df).toBe(baseDf + 12);
+    expect(metalP.stats.sp).toBe(baseSp + 12);
+
+    metalState = grantExpAndLevelUp(metalState, 'p1', 20, []);
+    expect(metalState.players[0].exp - baseExp).toBe(30); // 20 * 1.5
+
+    // ドラゴンのさとりで解放＆即転職（最大HP+35 & 与ダメ+30%）
+    const beforeHpMax = state.players[0].stats.maxHp;
+    const dragonState = unlockAndTransformSecretJob(state, 'p1', 'DRAGON', [], true);
+    expect(dragonState.players[0].jobId).toBe('DRAGON');
+    expect(dragonState.players[0].stats.maxHp).toBe(beforeHpMax + 35);
+    expect(isJobUnlocked(dragonState.players[0], 'DRAGON')).toBe(true);
+
+    // メタルボディの被ダメ-50%確認（同一防御ステータス・十分高い攻撃力で最小ダメージ床を回避して比較）
+    let pvpNormal = initPvpBattle(state, 'p2', 'p1', []);
+    pvpNormal.battle!.currentAttackerSide = 'A';
+    pvpNormal.players = pvpNormal.players.map((p) => {
+      if (p.id === 'p2') return { ...p, stats: { ...p.stats, at: 40 } };
+      if (p.id === 'p1') return { ...p, jobId: 'WARRIOR', stats: { ...p.stats, df: 20, maxHp: 200, hp: 200 } };
+      return p;
+    });
+    const dmgNormalRes = resolveBattleExchange(pvpNormal, 'ATTACK', 'COUNTER', []);
+    const dmgNormal = dmgNormalRes.battle?.logs[0]?.damageToDefender ?? dmgNormalRes.battleResult?.damageToDefender ?? 0;
+
+    let pvpMetal = initPvpBattle(state, 'p2', 'p1', []);
+    pvpMetal.battle!.currentAttackerSide = 'A';
+    pvpMetal.players = pvpMetal.players.map((p) => {
+      if (p.id === 'p2') return { ...p, stats: { ...p.stats, at: 40 } };
+      if (p.id === 'p1') return { ...p, jobId: 'LIQUID_METAL_SLIME', stats: { ...p.stats, df: 20, maxHp: 200, hp: 200 } };
+      return p;
+    });
+    const dmgMetalRes = resolveBattleExchange(pvpMetal, 'ATTACK', 'COUNTER', []);
+    const dmgMetal = dmgMetalRes.battle?.logs[0]?.damageToDefender ?? dmgMetalRes.battleResult?.damageToDefender ?? 0;
+    expect(dmgNormal).toBeGreaterThan(20);
+    expect(dmgMetal).toBeLessThan(dmgNormal);
   });
 });

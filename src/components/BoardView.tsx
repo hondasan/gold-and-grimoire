@@ -245,9 +245,10 @@ export const BoardView: React.FC<BoardViewProps> = ({
   onSelectTargetTile,
   floatingPopups,
 }) => {
+  const isLargeMap = state.tileOrder.length >= 36;
   const containerRef = useRef<HTMLDivElement>(null);
   const [autoFollow, setAutoFollow] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+    typeof window !== 'undefined' ? window.innerWidth < 768 || isLargeMap : isLargeMap,
   );
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -278,8 +279,10 @@ export const BoardView: React.FC<BoardViewProps> = ({
     state.mapId === 'simple_ring'
       ? { w: 112, h: 84 }
       : state.mapId === 'astral_islands' ||
-          state.mapId === 'oracle_casino_palace' ||
-          state.mapId === 'pirate_wind_fort'
+          state.mapId === 'royal_twin_ring' ||
+          state.mapId === 'pirate_wind_fort' ||
+          state.mapId === 'theater_aria' ||
+          state.mapId === 'oracle_casino_palace'
         ? { w: 94, h: 68 }
         : { w: 100, h: 74 };
 
@@ -325,15 +328,27 @@ export const BoardView: React.FC<BoardViewProps> = ({
     if (!tile) return;
     const cw = el.clientWidth;
     const ch = el.clientHeight;
+    const isDesktop = cw >= 768;
+    const hudReserveX = cw >= 1024 ? 190 : isDesktop ? 140 : 0;
+    const desktopScale = isLargeMap ? 0.86 : 0.94;
     const targetScale = zoomIn
-      ? Math.max(0.84, Math.min(1.12, cw / 430))
+      ? isDesktop
+        ? desktopScale
+        : Math.max(0.84, Math.min(1.12, cw / 430))
       : Math.max(scale, 0.85);
     setScale(targetScale);
     setPan({
-      x: cw / 2 - tile.x * targetScale,
+      x: (cw - hudReserveX) / 2 - tile.x * targetScale,
       y: ch / 2 - tile.y * targetScale,
     });
   };
+
+  // マップ切り替え時に大型マップ(36マス以上)またはスマホなら自動追従を初期ON
+  useEffect(() => {
+    const shouldFollow =
+      typeof window !== 'undefined' ? window.innerWidth < 768 || isLargeMap : isLargeMap;
+    setAutoFollow(shouldFollow);
+  }, [state.mapId, isLargeMap]);
 
   // スマホ自動追従カメラ（手番キャラが変わったり1マス進むたびに滑らか追従）
   useEffect(() => {
@@ -1212,6 +1227,26 @@ export const BoardView: React.FC<BoardViewProps> = ({
             title="縮小"
           >
             <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (autoFollow) {
+                setAutoFollow(false);
+                fitBoard();
+              } else {
+                setAutoFollow(true);
+                if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+              }
+            }}
+            className={`p-2 rounded-xl shadow-lg border transition ${
+              autoFollow
+                ? 'bg-amber-400 text-slate-950 border-white hover:brightness-110'
+                : 'bg-slate-900/90 text-amber-300 border-amber-400/50 hover:bg-slate-800'
+            }`}
+            title={autoFollow ? '全体表示に切り替え' : '手番キャラを追従拡大'}
+          >
+            {autoFollow ? <Maximize2 className="w-4 h-4" /> : <Crosshair className="w-4 h-4" />}
           </button>
         </div>
       </div>

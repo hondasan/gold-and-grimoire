@@ -21,7 +21,9 @@ export type JobId =
   | 'SUPERSTAR'
   | 'HERO'
   | 'GODHAND'
-  | 'DRUID';
+  | 'DRUID'
+  | 'DRAGON'
+  | 'LIQUID_METAL_SLIME';
 
 export type SuitMark = 'SPADE' | 'HEART' | 'DIAMOND' | 'CLUB';
 
@@ -98,6 +100,7 @@ export interface PlayerState {
   customTitleTurns: number;
   jobId: JobId;
   masteredJobs: JobId[];
+  unlockedSecretJobs?: JobId[];
   level: number;
   exp: number;
   nextExp: number;
@@ -171,7 +174,7 @@ export interface CharacterPreset {
 export interface JobDefinition {
   id: JobId;
   name: string;
-  tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE';
+  tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE' | 'SECRET';
   description: string;
   passiveName: string;
   passiveDesc: string;
@@ -363,11 +366,14 @@ export type ChanceCardEffect =
   | 'WEALTH_TAX'
   | 'PROPERTY_MAINTENANCE'
   | 'SLIME_MISHAP'
-  | 'GRAVITY_CURSE';
+  | 'GRAVITY_CURSE'
+  | 'SECRET_JOB_DRAGON'
+  | 'SECRET_JOB_METAL';
 
 export interface TreasureRewardState {
   playerId: string;
   itemId: string | null;
+  secretJobId?: JobId | null;
   goldAmount: number;
   sellValue: number;
   headline: string;
