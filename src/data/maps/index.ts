@@ -5,6 +5,7 @@ import { ROYAL_TWIN_RING_MAP } from './royalTwinRing';
 import { PIRATE_WIND_FORT_MAP } from './pirateWindFort';
 import { THEATER_ARIA_MAP } from './theaterAria';
 import { ORACLE_CASINO_PALACE_MAP } from './oracleCasinoPalace';
+import { ALEFGARD_MAP } from './alefgard';
 
 // 隣接グラフが必ず双方向になるように正規化する
 function normalizeMap(def: MapDefinition): MapDefinition {
@@ -36,6 +37,7 @@ export const MAPS: MapDefinition[] = [
   normalizeMap(PIRATE_WIND_FORT_MAP),
   normalizeMap(THEATER_ARIA_MAP),
   normalizeMap(ORACLE_CASINO_PALACE_MAP),
+  normalizeMap(ALEFGARD_MAP),
 ];
 
 export const MAP_BY_ID: Record<string, MapDefinition> = Object.fromEntries(

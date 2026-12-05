@@ -300,8 +300,8 @@ export function rollRandomTreasure(
         sellValue: 1200,
         headline: isDragon ? '✨激レア！ ドラゴンのさとり' : '✨激レア！ はぐれのさとり',
         description: isDragon
-          ? '【超希少の転職書】使うと隠し職「ドラゴン」（全与ダメ+30%・会心+15%・毎ターンHP回復）へ即転職！'
-          : '【超希少の転職書】使うと隠し職「はぐれメタル」（全被ダメ-50%・先攻+40%・EXP+50%）へ即転職！',
+          ? '【超希少の転職書】使うと隠し職「ドラゴン」（全与ダメ+38%・被ダメ-10%・会心+20%・毎ターンHP18%回復）へ即転職！'
+          : '【超希少の転職書】使うと隠し職「はぐれメタル」（全被ダメ-55%・先攻+45%・EXP+65%・サラリー+25%）へ即転職！',
       },
     };
   }
@@ -386,7 +386,7 @@ export function grantExpAndLevelUp(
 
   let rng = state.rngState;
   const effectiveExpGain =
-    player.jobId === 'LIQUID_METAL_SLIME' ? Math.floor(expGain * 1.5) : expGain;
+    player.jobId === 'LIQUID_METAL_SLIME' ? Math.floor(expGain * 1.65) : expGain;
   player.exp += effectiveExpGain;
   const logs = [...state.logs];
 
@@ -510,7 +510,11 @@ function applySecretJobFirstBonus(player: PlayerState, targetJobId: JobId): Play
   if (targetJobId === 'DRAGON') {
     const boosted: PlayerState = {
       ...player,
-      stats: { ...player.stats, maxHp: player.stats.maxHp + 35 },
+      stats: {
+        ...player.stats,
+        maxHp: player.stats.maxHp + 45,
+        at: player.stats.at + 6,
+      },
     };
     return {
       ...boosted,
@@ -522,8 +526,8 @@ function applySecretJobFirstBonus(player: PlayerState, targetJobId: JobId): Play
       ...player,
       stats: {
         ...player.stats,
-        df: player.stats.df + 12,
-        sp: player.stats.sp + 12,
+        df: player.stats.df + 15,
+        sp: player.stats.sp + 15,
       },
     };
     return {
@@ -650,10 +654,10 @@ export function useFieldSpell(
   const casterStats = getEffectiveStats(caster);
   const mageBoost =
     caster.jobId === 'DRUID'
-      ? 1.35
+      ? 1.42
       : caster.jobId === 'DRAGON'
-        ? 1.3
-        : caster.jobId === 'SAGE'
+        ? 1.38
+        : caster.jobId === 'HERO' || caster.jobId === 'SAGE'
           ? 1.25
           : caster.jobId === 'MAGE'
             ? 1.2
@@ -696,10 +700,15 @@ export function useFieldSpell(
           10,
           Math.floor((spell.power + casterStats.mg * 0.65) * mageBoost),
         );
-        const dmg =
+        const targetReduce =
           target.jobId === 'LIQUID_METAL_SLIME'
-            ? Math.max(5, Math.floor(rawDmg * 0.5))
-            : rawDmg;
+            ? 0.45
+            : target.jobId === 'HERO'
+              ? 0.8
+              : target.jobId === 'DRAGON'
+                ? 0.9
+                : 1.0;
+        const dmg = Math.max(5, Math.floor(rawDmg * targetReduce));
         const newHp = Math.max(1, target.stats.hp - dmg);
         nextState = {
           ...nextState,

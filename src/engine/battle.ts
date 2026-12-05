@@ -107,6 +107,20 @@ function autoResolveCpuBattleLoop(
   return s;
 }
 
+function getJobSpeedMult(player: PlayerState): number {
+  const jobMult =
+    player.jobId === 'LIQUID_METAL_SLIME'
+      ? 1.45
+      : player.jobId === 'NINJA'
+        ? 1.2
+        : player.jobId === 'GODHAND'
+          ? 1.15
+          : player.jobId === 'MARTIAL_ARTIST'
+            ? 1.1
+            : 1.0;
+  return jobMult * (getWeapon(player.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
+}
+
 export function initPvpBattle(
   state: GameState,
   attackerId: string,
@@ -115,24 +129,8 @@ export function initPvpBattle(
 ): GameState {
   const a = state.players.find((p) => p.id === attackerId)!;
   const d = state.players.find((p) => p.id === defenderId)!;
-  const aSpeedMult =
-    (a.jobId === 'LIQUID_METAL_SLIME'
-      ? 1.4
-      : a.jobId === 'NINJA'
-        ? 1.2
-        : a.jobId === 'MARTIAL_ARTIST' || a.jobId === 'GODHAND'
-          ? 1.1
-          : 1.0) * (getWeapon(a.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
-  const dSpeedMult =
-    (d.jobId === 'LIQUID_METAL_SLIME'
-      ? 1.4
-      : d.jobId === 'NINJA'
-        ? 1.2
-        : d.jobId === 'MARTIAL_ARTIST' || d.jobId === 'GODHAND'
-          ? 1.1
-          : 1.0) * (getWeapon(d.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
-  const aSp = getEffectiveStats(a).sp * aSpeedMult;
-  const dSp = getEffectiveStats(d).sp * dSpeedMult;
+  const aSp = getEffectiveStats(a).sp * getJobSpeedMult(a);
+  const dSp = getEffectiveStats(d).sp * getJobSpeedMult(d);
   const firstId = aSp >= dSp ? a.id : d.id;
   const secondId = firstId === a.id ? d.id : a.id;
 
@@ -201,15 +199,7 @@ export function initMonsterBattle(
   const scaledExp = Math.round(monster.rewardExp * era.rewardMult);
 
   const player = state.players.find((p) => p.id === playerId)!;
-  const pSpeedMult =
-    (player.jobId === 'LIQUID_METAL_SLIME'
-      ? 1.4
-      : player.jobId === 'NINJA'
-        ? 1.2
-        : player.jobId === 'MARTIAL_ARTIST' || player.jobId === 'GODHAND'
-          ? 1.1
-          : 1.0) * (getWeapon(player.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
-  const pSp = getEffectiveStats(player).sp * pSpeedMult;
+  const pSp = getEffectiveStats(player).sp * getJobSpeedMult(player);
   const firstId = pSp >= scaledStats.sp ? player.id : monster.id;
   const secondId = firstId === player.id ? monster.id : player.id;
 
@@ -353,29 +343,42 @@ export function resolveBattleExchange(
         atkJobMult *= 1.2;
       }
       if (atkPlayer.jobId === 'GODHAND' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
-        atkJobMult *= 1.25;
-        jobCritBonus += 20;
+        atkJobMult *= 1.3;
+        jobCritBonus += 25;
       }
       if (atkPlayer.jobId === 'ARMAMENTALIST') {
         atkJobMult *= 1.15;
       }
       if (
-        (atkPlayer.jobId === 'MAGE' || atkPlayer.jobId === 'SAGE' || atkPlayer.jobId === 'DRUID') &&
+        (atkPlayer.jobId === 'MAGE' ||
+          atkPlayer.jobId === 'SAGE' ||
+          atkPlayer.jobId === 'DRUID' ||
+          atkPlayer.jobId === 'LIQUID_METAL_SLIME') &&
         atkCmd === 'MAGIC'
       ) {
-        atkJobMult *= atkPlayer.jobId === 'DRUID' ? 1.35 : atkPlayer.jobId === 'SAGE' ? 1.25 : 1.2;
+        atkJobMult *=
+          atkPlayer.jobId === 'DRUID'
+            ? 1.42
+            : atkPlayer.jobId === 'SAGE'
+              ? 1.25
+              : atkPlayer.jobId === 'MAGE'
+                ? 1.2
+                : 1.15;
       }
-      if (atkPlayer.jobId === 'HERO') atkJobMult *= 1.15;
-      if (atkPlayer.jobId === 'DRAGON') {
-        atkJobMult *= 1.3;
+      if (atkPlayer.jobId === 'HERO') {
+        atkJobMult *= 1.25;
         jobCritBonus += 15;
+      }
+      if (atkPlayer.jobId === 'DRAGON') {
+        atkJobMult *= 1.38;
+        jobCritBonus += 20;
       }
       if (
         (atkPlayer.jobId === 'HERO' || atkWeapon?.effect === 'DARK_LORD_SLAYER') &&
         defPlayer &&
         defPlayer.darkLordTurns > 0
       ) {
-        atkJobMult *= 1.3;
+        atkJobMult *= atkPlayer.jobId === 'HERO' ? 1.4 : 1.3;
       }
       if (atkWeapon?.effect === 'UNDERDOG_POWER') {
         const missingRatio = 1 - Math.min(1, atkStats.hp / Math.max(1, atkStats.maxHp));
@@ -415,17 +418,24 @@ export function resolveBattleExchange(
 
     const defJobReduce =
       defPlayer?.jobId === 'LIQUID_METAL_SLIME'
-        ? 0.5
-        : defPlayer?.jobId === 'PALADIN'
-          ? 0.85
-          : defPlayer?.jobId === 'HERO'
-            ? 0.9
-            : 1.0;
+        ? 0.45
+        : defPlayer?.jobId === 'HERO'
+          ? 0.8
+          : defPlayer?.jobId === 'PALADIN'
+            ? 0.85
+            : defPlayer?.jobId === 'DRAGON'
+              ? 0.9
+              : 1.0;
     const isPierce =
       atkWeapon?.effect === 'PIERCE_DF' ||
       atkWeapon?.effect === 'TRIPLE_BREAKER' ||
       (atkCmd === 'MAGIC' && atkSpell?.effect === 'JUDGEMENT');
-    const effectiveDf = isPierce ? defStats.df * 0.55 : defStats.df;
+    const isGodhandPierce = atkPlayer?.jobId === 'GODHAND' && atkCmd !== 'MAGIC';
+    const effectiveDf = isPierce
+      ? defStats.df * 0.55
+      : isGodhandPierce
+        ? defStats.df * 0.85
+        : defStats.df;
     const counterBoost = defArmor?.effect === 'COUNTER_BOOST' ? 1.45 : 1.0;
 
     if (atkCmd === 'ATTACK') {
@@ -793,7 +803,7 @@ export function resolveBattleExchange(
           const updated: PlayerState = { ...p, cash: p.cash + rewardGold };
           if (p.jobId === 'BATTLEMASTER' || p.jobId === 'GODHAND') {
             const maxHp = getEffectiveStats(updated).maxHp;
-            const healRate = p.jobId === 'GODHAND' ? 0.2 : 0.15;
+            const healRate = p.jobId === 'GODHAND' ? 0.25 : 0.15;
             updated.stats = {
               ...updated.stats,
               hp: Math.min(maxHp, updated.stats.hp + Math.floor(maxHp * healRate)),

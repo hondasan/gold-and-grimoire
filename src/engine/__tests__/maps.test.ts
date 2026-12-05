@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { MAPS } from '../../data/maps';
 
 describe('Map Definitions Integrity', () => {
-  it('all 6 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
-    expect(MAPS.length).toBe(6);
+  it('all 7 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
+    expect(MAPS.length).toBe(7);
 
     const expectedCounts: Record<string, number> = {
       royal_twin_ring: 29,
       pirate_wind_fort: 40,
       theater_aria: 28,
       oracle_casino_palace: 44,
+      alefgard: 69,
     };
 
     for (const map of MAPS) {
@@ -66,7 +67,7 @@ describe('Map Definitions Integrity', () => {
         }
       }
 
-      // 銀行から全マスへBFSで到達可能
+      // 銀行から全マスへBFSで到達可能（ワープ接続を含む）
       const visited = new Set<string>([banks[0].id]);
       const queue = [banks[0].id];
       while (queue.length > 0) {
@@ -78,8 +79,28 @@ describe('Map Definitions Integrity', () => {
             queue.push(n);
           }
         }
+        if (t.type === 'WARP' && t.warpTargetId && !visited.has(t.warpTargetId)) {
+          visited.add(t.warpTargetId);
+          queue.push(t.warpTargetId);
+        }
       }
       expect(visited.size).toBe(map.tiles.length);
+
+      if (map.id === 'alefgard') {
+        const warpTiles = map.tiles.filter((t) => t.type === 'WARP');
+        expect(warpTiles.length).toBe(2);
+        expect(warpTiles[0].warpTargetId).toBe(warpTiles[1].id);
+        expect(warpTiles[1].warpTargetId).toBe(warpTiles[0].id);
+
+        const islandTiles = map.tiles.filter((t) => t.id.startsWith('isl_'));
+        expect(islandTiles.length).toBe(8);
+        expect(islandTiles.filter((t) => t.type === 'TREASURE').length).toBe(2);
+        expect(
+          islandTiles.filter((t) => t.type === 'MONSTER' && t.monsterTier === 3).length,
+        ).toBe(2);
+        expect(islandTiles.filter((t) => t.type === 'SHOP').length).toBe(3);
+        expect(islandTiles.filter((t) => t.type === 'WARP').length).toBe(1);
+      }
 
       // エリア内の全タイルが存在しSHOPであること
       for (const area of map.areas) {

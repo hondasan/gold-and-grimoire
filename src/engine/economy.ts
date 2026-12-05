@@ -236,7 +236,8 @@ export function calculatePlayerNetWorth(state: GameState, playerId: string): num
 }
 
 export function getStockBuyUnitPrice(area: AreaState, player: PlayerState): number {
-  const discount = player.jobId === 'SAGE' || player.jobId === 'DRUID' ? 0.95 : 1.0;
+  const discount =
+    player.jobId === 'DRUID' ? 0.9 : player.jobId === 'SAGE' ? 0.95 : 1.0;
   return Math.max(4, Math.floor(area.stockPrice * discount));
 }
 

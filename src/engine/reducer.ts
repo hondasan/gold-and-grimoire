@@ -569,8 +569,11 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
   const activeP = nextPlayers[nextIndex];
   const armor = getArmor(activeP.armorId);
   let regenRatio = 0;
-  if (activeP.jobId === 'PRIEST' || activeP.jobId === 'PALADIN') regenRatio += 0.1;
-  if (activeP.jobId === 'BISHOP' || activeP.jobId === 'DRAGON') regenRatio += 0.15;
+  if (activeP.jobId === 'PRIEST' || activeP.jobId === 'PALADIN' || activeP.jobId === 'DRUID') {
+    regenRatio += 0.1;
+  }
+  if (activeP.jobId === 'BISHOP' || activeP.jobId === 'HERO') regenRatio += 0.15;
+  if (activeP.jobId === 'DRAGON') regenRatio += 0.18;
   if (armor?.effect === 'REGEN') regenRatio += 0.08;
   if (regenRatio > 0) {
     const effMax = getEffectiveStats(activeP).maxHp;
@@ -1577,8 +1580,9 @@ export function reduceGameState(
         }
       }
 
-      // ワープ発動（通過・停止共通）
+      // ワープ発動（ピッタリ停止時のみ発動・通過時は素通り）
       if (
+        remaining === 0 &&
         steppedTile.type === 'WARP' &&
         steppedTile.warpTargetId &&
         nextState.tiles[steppedTile.warpTargetId]
@@ -1663,12 +1667,14 @@ export function reduceGameState(
             .reduce((s, t) => s + (t.shopValue ?? t.basePrice ?? 250), 0);
           const salaryJobBonus =
             updatedPlayer.jobId === 'LIQUID_METAL_SLIME'
-              ? 1.2
-              : updatedPlayer.jobId === 'BISHOP'
-                ? 1.15
-                : updatedPlayer.jobId === 'SUPERSTAR'
-                  ? 1.1
-                  : 1.0;
+              ? 1.25
+              : updatedPlayer.jobId === 'HERO'
+                ? 1.2
+                : updatedPlayer.jobId === 'BISHOP'
+                  ? 1.15
+                  : updatedPlayer.jobId === 'SUPERSTAR'
+                    ? 1.1
+                    : 1.0;
           const darkPenalty = updatedPlayer.darkLordTurns > 0 ? 0.5 : 1.0;
           salaryPaid = Math.floor(
             (nextState.baseSalary + shopTotal * 0.12 + updatedPlayer.level * 55) *

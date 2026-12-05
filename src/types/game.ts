@@ -145,6 +145,8 @@ export interface TileState {
   cursedTurns?: number;
   mark?: SuitMark;
   warpTargetId?: string;
+  warpColor?: string;
+  warpLabel?: string;
   monsterTier?: 1 | 2 | 3;
 }
 

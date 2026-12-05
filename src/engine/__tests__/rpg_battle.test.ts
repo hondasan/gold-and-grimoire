@@ -20,6 +20,7 @@ import { GameState, LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
 import { cashOutCasino, playCasinoStep, selectCasinoGame, startCasinoSession } from '../casino';
 import { getActionHint } from '../hints';
+import { getStockBuyUnitPrice } from '../economy';
 import { createInitialGameState, reduceGameState } from '../reducer';
 import {
   acceptDarkLordContract,
@@ -338,7 +339,7 @@ describe('RPG & Battle Mechanics', () => {
     expect(isJobUnlocked(state.players[0], 'DRAGON')).toBe(false);
     expect(isJobUnlocked(state.players[0], 'LIQUID_METAL_SLIME')).toBe(false);
 
-    // はぐれメタルのさとりで解放＆即転職（DF+12, SP+12 & EXP+50%）
+    // はぐれメタルのさとりで解放＆即転職（DF+15, SP+15 & EXP+65%）
     const baseDf = state.players[0].stats.df;
     const baseSp = state.players[0].stats.sp;
     const baseExp = state.players[0].exp;
@@ -346,17 +347,19 @@ describe('RPG & Battle Mechanics', () => {
     const metalP = metalState.players[0];
     expect(metalP.jobId).toBe('LIQUID_METAL_SLIME');
     expect(isJobUnlocked(metalP, 'LIQUID_METAL_SLIME')).toBe(true);
-    expect(metalP.stats.df).toBe(baseDf + 12);
-    expect(metalP.stats.sp).toBe(baseSp + 12);
+    expect(metalP.stats.df).toBe(baseDf + 15);
+    expect(metalP.stats.sp).toBe(baseSp + 15);
 
     metalState = grantExpAndLevelUp(metalState, 'p1', 20, []);
-    expect(metalState.players[0].exp - baseExp).toBe(30); // 20 * 1.5
+    expect(metalState.players[0].exp - baseExp).toBe(33); // Math.floor(20 * 1.65)
 
-    // ドラゴンのさとりで解放＆即転職（最大HP+35 & 与ダメ+30%）
+    // ドラゴンのさとりで解放＆即転職（最大HP+45, AT+6 & 与ダメ+38%）
     const beforeHpMax = state.players[0].stats.maxHp;
+    const beforeAt = state.players[0].stats.at;
     const dragonState = unlockAndTransformSecretJob(state, 'p1', 'DRAGON', [], true);
     expect(dragonState.players[0].jobId).toBe('DRAGON');
-    expect(dragonState.players[0].stats.maxHp).toBe(beforeHpMax + 35);
+    expect(dragonState.players[0].stats.maxHp).toBe(beforeHpMax + 45);
+    expect(dragonState.players[0].stats.at).toBe(beforeAt + 6);
     expect(isJobUnlocked(dragonState.players[0], 'DRAGON')).toBe(true);
 
     // メタルボディの被ダメ-50%確認（同一防御ステータス・十分高い攻撃力で最小ダメージ床を回避して比較）
@@ -495,5 +498,100 @@ describe('RPG & Battle Mechanics', () => {
     expect(pveDone.battleResult?.rewardExp).toBe(expectedExp);
     expect(pveDone.matchStats?.p1.battleWins).toBe(1);
     expect(pveDone.matchStats?.p1.monsterWins).toBe(1);
+  });
+
+  it('applies buffed HERO / GODHAND / DRUID passives and triggers WARP only on exact landing', () => {
+    const base = makeTestState();
+
+    // 1. 勇者: +25%ダメージ & -20%被ダメージ & 天地雷鳴士: 株10%OFF
+    let heroVsPlain = initPvpBattle(base, 'p1', 'p2', []);
+    heroVsPlain.battle!.currentAttackerSide = 'A';
+    heroVsPlain.players = heroVsPlain.players.map((p) => {
+      if (p.id === 'p1') return { ...p, jobId: 'HERO', weaponId: null, stats: { ...p.stats, at: 30, maxHp: 200, hp: 200 } };
+      if (p.id === 'p2') return { ...p, jobId: 'MERCHANT', weaponId: null, stats: { ...p.stats, df: 10, at: 30, maxHp: 200, hp: 200 } };
+      return p;
+    });
+    const heroAtkRes = resolveBattleExchange(heroVsPlain, 'ATTACK', 'BARRIER', []);
+    const heroDmg = heroAtkRes.battle?.logs[0]?.damageToDefender ?? 0;
+
+    let merchantVsPlain = initPvpBattle(base, 'p1', 'p2', []);
+    merchantVsPlain.battle!.currentAttackerSide = 'A';
+    merchantVsPlain.players = merchantVsPlain.players.map((p) => {
+      if (p.id === 'p1') return { ...p, jobId: 'MERCHANT', weaponId: null, stats: { ...p.stats, at: 30, maxHp: 200, hp: 200 } };
+      if (p.id === 'p2') return { ...p, jobId: 'MERCHANT', weaponId: null, stats: { ...p.stats, df: 10, at: 30, maxHp: 200, hp: 200 } };
+      return p;
+    });
+    const merchantDmg = resolveBattleExchange(merchantVsPlain, 'ATTACK', 'BARRIER', []).battle?.logs[0]?.damageToDefender ?? 0;
+    expect(heroDmg).toBeGreaterThan(merchantDmg);
+
+    // 天地雷鳴士 株10%OFF（株価20Gなら18G）
+    const druidP = { ...base.players[0], jobId: 'DRUID' as const };
+    const areaSample = { ...base.areas[base.areaOrder[0]], stockPrice: 20 };
+    expect(getStockBuyUnitPrice(areaSample, druidP)).toBe(18);
+
+    // 2. ワープはピッタリ停止時のみ発動し、通過時は素通りする
+    const alefSettings: LobbySettings = {
+      mapId: 'alefgard',
+      victoryMode: 'TARGET_NET_WORTH',
+      targetNetWorth: 22000,
+      turnLimit: 50,
+      bankruptcyMode: 'REVIVE',
+      turnTimerSeconds: 0,
+    };
+    const slots = base.players.map((p, i) => ({
+      slotIndex: i,
+      name: p.name,
+      isCpu: p.isCpu,
+      cpuDifficulty: p.cpuDifficulty,
+      cpuPersonality: p.cpuPersonality,
+      characterId: p.characterId,
+      jobId: p.jobId,
+      reconnectToken: p.reconnectToken,
+    }));
+    const alef = createInitialGameState(alefSettings, slots, 100, { randomizeTurnOrder: false });
+
+    // r2_6 から2歩で r1_6 -> r0_5（通過時ワープしない）
+    const passState: GameState = {
+      ...alef,
+      phase: 'MOVING',
+      players: alef.players.map((p) =>
+        p.id === 'p1' ? { ...p, positionTileId: 'r2_6', prevTileId: 'bank' } : p,
+      ),
+      stepMove: {
+        remainingSteps: 2,
+        validNextTileIds: ['r1_6'],
+        trail: ['r2_6'],
+        awaitingBranchChoice: false,
+      },
+    };
+    const step1Pass = reduceGameState(passState, {
+      type: 'STEP_FORWARD',
+      playerId: 'p1',
+      nextTileId: 'r1_6',
+    }).state;
+    expect(step1Pass.players[0].positionTileId).toBe('r1_6');
+    expect(step1Pass.stepMove?.remainingSteps).toBe(1);
+
+    // r2_6 から1歩（remaining === 1 -> 0）で r1_6 へピッタリ停止 → isl_n へワープ
+    const stopState: GameState = {
+      ...alef,
+      phase: 'MOVING',
+      players: alef.players.map((p) =>
+        p.id === 'p1' ? { ...p, positionTileId: 'r2_6', prevTileId: 'bank' } : p,
+      ),
+      stepMove: {
+        remainingSteps: 1,
+        validNextTileIds: ['r1_6'],
+        trail: ['r2_6'],
+        awaitingBranchChoice: false,
+      },
+    };
+    const stepExactStop = reduceGameState(stopState, {
+      type: 'STEP_FORWARD',
+      playerId: 'p1',
+      nextTileId: 'r1_6',
+    }).state;
+    expect(stepExactStop.players[0].positionTileId).toBe('isl_n');
+    expect(stepExactStop.phase).toBe('TURN_END');
   });
 });

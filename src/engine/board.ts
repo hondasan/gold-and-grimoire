@@ -35,20 +35,20 @@ export function getBranchPreviewTargets(
   playerId: string,
   playersHolidayMap: Record<string, boolean>,
 ): string[] {
-  if (remainingSteps <= 1) return [nextTileId];
   const nextTile = tiles[nextTileId];
   if (!nextTile) return [];
+  if (remainingSteps <= 1) {
+    if (nextTile.type === 'WARP' && nextTile.warpTargetId && tiles[nextTile.warpTargetId]) {
+      return [nextTile.warpTargetId];
+    }
+    return [nextTileId];
+  }
 
-  const startFrom =
-    nextTile.type === 'WARP' && nextTile.warpTargetId && tiles[nextTile.warpTargetId]
-      ? nextTile.warpTargetId
-      : nextTileId;
-  const prevFrom = startFrom === nextTileId ? currentTileId : null;
-
+  // 通過時はワープせずそのまま先のマスへ進む
   const opts = getReachablePaths(
     tiles,
-    startFrom,
-    prevFrom,
+    nextTileId,
+    currentTileId,
     remainingSteps - 1,
     playerId,
     playersHolidayMap,
@@ -140,9 +140,14 @@ export function getReachablePaths(
         });
       }
 
-      // ワープマスを踏んだら自動的に相方ワープマスへ転移し、残歩数はそこから続行
-      if (nextTile.type === 'WARP' && nextTile.warpTargetId && tiles[nextTile.warpTargetId]) {
-        const warpTarget = tiles[nextTile.warpTargetId];
+      // ワープマスは「残り1歩＝ピッタリ停止」のときのみ発動し、通過時は素通りする
+      const isExactWarpStop =
+        frame.remaining === 1 &&
+        nextTile.type === 'WARP' &&
+        Boolean(nextTile.warpTargetId) &&
+        Boolean(tiles[nextTile.warpTargetId!]);
+      if (isExactWarpStop) {
+        const warpTarget = tiles[nextTile.warpTargetId!];
         const warpPath = [...nextPath, warpTarget.id];
         if (warpTarget.type === 'BANK') {
           nextPassedBank = true;
@@ -150,7 +155,7 @@ export function getReachablePaths(
         stack.push({
           tileId: warpTarget.id,
           prevTileId: null, // ワープ後はどの方向にも進める
-          remaining: frame.remaining - 1,
+          remaining: 0,
           path: warpPath,
           passedBank: nextPassedBank,
           passedMarks: nextMarks,

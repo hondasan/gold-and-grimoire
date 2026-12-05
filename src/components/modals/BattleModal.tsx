@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Shield, Sparkles, Swords, Zap } from 'lucide-react';
+import { Eye, Minimize2, Shield, Sparkles, Swords, Zap } from 'lucide-react';
 import { soundEngine } from '../../audio/soundEngine';
 import { PRANK_TITLES } from '../../data/characters';
 import { JOBS } from '../../data/jobs';
@@ -62,6 +62,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   const [selectedTitle, setSelectedTitle] = useState(PRANK_TITLES[0]);
   const [clashStage, setClashStage] = useState<'IDLE' | 'LUNGE' | 'IMPACT'>('IDLE');
   const [clashKey, setClashKey] = useState(0);
+  const [spectatorMinimized, setSpectatorMinimized] = useState(false);
   const lastSeenBattleLogsRef = useRef<number>(0);
   const lastResultKoRef = useRef<string | null>(null);
 
@@ -78,7 +79,50 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   useEffect(() => {
     lastSeenBattleLogsRef.current = 0;
     setClashStage('IDLE');
+    setSpectatorMinimized(false);
   }, [battleSessionKey]);
+
+  useEffect(() => {
+    if (
+      state.phase !== 'BATTLE' &&
+      state.phase !== 'BATTLE_RESULT' &&
+      state.phase !== 'PVP_REWARD' &&
+      state.phase !== 'PVP_REWARD_RESULT'
+    ) {
+      setSpectatorMinimized(false);
+    }
+  }, [state.phase]);
+
+  const renderSpectatorBadgeAndMinimize = () => (
+    <div className="flex items-center gap-1.5 shrink-0">
+      <span className="font-dq px-2 py-0.5 rounded-full bg-sky-500/25 border border-sky-400/70 text-[10px] font-black text-sky-200 flex items-center gap-1">
+        <Eye className="w-3 h-3" />
+        ライブ観戦
+      </span>
+      <button
+        type="button"
+        onClick={() => setSpectatorMinimized(true)}
+        className="font-dq px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/40 text-[10px] font-bold text-slate-200 flex items-center gap-1 transition"
+        title="戦闘ウィンドウを最小化して盤面や株価を見る"
+      >
+        <Minimize2 className="w-3 h-3" />
+        最小化
+      </button>
+    </div>
+  );
+
+  const renderMinimizedRestoreButton = (label: string) => (
+    <div className="fixed bottom-16 left-3 z-40">
+      <button
+        type="button"
+        onClick={() => setSpectatorMinimized(false)}
+        className="dq-cmd font-dq px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-900 to-slate-900 hover:brightness-110 text-amber-200 border-2 border-amber-300 shadow-[0_6px_20px_rgba(0,0,0,0.7)] text-xs font-black flex items-center gap-2 animate-pulse"
+      >
+        <Swords className="w-4 h-4 text-rose-400" />
+        <span>観戦に戻る：{label}</span>
+      </button>
+    </div>
+  );
 
   useEffect(() => {
     if (state.phase !== 'BATTLE' || !latestBattleLog) {
@@ -123,7 +167,13 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     const res = state.battleResult;
     const canAck = controlledPlayerIds.includes(res.ackPlayerId);
     const ackPlayer = state.players.find((p) => p.id === res.ackPlayerId);
-    if (!canAck && ackPlayer?.isCpu) return null;
+    const atkP = state.players.find((p) => p.id === res.attackerId);
+    const defP = res.isPvp ? state.players.find((p) => p.id === res.defenderId) : null;
+    const hasHuman = Boolean((atkP && !atkP.isCpu) || (defP && !defP.isCpu));
+    if (!canAck && !hasHuman) return null;
+    if (!canAck && spectatorMinimized) {
+      return renderMinimizedRestoreButton(`${atkP?.name ?? ''} バトル決着`);
+    }
     const isAckWinner = res.winnerId === res.ackPlayerId;
     const winnerPlayer = res.winnerId
       ? state.players.find((p) => p.id === res.winnerId)
@@ -143,6 +193,9 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                 : 'dq-window border-rose-500'
           }`}
         >
+          {!canAck && (
+            <div className="flex justify-end">{renderSpectatorBadgeAndMinimize()}</div>
+          )}
           <div className="font-dq text-xs font-black tracking-widest uppercase text-amber-300">
             {res.endedByFlee ? 'ESCAPE' : isAckWinner ? 'VICTORY!' : 'DEFEAT...'}
           </div>
@@ -261,8 +314,13 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   if (state.phase === 'PVP_REWARD_RESULT' && state.pvpRewardSummary) {
     const sum = state.pvpRewardSummary;
     const canAck = controlledPlayerIds.includes(sum.ackPlayerId);
-    const ackPlayer = state.players.find((p) => p.id === sum.ackPlayerId);
-    if (!canAck && ackPlayer?.isCpu) return null;
+    const wP = state.players.find((p) => p.id === sum.winnerId);
+    const lP = state.players.find((p) => p.id === sum.loserId);
+    const hasHuman = Boolean((wP && !wP.isCpu) || (lP && !lP.isCpu));
+    if (!canAck && !hasHuman) return null;
+    if (!canAck && spectatorMinimized) {
+      return renderMinimizedRestoreButton(`${sum.winnerName} 戦利品結果`);
+    }
     const isLoserViewing = sum.ackPlayerId === sum.loserId;
 
     return (
@@ -272,6 +330,9 @@ export const BattleModal: React.FC<BattleModalProps> = ({
             isLoserViewing ? 'dq-window border-rose-500' : 'dq-window-gold'
           }`}
         >
+          {!canAck && (
+            <div className="flex justify-end">{renderSpectatorBadgeAndMinimize()}</div>
+          )}
           <div className="font-dq text-xs font-black tracking-widest text-rose-300">
             {isLoserViewing ? '戦利品を うばわれた…' : '戦利品を かくとく！'}
           </div>
@@ -303,6 +364,11 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     const loser = state.players.find((p) => p.id === state.pvpRewardLoserId)!;
     if (!controlledPlayerIds.includes(winner.id) && winner.isCpu && loser.isCpu) return null;
     const canAct = controlledPlayerIds.includes(winner.id);
+    const isParticipant =
+      controlledPlayerIds.includes(winner.id) || controlledPlayerIds.includes(loser.id);
+    if (!isParticipant && spectatorMinimized) {
+      return renderMinimizedRestoreButton(`${winner.name} 戦利品選択`);
+    }
     const loserShops = state.tileOrder.filter((id) => state.tiles[id].ownerId === loser.id);
     const cashRatio = winner.jobId === 'THIEF' || winner.jobId === 'NINJA' ? 0.35 : 0.25;
     const estCash = Math.min(800, Math.floor(loser.cash * cashRatio));
@@ -313,6 +379,9 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
         <div className="dq-window-gold rounded-2xl max-w-lg w-full p-5 space-y-3.5 max-h-[90vh] overflow-y-auto">
+          {!isParticipant && (
+            <div className="flex justify-end">{renderSpectatorBadgeAndMinimize()}</div>
+          )}
           <div className="text-center border-b border-white/25 pb-2.5">
             <div className="font-dq text-xs font-black text-amber-300 uppercase tracking-widest">
               VICTORY REWARD
@@ -552,13 +621,20 @@ export const BattleModal: React.FC<BattleModalProps> = ({
 
   if (state.phase !== 'BATTLE' || !state.battle) return null;
   const b = state.battle;
-  if (!controlledPlayerIds.includes(b.attackerId) && !controlledPlayerIds.includes(b.defenderId)) {
-    return null;
-  }
   const { atkActorId, defActorId } = getActiveBattleActorIds(b);
 
   const playerA = state.players.find((p) => p.id === b.attackerId)!;
   const playerB = b.isPvp ? state.players.find((p) => p.id === b.defenderId)! : null;
+  const isParticipant =
+    controlledPlayerIds.includes(b.attackerId) ||
+    (b.isPvp && controlledPlayerIds.includes(b.defenderId));
+  const hasHuman = Boolean(!playerA.isCpu || (playerB && !playerB.isCpu));
+  if (!hasHuman) return null;
+  if (!isParticipant && spectatorMinimized) {
+    return renderMinimizedRestoreButton(
+      `${playerA.name} VS ${playerB?.name ?? b.monster?.name ?? 'モンスター'}`,
+    );
+  }
 
   const statsA = getEffectiveStats(playerA);
   const statsB = playerB ? getEffectiveStats(playerB) : b.monster!.stats;
@@ -675,16 +751,19 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
       <div className="dq-window rounded-2xl max-w-2xl w-full p-3.5 sm:p-5 space-y-3 max-h-[95vh] overflow-y-auto">
         {/* 上部ヘッダー */}
-        <div className="flex items-center justify-between border-b border-white/25 pb-2">
-          <div className="flex items-center gap-2">
-            <Swords className="w-5 h-5 text-amber-300" />
-            <span className="font-dq font-black text-base sm:text-lg text-amber-300">
+        <div className="flex items-center justify-between gap-2 border-b border-white/25 pb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Swords className="w-5 h-5 text-amber-300 shrink-0" />
+            <span className="font-dq font-black text-base sm:text-lg text-amber-300 truncate">
               {b.isPvp ? '直接対決バトル！' : `${b.monster?.name} が あらわれた！`}
             </span>
           </div>
-          <span className="font-dq px-2.5 py-0.5 rounded bg-slate-900 border border-white/50 text-xs font-black text-sky-300">
-            ROUND {b.round} / {b.maxRounds}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {!isParticipant && renderSpectatorBadgeAndMinimize()}
+            <span className="font-dq px-2.5 py-0.5 rounded bg-slate-900 border border-white/50 text-xs font-black text-sky-300">
+              ROUND {b.round} / {b.maxRounds}
+            </span>
+          </div>
         </div>
 
         {/* 王道ドラクエ風 戦場ビューポート */}

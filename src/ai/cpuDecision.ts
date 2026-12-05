@@ -150,33 +150,53 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       let bestNext = sm.validNextTileIds[0];
       let bestScore = -999999;
 
+      // 銀行へ通常の道路で到達可能かチェック（孤島にいるか判定）
+      const bankReachableByRoad = (() => {
+        const seen = new Set<string>([player.positionTileId]);
+        const q = [player.positionTileId];
+        while (q.length > 0) {
+          const cur = q.shift()!;
+          if (state.tiles[cur]?.type === 'BANK') return true;
+          for (const n of state.tiles[cur]?.neighbors ?? []) {
+            if (!seen.has(n)) {
+              seen.add(n);
+              q.push(n);
+            }
+          }
+        }
+        return false;
+      })();
+
       for (const nextId of sm.validNextTileIds) {
         const nextTile = state.tiles[nextId];
-        const startFrom =
-          nextTile?.type === 'WARP' && nextTile.warpTargetId && state.tiles[nextTile.warpTargetId]
-            ? nextTile.warpTargetId
-            : nextId;
-        const prevFrom = startFrom === nextId ? player.positionTileId : null;
+        const isExactStopWarp =
+          sm.remainingSteps <= 1 &&
+          nextTile?.type === 'WARP' &&
+          Boolean(nextTile.warpTargetId) &&
+          Boolean(state.tiles[nextTile.warpTargetId!]);
+        const stopPos = isExactStopWarp ? nextTile.warpTargetId! : nextId;
 
         const subOpts =
           sm.remainingSteps <= 1
             ? [
                 {
-                  targetTileId: startFrom,
-                  path: [player.positionTileId, startFrom],
+                  targetTileId: stopPos,
+                  path: isExactStopWarp
+                    ? [player.positionTileId, nextId, stopPos]
+                    : [player.positionTileId, nextId],
                   passedBank: nextTile?.type === 'BANK',
                   passedMarks:
                     nextTile?.type === 'MARK' && nextTile.mark
                       ? [{ tileId: nextTile.id, mark: nextTile.mark }]
                       : [],
                   passedCheckpoints: [],
-                  usedWarp: startFrom !== nextId,
+                  usedWarp: isExactStopWarp,
                 },
               ]
             : getReachablePaths(
                 state.tiles,
-                startFrom,
-                prevFrom,
+                nextId,
+                player.positionTileId,
                 sm.remainingSteps - 1,
                 playerId,
                 holidayMap,
@@ -190,6 +210,9 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
             if (readyToWin) score += 50000;
             if (player.marks.length >= 4) score += 2200;
             else if (player.cash >= 300) score += 250;
+          }
+          if (opt.usedWarp && !bankReachableByRoad && (readyToWin || player.marks.length >= 4)) {
+            score += 18000;
           }
           for (const m of opt.passedMarks) {
             if (!player.marks.includes(m.mark)) score += 900;

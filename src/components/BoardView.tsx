@@ -203,12 +203,14 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const tileSize =
     state.mapId === 'simple_ring'
       ? { w: 112, h: 84 }
-      : state.mapId === 'royal_twin_ring' ||
-          state.mapId === 'pirate_wind_fort' ||
-          state.mapId === 'theater_aria' ||
-          state.mapId === 'oracle_casino_palace'
-        ? { w: 94, h: 68 }
-        : { w: 100, h: 74 };
+      : state.mapId === 'alefgard'
+        ? { w: 92, h: 66 }
+        : state.mapId === 'royal_twin_ring' ||
+            state.mapId === 'pirate_wind_fort' ||
+            state.mapId === 'theater_aria' ||
+            state.mapId === 'oracle_casino_palace'
+          ? { w: 94, h: 68 }
+          : { w: 100, h: 74 };
 
   const isCompactZoom = scale < 0.72;
 
@@ -572,7 +574,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
               y1={w.from.y}
               x2={w.to.x}
               y2={w.to.y}
-              stroke="#a855f7"
+              stroke={w.from.warpColor ?? '#a855f7'}
               strokeWidth={4}
               strokeDasharray="10 7"
               opacity={0.9}
@@ -663,7 +665,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
             shortLabel = '魔法屋';
           } else if (tile.type === 'WARP') {
             bgClass = 'bg-slate-900 border-purple-400 text-purple-200';
-            shortLabel = '旅の扉';
+            shortLabel = tile.warpLabel ?? '旅の扉';
           } else if (tile.type === 'TREASURE') {
             bgClass = 'bg-gradient-to-b from-amber-100 to-amber-200 border-amber-700 text-amber-950';
             shortLabel = '宝箱';
@@ -764,7 +766,13 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 width: tileSize.w,
                 height: tileSize.h,
                 backgroundColor: owner ? owner.color : area ? area.color : undefined,
-                borderColor: owner ? '#ffffff' : area ? '#1e293b' : undefined,
+                borderColor: owner
+                  ? '#ffffff'
+                  : tile.type === 'WARP' && tile.warpColor
+                    ? tile.warpColor
+                    : area
+                      ? '#1e293b'
+                      : undefined,
                 boxShadow:
                   '0 7px 0 rgba(15,23,42,0.72), 0 10px 18px rgba(0,0,0,0.65), inset 0 2px 0 rgba(255,255,255,0.45)',
               }}
@@ -1308,6 +1316,11 @@ export const BoardView: React.FC<BoardViewProps> = ({
           {inspectedTile.type === 'TREASURE' && (
             <div className="text-amber-200">
               🎁 止まるとランダムで武器・防具・魔法・大金が手に入る宝箱マス！
+            </div>
+          )}
+          {inspectedTile.type === 'WARP' && (
+            <div className="text-sky-200">
+              🌀 ピッタリ止まった時だけ「{state.tiles[inspectedTile.warpTargetId ?? '']?.name ?? '対となる扉'}」へワープします！（通過時は素通り）
             </div>
           )}
           {inspectedTile.type === 'VACANT' && (
