@@ -588,6 +588,177 @@ export const WEAPONS: WeaponItem[] = [
     tier: 3,
     effect: 'TRIPLE_BREAKER',
   },
+  // 魔王変身専用 UR武器（通常抽選・ショップ除外）
+  {
+    id: 'w_shin_maou_gouryuuken',
+    kind: 'WEAPON',
+    name: '真魔豪龍剣',
+    flavor: '魔王契約者のみが手にする究極の魔剣。防御貫通・会心+30%・必殺+25%・与ダメ25%HP吸収！',
+    price: 3200,
+    atBonus: 38,
+    mgBonus: 24,
+    spBonus: 14,
+    tier: 3,
+    effect: 'MAOU_DRAGON_BLADE',
+    exclusive: true,
+  },
+  // 特攻・ユニーク新非売品武器 13種
+  {
+    id: 'w_dragon_killer',
+    kind: 'WEAPON',
+    name: 'ドラゴンキラー',
+    flavor: '竜鱗を断つ対竜の剣。ドラゴン職や竜系モンスター/ボスへの与ダメージが1.7倍！',
+    price: 1350,
+    atBonus: 17,
+    mgBonus: 4,
+    spBonus: 7,
+    tier: 2,
+    effect: 'DRAGON_SLAYER',
+  },
+  {
+    id: 'w_wyrm_bane_lance',
+    kind: 'WEAPON',
+    name: '竜王殺しの聖槍',
+    flavor: '古の竜王を討ち取った伝説の聖槍。竜族への与ダメージが1.7倍に跳ね上がる！',
+    price: 2780,
+    atBonus: 33,
+    mgBonus: 14,
+    spBonus: 14,
+    tier: 3,
+    effect: 'DRAGON_SLAYER',
+  },
+  {
+    id: 'w_metal_buster',
+    kind: 'WEAPON',
+    name: 'メタスラ斬りの剣',
+    flavor: '硬い金属装甲を貫通！はぐれメタルの軽減を無効化し、メタル系へ与ダメ1.65倍＆必中！',
+    price: 1360,
+    atBonus: 16,
+    mgBonus: 5,
+    spBonus: 11,
+    tier: 2,
+    effect: 'METAL_SLAYER',
+  },
+  {
+    id: 'w_silver_piercer',
+    kind: 'WEAPON',
+    name: 'はぐれ殺しの銀槍',
+    flavor: '白銀の防壁すら貫く究極対メタル槍。はぐれメタルの軽減無効＋メタル系へ1.65倍＆必中！',
+    price: 2760,
+    atBonus: 31,
+    mgBonus: 15,
+    spBonus: 18,
+    tier: 3,
+    effect: 'METAL_SLAYER',
+  },
+  {
+    id: 'w_boss_hunter_axe',
+    kind: 'WEAPON',
+    name: '討伐者の大斧',
+    flavor: '巨大な脅威に立ち向かう大斧。フィールドボスと魔王への与ダメージが1.55倍！',
+    price: 1420,
+    atBonus: 19,
+    mgBonus: 2,
+    spBonus: 5,
+    tier: 2,
+    effect: 'BOSS_SLAYER',
+  },
+  {
+    id: 'w_godslayer_blade',
+    kind: 'WEAPON',
+    name: '神殺しの聖剣',
+    flavor: '強大なボスや魔王を討つために鍛えられた至高の聖剣。対ボス・魔王与ダメ1.55倍！',
+    price: 2890,
+    atBonus: 35,
+    mgBonus: 20,
+    spBonus: 13,
+    tier: 3,
+    effect: 'BOSS_SLAYER',
+  },
+  {
+    id: 'w_giant_slayer',
+    kind: 'WEAPON',
+    name: 'ジャイアントキラー',
+    flavor: '下剋上の刃。自分より戦闘力または総資産が高い相手に対して与ダメージが+40%！',
+    price: 1290,
+    atBonus: 15,
+    mgBonus: 6,
+    spBonus: 9,
+    tier: 2,
+    effect: 'GIANT_KILLER',
+  },
+  {
+    id: 'w_execution_blade',
+    kind: 'WEAPON',
+    name: '処刑人の黒刃',
+    flavor: '弱った獲物を確実に仕留める黒刃。相手HP45%以下で与ダメージ+45%！',
+    price: 1340,
+    atBonus: 17,
+    mgBonus: 6,
+    spBonus: 8,
+    tier: 2,
+    effect: 'EXECUTIONER',
+  },
+  {
+    id: 'w_storm_scimitar',
+    kind: 'WEAPON',
+    name: '疾風連撃の曲刀',
+    flavor: '戦いが長引くほど斬れ味が増す魔曲刀。バトルのラウンドごとに与ダメ+18%加速！',
+    price: 2240,
+    atBonus: 24,
+    mgBonus: 12,
+    spBonus: 16,
+    tier: 3,
+    effect: 'COMBO_STORM',
+  },
+  {
+    id: 'w_aegis_breaker',
+    kind: 'WEAPON',
+    name: '破邪の魔刃',
+    flavor: 'あらゆる守りを砕く魔刃。全与ダメ+15%に加え、相手のぼうぎょ・バリア軽減を貫通！',
+    price: 2320,
+    atBonus: 26,
+    mgBonus: 18,
+    spBonus: 12,
+    tier: 3,
+    effect: 'BARRIER_BREAKER',
+  },
+  {
+    id: 'w_crest_rapier',
+    kind: 'WEAPON',
+    name: '紋章狩りの細剣',
+    flavor: '未所持マーク数×8%の火力UP＆マークマスに止まるたびボーナス +150G を獲得！',
+    price: 2180,
+    atBonus: 22,
+    mgBonus: 16,
+    spBonus: 16,
+    tier: 3,
+    effect: 'MARK_HUNTER',
+  },
+  {
+    id: 'w_cursed_katana',
+    kind: 'WEAPON',
+    name: '妖刀ムラマサ・改',
+    flavor: '禍々しい妖気を放つ妖刀。物理攻撃命中時に固定+8追加ダメ＆PvP時相手の現金を100G削る！',
+    price: 2390,
+    atBonus: 28,
+    mgBonus: 12,
+    spBonus: 14,
+    tier: 3,
+    effect: 'CURSE_BLADE',
+  },
+  {
+    id: 'w_eclipse_reaper',
+    kind: 'WEAPON',
+    name: '終焉の処刑大鎌',
+    flavor: '死神の波動を宿した究極の大鎌。相手HP45%以下で与ダメージ+45%の絶大火力！',
+    price: 2820,
+    atBonus: 34,
+    mgBonus: 22,
+    spBonus: 12,
+    tier: 3,
+    effect: 'EXECUTIONER',
+  },
 ];
 
 export const ARMORS: ArmorItem[] = [
@@ -975,6 +1146,20 @@ export const ARMORS: ArmorItem[] = [
     mgBonus: 20,
     tier: 3,
     effect: 'FEE_GUARD',
+  },
+  // 魔王変身専用 UR防具（通常抽選・ショップ除外）
+  {
+    id: 'a_shin_maou_dark_armor',
+    kind: 'ARMOR',
+    name: '真魔皇の黒鎧',
+    flavor: '魔王の魔力が生み出した漆黒の絶対鎧。全被ダメ-18%＋防御強化＋HP50%以上で致死攻撃をHP1で耐える！',
+    price: 3200,
+    dfBonus: 40,
+    hpBonus: 110,
+    mgBonus: 22,
+    tier: 3,
+    effect: 'MAOU_DARK_ARMOR',
+    exclusive: true,
   },
 ];
 
@@ -1480,6 +1665,26 @@ export function getEquipmentSpecialBadge(item: EquipmentOrSpell): string | null 
         return '物理+15%/棘半減';
       case 'BERSERK_BLADE':
         return '必殺会心+25%';
+      case 'MAOU_DRAGON_BLADE':
+        return '魔王:貫通+会心+吸収';
+      case 'DRAGON_SLAYER':
+        return 'ドラゴン特攻×1.7';
+      case 'METAL_SLAYER':
+        return 'メタル特攻/必中貫通';
+      case 'BOSS_SLAYER':
+        return 'ボス・魔王特攻×1.55';
+      case 'GIANT_KILLER':
+        return '格上特効+40%';
+      case 'EXECUTIONER':
+        return 'HP45%以下+45%';
+      case 'COMBO_STORM':
+        return 'ラウンド毎に+18%';
+      case 'BARRIER_BREAKER':
+        return '防御・バリア貫通';
+      case 'MARK_HUNTER':
+        return '未マーク火力UP/+150G';
+      case 'CURSE_BLADE':
+        return '固定+8＆相手-100G';
       default:
         return null;
     }
@@ -1514,6 +1719,8 @@ export function getEquipmentSpecialBadge(item: EquipmentOrSpell): string | null 
         return '致死HP1耐え';
       case 'SPIKE_SHIELD':
         return '防御強化+棘25%';
+      case 'MAOU_DARK_ARMOR':
+        return '魔王:被ダメ-18%&HP1耐え';
       default:
         return null;
     }
@@ -1561,7 +1768,7 @@ export const RARE_NONSHOP_ITEMS: EquipmentOrSpell[] = [
   ...ARMORS,
   ...ATTACK_SPELLS,
   ...DEFENSE_SPELLS,
-].filter((item) => !isShopPurchasable(item));
+].filter((item) => !isShopPurchasable(item) && !('exclusive' in item && item.exclusive));
 
 export function getItemRarity(item: EquipmentOrSpell): {
   rarity: ItemRarity;

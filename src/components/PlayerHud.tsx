@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { JOBS } from '../data/jobs';
 import { calculatePlayerAssetBreakdown } from '../engine/economy';
-import { calculateCombatPower, getPowerRank } from '../engine/rpg';
+import { calculateCombatPower, getEffectiveStats, getPowerRank } from '../engine/rpg';
 import { GameState, SuitMark } from '../types/game';
 import { CharPortrait } from './CharPortrait';
 import { CoffinPixelSprite } from './PixelSprites';
@@ -71,12 +71,17 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                     <span className="font-dq font-black text-white truncate">
                       {myPlayer.name}
                     </span>
-                    <span className="font-dq px-1 rounded bg-amber-400/20 border border-amber-300/60 text-amber-200 font-black">
+                    <span className="font-dq px-1.5 rounded bg-amber-400/25 border border-amber-300/70 text-amber-200 font-black tabular-nums">
                       Lv{myPlayer.level}
                     </span>
-                    <span className={`font-dq px-1 rounded text-[10px] font-black ${myRankInfo.badgeClass}`}>
-                      ⚔{myPower}
+                    <span className={`font-dq px-1.5 py-0.2 rounded text-[11px] font-black tabular-nums shadow-sm ${myRankInfo.badgeClass}`}>
+                      ⚔{myPower}[{myRankInfo.rank}]
                     </span>
+                    {myPlayer.darkLordTurns > 0 && (
+                      <span className="font-dq px-1 rounded bg-purple-700 text-white text-[9px] font-black">
+                        😈魔王
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
                     {MARK_BADGES.map((mb) => (
@@ -125,6 +130,7 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                 const worth = netWorths[p.id] ?? 0;
                 const power = calculateCombatPower(p);
                 const isCur = p.id === currentPlayer?.id;
+                const eff = getEffectiveStats(p);
                 return (
                   <button
                     key={`m3_${p.id}`}
@@ -141,10 +147,13 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                     <div className="bg-[#1a120b] px-1 py-0.5 flex items-center justify-between text-[10px] font-dq text-white">
                       <span className="truncate">
                         {isCur ? '▶' : ''}
+                        {p.darkLordTurns > 0 ? '😈' : ''}
                         {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? '⚰' : ''}
                         {p.name.replace('(CPU)', '').slice(0, 3)}
                       </span>
-                      <span className="text-amber-300 shrink-0">Lv{p.level} ⚔{power}</span>
+                      <span className="text-amber-300 font-black tabular-nums shrink-0">
+                        Lv{p.level} ⚔{power} ♥{eff.hp}
+                      </span>
                     </div>
                     <div
                       style={{ backgroundColor: p.color }}
@@ -201,6 +210,7 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
           const worth = netWorths[p.id] ?? 0;
           const rankIdx = sortedIds.indexOf(p.id);
           const power = calculateCombatPower(p);
+          const eff = getEffectiveStats(p);
           const { rank: pRank, badgeClass } = getPowerRank(power);
 
           return (
@@ -259,11 +269,19 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                           YOU
                         </span>
                       )}
-                      <span className="font-dq px-1 rounded bg-slate-900/90 border border-amber-300/60 text-amber-200 text-[10px] font-black shrink-0">
+                      {p.darkLordTurns > 0 && (
+                        <span className="font-dq px-1 rounded bg-purple-700 border border-fuchsia-300 text-white text-[9px] font-black shrink-0">
+                          😈魔王
+                        </span>
+                      )}
+                      <span className="font-dq px-1.5 py-0.2 rounded bg-slate-900/95 border border-amber-300/70 text-amber-200 text-[10px] font-black tabular-nums shrink-0">
                         {JOBS[p.jobId].name.slice(0, 2)}Lv{p.level}
                       </span>
-                      <span className={`font-dq px-1 rounded text-[10px] font-black shrink-0 ${badgeClass}`}>
+                      <span className={`font-dq px-1.5 py-0.2 rounded text-[11px] font-black tabular-nums shadow-sm shrink-0 ${badgeClass}`}>
                         ⚔{power}[{pRank}]
+                      </span>
+                      <span className="font-dq px-1 rounded bg-emerald-950/90 border border-emerald-400/50 text-emerald-300 text-[10px] font-black tabular-nums shrink-0">
+                        ♥{eff.hp}/{eff.maxHp}
                       </span>
                     </div>
 

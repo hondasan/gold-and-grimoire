@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getShopBuildingTier } from '../../components/PixelSprites';
+import { FIELD_BOSSES } from '../../data/fieldBosses';
 import { CHANCE_CARDS } from '../../data/chanceCards';
 import {
   ALL_JOB_IDS,
@@ -19,8 +20,14 @@ import {
   WEAPONS,
 } from '../../data/items';
 import { MONSTERS } from '../../data/monsters';
-import { GameState, LobbyPlayerSlot, LobbySettings } from '../../types/game';
-import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
+import { GameEvent, GameState, LobbyPlayerSlot, LobbySettings } from '../../types/game';
+import {
+  applyPvpRewardChoice,
+  initFieldBossBattle,
+  initMonsterBattle,
+  initPvpBattle,
+  resolveBattleExchange,
+} from '../battle';
 import { cashOutCasino, playCasinoStep, selectCasinoGame, startCasinoSession } from '../casino';
 import { getActionHint } from '../hints';
 import {
@@ -32,9 +39,11 @@ import {
 import { createInitialGameState, reduceGameState } from '../reducer';
 import {
   acceptDarkLordContract,
+  calculateCombatPower,
   changePlayerJob,
   getBattleEra,
   getEffectiveStats,
+  getPowerRank,
   grantExpAndLevelUp,
   previewEquipmentPurchase,
   unlockAndTransformSecretJob,
@@ -607,8 +616,8 @@ describe('RPG & Battle Mechanics', () => {
     // ショップ購入可能武器・防具の数は従来どおり（各6種）
     expect(SHOP_WEAPONS.length).toBe(6);
     expect(SHOP_ARMORS.length).toBe(6);
-    expect(WEAPONS.length).toBe(48);
-    expect(ARMORS.length).toBe(32);
+    expect(WEAPONS.length).toBeGreaterThanOrEqual(48);
+    expect(ARMORS.length).toBeGreaterThanOrEqual(32);
 
     expect(isShopPurchasable(ITEM_BY_ID.w_lucky_sabre)).toBe(false);
     expect(isShopPurchasable(ITEM_BY_ID.a_dragon_scale_mail)).toBe(false);
@@ -708,5 +717,250 @@ describe('RPG & Battle Mechanics', () => {
     const afterDivBoost = distributeDividends(divState, areaId, 500, []);
     const afterDivNormal = distributeDividends(divNormalState, areaId, 500, []);
     expect(afterDivBoost.players[0].cash).toBeGreaterThan(afterDivNormal.players[0].cash);
+  });
+
+  it('supports super-buffed Dark Lord gear & 50% revert after 3 turns, normal PvP steal of 真魔豪龍剣, uncapped stats, 14 new weapons, and Field Bosses', () => {
+    // 1. ショップ品揃え不変＆魔王専用装備は汎用レアプールから除外
+    expect(SHOP_WEAPONS.length).toBe(6);
+    expect(SHOP_ARMORS.length).toBe(6);
+    expect(WEAPONS.length).toBe(62); // 48 + 14
+    expect(ARMORS.length).toBe(33); // 32 + 1
+    expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'w_shin_maou_gouryuuken')).toBe(false);
+    expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'a_shin_maou_dark_armor')).toBe(false);
+    expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'w_dragon_killer')).toBe(true);
+    expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'w_silver_piercer')).toBe(true);
+
+    // 2. ステータス上限撤廃＆SSS/EXランク判定
+    let base = makeTestState();
+    base = {
+      ...base,
+      players: base.players.map((p, idx) =>
+        idx === 0
+          ? {
+              ...p,
+              weaponId: 'w_iron_blade',
+              armorId: 'a_crimson_mail',
+              stats: { maxHp: 300, hp: 300, at: 90, df: 80, mg: 70, sp: 60 },
+            }
+          : p,
+      ),
+    };
+    const highPow = calculateCombatPower(base.players[0]);
+    expect(highPow).toBeGreaterThanOrEqual(480);
+    expect(getPowerRank(highPow).rank).toBe('EX');
+    expect(getPowerRank(360).rank).toBe('SSS');
+
+    // 3. 魔王降臨：全ステ1.7倍＋真魔豪龍剣＆真魔皇の黒鎧装備（元装備退避）
+    const dlEvents: GameEvent[] = [];
+    let dlState = acceptDarkLordContract(base, 'p1', dlEvents);
+    const dlP1 = dlState.players[0];
+    expect(dlP1.darkLordTurns).toBe(3);
+    expect(dlP1.weaponId).toBe('w_shin_maou_gouryuuken');
+    expect(dlP1.armorId).toBe('a_shin_maou_dark_armor');
+    expect(dlP1.darkLordSavedWeaponId).toBe('w_iron_blade');
+    expect(dlP1.darkLordSavedArmorId).toBe('a_crimson_mail');
+    expect(getEffectiveStats(dlP1).at).toBe(Math.floor((90 + 38) * 1.7));
+
+    // 4. 魔王自然解除（3ターン保証後50%抽選で解除され元装備復帰＋DARK_LORD_REVERTカットイン）
+    // p1は2ターン目終了時点までは絶対に解除されない
+    let simDl = { ...dlState, currentPlayerIndex: 0 };
+    for (let turnStep = 0; turnStep < 2; turnStep++) {
+      simDl = reduceGameState(
+        { ...simDl, phase: 'TURN_END', currentPlayerIndex: 0 },
+        { type: 'END_TURN', playerId: 'p1' },
+      ).state;
+      expect(simDl.players[0].darkLordTurns).toBeGreaterThan(0);
+      expect(simDl.players[0].weaponId).toBe('w_shin_maou_gouryuuken');
+    }
+    // 3ターン目以降は50%確率で解除（決定的RNGを回して最大20回以内に必ず自然解除＆元装備復帰を確認）
+    let revertedSawCutin = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const turnRes = reduceGameState(
+        { ...simDl, phase: 'TURN_END', currentPlayerIndex: 0, rngState: 1000 + attempt * 137 },
+        { type: 'END_TURN', playerId: 'p1' },
+      );
+      if (turnRes.state.players[0].darkLordTurns === 0) {
+        expect(turnRes.state.players[0].weaponId).toBe('w_iron_blade');
+        expect(turnRes.state.players[0].armorId).toBe('a_crimson_mail');
+        expect(turnRes.events.some((e) => e.type === 'DARK_LORD_REVERT' && e.isCutin)).toBe(true);
+        revertedSawCutin = true;
+        break;
+      }
+    }
+    expect(revertedSawCutin).toBe(true);
+
+    // 5. PvPで魔王撃破時：通常の戦利品選択から真魔豪龍剣を奪って装備でき、魔王は元装備へ戻る
+    let pvpDl = initPvpBattle(dlState, 'p2', 'p1', []);
+    pvpDl = {
+      ...pvpDl,
+      players: pvpDl.players.map((p) => {
+        if (p.id === 'p1') return { ...p, stats: { ...p.stats, hp: 10, df: 1 } };
+        return { ...p, isCpu: false, weaponId: 'w_iron_blade', stats: { ...p.stats, at: 200 } };
+      }),
+      battle: {
+        ...pvpDl.battle!,
+        currentAttackerSide: 'A',
+      },
+    };
+    const afterDlPvp = resolveBattleExchange(pvpDl, 'SPECIAL', 'DEFEND', []);
+    expect(afterDlPvp.phase).toBe('BATTLE_RESULT');
+    expect(afterDlPvp.battleResult?.finalAtkCmd).toBe('SPECIAL');
+    expect(afterDlPvp.battleResult?.finalDefCmd).toBe('DEFEND');
+    expect(afterDlPvp.battleResult?.winnerId).toBe('p2');
+
+    const pvpRewardState = reduceGameState(afterDlPvp, {
+      type: 'ACK_BATTLE_RESULT',
+      playerId: 'p2',
+    }).state;
+    expect(pvpRewardState.phase).toBe('PVP_REWARD');
+    expect(pvpRewardState.players[0].weaponId).toBe('w_shin_maou_gouryuuken');
+
+    const afterStealSword = applyPvpRewardChoice(
+      pvpRewardState,
+      'p2',
+      'ITEM',
+      { stealSlot: 'WEAPON', equipStolen: true },
+      [],
+    );
+    const p2After = afterStealSword.players.find((p) => p.id === 'p2')!;
+    const p1After = afterStealSword.players.find((p) => p.id === 'p1')!;
+    expect(p2After.weaponId).toBe('w_shin_maou_gouryuuken');
+    expect(p1After.weaponId).toBe('w_iron_blade');
+    expect(p1After.armorId).toBe('a_crimson_mail');
+
+    // 6. ドラゴン特攻 & メタル特攻（はぐれメタル55%カット無効化）ダメージ比較
+    let slayerBase = initPvpBattle(makeTestState(), 'p1', 'p2', []);
+    slayerBase = {
+      ...slayerBase,
+      rngState: 9999,
+      battle: { ...slayerBase.battle!, currentAttackerSide: 'A' },
+      players: slayerBase.players.map((p) =>
+        p.id === 'p2'
+          ? { ...p, jobId: 'DRAGON', stats: { ...p.stats, maxHp: 300, hp: 300, df: 10 } }
+          : { ...p, stats: { ...p.stats, at: 25 } },
+      ),
+    };
+    const dragonNoSlayer = resolveBattleExchange(
+      {
+        ...slayerBase,
+        players: slayerBase.players.map((p) => (p.id === 'p1' ? { ...p, weaponId: 'w_iron_blade' } : p)),
+      },
+      'ATTACK',
+      'DEFEND',
+      [],
+    );
+    const dragonWithSlayer = resolveBattleExchange(
+      {
+        ...slayerBase,
+        players: slayerBase.players.map((p) => (p.id === 'p1' ? { ...p, weaponId: 'w_dragon_killer' } : p)),
+      },
+      'ATTACK',
+      'DEFEND',
+      [],
+    );
+    expect(dragonWithSlayer.battle!.logs[0].effectiveTag).toBe('🔥ドラゴン特攻!');
+    expect(dragonWithSlayer.battle!.logs[0].damageToDefender).toBeGreaterThan(
+      dragonNoSlayer.battle!.logs[0].damageToDefender,
+    );
+
+    const metalBase: GameState = {
+      ...slayerBase,
+      players: slayerBase.players.map((p) =>
+        p.id === 'p2'
+          ? { ...p, jobId: 'LIQUID_METAL_SLIME', stats: { ...p.stats, maxHp: 300, hp: 300, df: 20 } }
+          : p,
+      ),
+    };
+    const metalNoSlayer = resolveBattleExchange(
+      {
+        ...metalBase,
+        players: metalBase.players.map((p) => (p.id === 'p1' ? { ...p, weaponId: 'w_iron_blade' } : p)),
+      },
+      'ATTACK',
+      'COUNTER',
+      [],
+    );
+    const metalWithSlayer = resolveBattleExchange(
+      {
+        ...metalBase,
+        players: metalBase.players.map((p) => (p.id === 'p1' ? { ...p, weaponId: 'w_silver_piercer' } : p)),
+      },
+      'ATTACK',
+      'COUNTER',
+      [],
+    );
+    expect(metalWithSlayer.battle!.logs[0].effectiveTag).toBe('⚡メタル特攻!');
+    expect(metalWithSlayer.battle!.logs[0].damageToDefender).toBeGreaterThan(
+      metalNoSlayer.battle!.logs[0].damageToDefender * 2,
+    );
+
+    // 7. フィールドボス出現・ターン妨害・ピッタリ停止ボス戦・討伐消滅＆報酬確認
+    const fbDef = FIELD_BOSSES[0];
+    const bossTileId = base.tileOrder.find((tid) => base.tiles[tid].type === 'SHOP')!;
+    const stateWithBoss: GameState = {
+      ...base,
+      turn: 8,
+      phase: 'TURN_END',
+      fieldBoss: {
+        bossId: fbDef.id,
+        name: fbDef.name,
+        title: fbDef.title,
+        tribe: fbDef.tribe,
+        spriteDefId: fbDef.spriteDefId,
+        tileId: bossTileId,
+        turnsActive: 0,
+        stats: { ...fbDef.baseStats },
+        rewardGold: fbDef.rewardGold,
+        rewardExp: fbDef.rewardExp,
+        preferredCommands: [...fbDef.preferredCommands],
+        lastSpeech: fbDef.spawnQuotes[0],
+      },
+    };
+
+    // ラウンド進行時にボスが行動しturnsActiveが増える（3ターン以上なら抽選で帰還も起こる）
+    const roundEndState: GameState = {
+      ...stateWithBoss,
+      currentPlayerIndex: stateWithBoss.players.length - 1,
+    };
+    const afterRound = reduceGameState(roundEndState, {
+      type: 'END_TURN',
+      playerId: roundEndState.players[roundEndState.players.length - 1].id,
+    });
+    expect(afterRound.state.fieldBoss?.turnsActive).toBe(1);
+    expect(afterRound.events.some((e) => e.type === 'FIELD_BOSS_ACTION')).toBe(true);
+
+    // ピッタリ停止または直接起動でボス戦突入＆撃破でボス消滅
+    const bossBattleInit = initFieldBossBattle(
+      {
+        ...stateWithBoss,
+        players: stateWithBoss.players.map((p, i) =>
+          i === 0 ? { ...p, isCpu: false, weaponId: 'w_wyrm_bane_lance', stats: { ...p.stats, at: 180 } } : p,
+        ),
+        fieldBoss: {
+          ...stateWithBoss.fieldBoss!,
+          stats: { ...fbDef.baseStats, hp: 10, df: 1 },
+        },
+      },
+      'p1',
+      [],
+    );
+    expect(bossBattleInit.phase).toBe('BATTLE');
+    expect(bossBattleInit.battle?.monster?.isFieldBoss).toBe(true);
+
+    const bossKillEvs: GameEvent[] = [];
+    const bossKillRes = resolveBattleExchange(
+      {
+        ...bossBattleInit,
+        battle: { ...bossBattleInit.battle!, currentAttackerSide: 'A' },
+      },
+      'SPECIAL',
+      'DEFEND',
+      bossKillEvs,
+    );
+    expect(bossKillRes.phase).toBe('BATTLE_RESULT');
+    expect(bossKillRes.fieldBoss).toBeNull();
+    expect(bossKillRes.battleResult?.isFieldBoss).toBe(true);
+    expect(bossKillRes.battleResult?.winnerId).toBe('p1');
+    expect(bossKillEvs.some((e) => e.type === 'FIELD_BOSS_DEFEATED')).toBe(true);
   });
 });

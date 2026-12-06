@@ -175,7 +175,10 @@ export function App() {
         big.type === 'AREA_MONOPOLY' ||
         big.type === 'SHOP_ROYAL_EVOLVE' ||
         big.type === 'RARE_LOOT' ||
-        big.type === 'JOB_CHANGED';
+        big.type === 'JOB_CHANGED' ||
+        big.type === 'DARK_LORD_REVERT' ||
+        big.type === 'FIELD_BOSS_DEFEATED' ||
+        big.type === 'FIELD_BOSS_SPAWN';
       cutinTimerRef.current = window.setTimeout(
         () => setCutinEvent(null),
         isCelebration ? 3200 : 2300,
@@ -831,7 +834,14 @@ export function App() {
           cutinEvent.type === 'RARE_LOOT' ||
           cutinEvent.type === 'JOB_CHANGED' ||
           cutinEvent.type === 'SHOP_5X_BUYOUT' ||
-          cutinEvent.type === 'SALARY_PAID';
+          cutinEvent.type === 'SALARY_PAID' ||
+          cutinEvent.type === 'FIELD_BOSS_DEFEATED';
+        const isDarkOrBossAlert =
+          cutinEvent.type === 'DARK_LORD_RISE' ||
+          cutinEvent.type === 'DARK_LORD_REVERT' ||
+          cutinEvent.type === 'FIELD_BOSS_SPAWN' ||
+          cutinEvent.type === 'FIELD_BOSS_ACTION' ||
+          cutinEvent.type === 'FIELD_BOSS_LEAVE';
         const actor = cutinEvent.actorId
           ? gameState.players.find((p) => p.id === cutinEvent.actorId)
           : null;
@@ -842,7 +852,11 @@ export function App() {
           >
             <div
               className={`${
-                isCelebration ? 'dq-window-gold' : 'dq-window'
+                isCelebration
+                  ? 'dq-window-gold'
+                  : isDarkOrBossAlert
+                    ? 'dq-window ring-2 ring-fuchsia-400/70'
+                    : 'dq-window'
               } animate-cutin relative rounded-2xl px-5 py-4 flex items-center gap-4 max-w-xl w-full overflow-hidden`}
               style={
                 !isCelebration && cutinEvent.accentColor

@@ -30,7 +30,7 @@ import { pickOne, randInt } from './rng';
 export function getEffectiveStats(player: PlayerState): PlayerStats {
   const weapon = getWeapon(player.weaponId);
   const armor = getArmor(player.armorId);
-  const darkMult = player.darkLordTurns > 0 ? 1.35 : 1.0;
+  const darkMult = player.darkLordTurns > 0 ? 1.7 : 1.0;
   const prankMult = player.customTitle && player.customTitleTurns > 0 ? 0.95 : 1.0;
 
   const maxHp = Math.floor((player.stats.maxHp + (armor?.hpBonus ?? 0)) * darkMult);
@@ -271,9 +271,21 @@ export function calculateCombatPower(player: PlayerState): number {
 }
 
 export function getPowerRank(power: number): {
-  rank: 'D' | 'C' | 'B' | 'A' | 'S' | 'SS';
+  rank: 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS' | 'EX';
   badgeClass: string;
 } {
+  if (power >= 480) {
+    return {
+      rank: 'EX',
+      badgeClass: 'bg-gradient-to-r from-fuchsia-500 via-amber-300 to-cyan-300 text-slate-950 border border-white',
+    };
+  }
+  if (power >= 340) {
+    return {
+      rank: 'SSS',
+      badgeClass: 'bg-gradient-to-r from-rose-500 via-amber-400 to-yellow-300 text-slate-950 border border-white/80',
+    };
+  }
   if (power >= 240) return { rank: 'SS', badgeClass: 'bg-gradient-to-r from-amber-400 to-rose-500 text-white' };
   if (power >= 185) return { rank: 'S', badgeClass: 'bg-amber-500 text-slate-950' };
   if (power >= 140) return { rank: 'A', badgeClass: 'bg-rose-500 text-white' };
@@ -359,6 +371,7 @@ export function rollRandomTreasure(
     isRarePick = true;
   } else {
     const candidates = ALL_CATALOG_ITEMS.filter((it) => {
+      if ('exclusive' in it && it.exclusive) return false;
       if ('tier' in it) return it.tier <= maxTier;
       return true;
     });
@@ -1166,24 +1179,33 @@ export function acceptDarkLordContract(
   if (!player) return state;
 
   const tribute = Math.max(0, Math.floor(player.cash * 0.3));
-  const nextPlayers = state.players.map((p) =>
-    p.id === playerId
-      ? {
-          ...p,
-          cash: p.cash - tribute,
-          darkLordTurns: 3,
-          darkLordUsed: true,
-          darkLordPowerUsed: false,
-          stats: { ...p.stats, hp: Math.floor(p.stats.maxHp * 1.35) },
-        }
-      : p,
-  );
+  const nextPlayers = state.players.map((p) => {
+    if (p.id !== playerId) return p;
+    const transformed: PlayerState = {
+      ...p,
+      cash: p.cash - tribute,
+      darkLordTurns: 3,
+      darkLordElapsedTurns: 0,
+      darkLordSavedWeaponId: p.weaponId ?? null,
+      darkLordSavedArmorId: p.armorId ?? null,
+      pendingDarkLordGearReclaim: false,
+      weaponId: 'w_shin_maou_gouryuuken',
+      armorId: 'a_shin_maou_dark_armor',
+      darkLordUsed: true,
+      darkLordPowerUsed: false,
+    };
+    const effMax = getEffectiveStats(transformed).maxHp;
+    return {
+      ...transformed,
+      stats: { ...transformed.stats, hp: effMax },
+    };
+  });
 
   events.push({
     id: `evt_${state.seq}_darklord_${playerId}`,
     type: 'DARK_LORD_RISE',
     title: `漆黒の契約発動！ 魔王 ${player.name} 降臨！`,
-    detail: `供物 ${tribute}G を捧げ、3ターン全ステ1.35倍＆2ダイス＆1回限定奥義を解放！（期間中サラリー・店収入半減／終了後反動あり）`,
+    detail: `供物 ${tribute}G を捧げ、全ステ1.7倍＆「真魔豪龍剣」「真魔皇の黒鎧」装備＆2ダイス＆毎ターン回復＆奥義解放！（3ターン保証後50%で自然解除）`,
     actorId: playerId,
     accentColor: '#9333ea',
     isCutin: true,
@@ -1194,7 +1216,7 @@ export function acceptDarkLordContract(
     players: nextPlayers,
     logs: [
       ...state.logs,
-      `【大逆転イベント】${player.name}が供物 ${tribute}G を捧げて漆黒の契約を結び、3ターンの間「魔王」となった！（終了時に反動あり）`,
+      `【魔王降臨】${player.name}が「真魔豪龍剣」と「真魔皇の黒鎧」を纏い魔王へと覚醒した！`,
     ],
   };
 }

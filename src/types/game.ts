@@ -125,6 +125,10 @@ export interface PlayerState {
   darkLordTurns: number;
   darkLordUsed: boolean;
   darkLordPowerUsed: boolean;
+  darkLordElapsedTurns?: number;
+  darkLordSavedWeaponId?: string | null;
+  darkLordSavedArmorId?: string | null;
+  pendingDarkLordGearReclaim?: boolean;
   fixedMaxDiceTurns: number;
   isEliminated: boolean;
   reconnectToken: string;
@@ -215,7 +219,17 @@ export type WeaponSpecialEffect =
   | 'STOCK_DISCOUNT'
   | 'DIVIDEND_BOOST'
   | 'FREEZE_STRIKE'
-  | 'BERSERK_BLADE';
+  | 'BERSERK_BLADE'
+  | 'MAOU_DRAGON_BLADE'
+  | 'DRAGON_SLAYER'
+  | 'METAL_SLAYER'
+  | 'BOSS_SLAYER'
+  | 'GIANT_KILLER'
+  | 'EXECUTIONER'
+  | 'COMBO_STORM'
+  | 'BARRIER_BREAKER'
+  | 'MARK_HUNTER'
+  | 'CURSE_BLADE';
 
 export interface WeaponItem {
   id: string;
@@ -228,6 +242,7 @@ export interface WeaponItem {
   spBonus: number;
   tier: 1 | 2 | 3;
   effect: WeaponSpecialEffect;
+  exclusive?: boolean;
 }
 
 export type ArmorSpecialEffect =
@@ -245,7 +260,8 @@ export type ArmorSpecialEffect =
   | 'SALARY_CROWN'
   | 'EXP_ARMOR'
   | 'ENDURE_GUARD'
-  | 'SPIKE_SHIELD';
+  | 'SPIKE_SHIELD'
+  | 'MAOU_DARK_ARMOR';
 
 export interface ArmorItem {
   id: string;
@@ -258,6 +274,7 @@ export interface ArmorItem {
   mgBonus: number;
   tier: 1 | 2 | 3;
   effect: ArmorSpecialEffect;
+  exclusive?: boolean;
 }
 
 export interface AttackSpell {
@@ -343,10 +360,28 @@ export type EquipmentOrSpell =
   | FieldSpell
   | FieldItem;
 
+export type FieldBossTribe = 'DRAGON' | 'DEMON' | 'METAL';
+
+export interface FieldBossState {
+  bossId: string;
+  name: string;
+  title: string;
+  tribe: FieldBossTribe;
+  spriteDefId: string;
+  tileId: string;
+  turnsActive: number;
+  stats: PlayerStats;
+  rewardGold: number;
+  rewardExp: number;
+  preferredCommands: ('ATTACK' | 'SPECIAL' | 'MAGIC')[];
+  lastSpeech: string;
+}
+
 export interface MonsterDef {
   id: string;
   name: string;
   tier: 1 | 2 | 3;
+  tribe?: FieldBossTribe;
   stats: PlayerStats;
   rewardGold: number;
   rewardExp: number;
@@ -442,6 +477,18 @@ export interface BattleResultSummary {
   damageToDefender?: number;
   damageToAttacker?: number;
   loserInCoffin?: boolean;
+  finalAttackerId?: string;
+  finalDefenderId?: string;
+  finalSpellName?: string | null;
+  finalIsCrit?: boolean;
+  finalEffectiveTag?: string | null;
+  monsterDefId?: string;
+  monsterName?: string;
+  isFieldBoss?: boolean;
+  finalHpA?: number;
+  finalMaxHpA?: number;
+  finalHpB?: number;
+  finalMaxHpB?: number;
 }
 
 export interface PvpRewardSummary {
@@ -477,6 +524,7 @@ export interface BattleRoundLog {
   isCrit?: boolean;
   clashLabel?: string;
   spellName?: string | null;
+  effectiveTag?: string | null;
   note: string;
 }
 
@@ -487,6 +535,8 @@ export interface BattleState {
   monster?: {
     defId: string;
     name: string;
+    tribe?: FieldBossTribe;
+    isFieldBoss?: boolean;
     stats: PlayerStats;
     rewardGold: number;
     rewardExp: number;
@@ -666,6 +716,11 @@ export type GameEventType =
   | 'BATTLE_END'
   | 'PRANK_TITLE'
   | 'DARK_LORD_RISE'
+  | 'DARK_LORD_REVERT'
+  | 'FIELD_BOSS_SPAWN'
+  | 'FIELD_BOSS_ACTION'
+  | 'FIELD_BOSS_LEAVE'
+  | 'FIELD_BOSS_DEFEATED'
   | 'AUCTION_START'
   | 'AUCTION_WON'
   | 'CHANCE_DRAWN'
@@ -760,6 +815,7 @@ export interface GameState {
   auction: AuctionState | null;
   auctionQueue: { tileId: string; sellerId: string }[];
   darkLordOfferPlayerId: string | null;
+  fieldBoss?: FieldBossState | null;
   winnerId: string | null;
   netWorthHistory?: NetWorthHistoryPoint[];
   matchStats?: Record<string, PlayerMatchStats>;

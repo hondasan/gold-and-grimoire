@@ -339,6 +339,7 @@ class SoundEngine {
       case 'AREA_MONOPOLY':
       case 'SHOP_ROYAL_EVOLVE':
       case 'RARE_LOOT':
+      case 'FIELD_BOSS_DEFEATED':
         this.playBigCelebration();
         break;
       case 'BATTLE_START':
@@ -349,6 +350,10 @@ class SoundEngine {
         this.playMagic();
         break;
       case 'DARK_LORD_RISE':
+      case 'DARK_LORD_REVERT':
+      case 'FIELD_BOSS_SPAWN':
+      case 'FIELD_BOSS_ACTION':
+      case 'FIELD_BOSS_LEAVE':
       case 'SHOP_5X_BUYOUT':
       case 'PRANK_TITLE':
         this.playAlert();

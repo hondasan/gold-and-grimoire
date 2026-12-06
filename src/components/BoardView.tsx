@@ -727,9 +727,14 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 ? 'bg-rose-600 border-rose-200 text-white'
                 : 'bg-amber-500 border-white text-slate-950';
 
+          const bossOnTile =
+            state.fieldBoss && state.fieldBoss.tileId === tile.id ? state.fieldBoss : null;
+
           let previewCallout: string | null = null;
           if (isPreviewTarget) {
-            if (primaryRival) {
+            if (bossOnTile) {
+              previewCallout = `👑BOSS ${bossOnTile.name} (決戦!)`;
+            } else if (primaryRival) {
               previewCallout = `⚔ VS ${primaryRival.name.replace('(CPU)', '').slice(0, 4)} Lv${primaryRival.level}(${pvpMatchLabel})`;
             } else if (isRivalShop && fee > 0) {
               previewCallout = `💸 払 ${fee}G`;
@@ -780,7 +785,11 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   '0 7px 0 rgba(15,23,42,0.72), 0 10px 18px rgba(0,0,0,0.65), inset 0 2px 0 rgba(255,255,255,0.45)',
               }}
               className={`absolute rounded-xl border-2 border-b-[6px] flex flex-col items-center justify-between p-[3px] transition hover:scale-105 ${bgClass} ${
-                (tile.cursedTurns ?? 0) > 0 ? 'animate-curse' : ''
+                bossOnTile
+                  ? 'ring-4 ring-rose-500 animate-pulse'
+                  : (tile.cursedTurns ?? 0) > 0
+                    ? 'animate-curse'
+                    : ''
               } ${
                 isAreaHighlighted
                   ? 'ring-4 ring-amber-400 scale-105 z-25 shadow-[0_0_22px_rgba(251,191,36,0.9)]'
@@ -802,6 +811,20 @@ export const BoardView: React.FC<BoardViewProps> = ({
                     playerColor={owner.color}
                     size="xs"
                     className="!w-5 !h-5 rounded-full border-0"
+                  />
+                </div>
+              )}
+
+              {/* フィールドボス降臨バッジ＆立ち絵 */}
+              {bossOnTile && (
+                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center">
+                  <span className="font-dq px-1.5 py-0.2 rounded-full bg-gradient-to-r from-rose-700 to-amber-500 border border-white text-[9px] font-black text-white whitespace-nowrap shadow-lg">
+                    👑BOSS {bossOnTile.name.slice(0, 6)}
+                  </span>
+                  <MonsterPixelSprite
+                    monsterId={bossOnTile.spriteDefId}
+                    size={isCompactZoom ? 34 : 42}
+                    className="drop-shadow-[0_4px_8px_rgba(0,0,0,0.9)]"
                   />
                 </div>
               )}
@@ -1233,6 +1256,26 @@ export const BoardView: React.FC<BoardViewProps> = ({
               ✕
             </button>
           </div>
+          {state.fieldBoss && state.fieldBoss.tileId === inspectedTile.id && (
+            <div className="mb-2 p-2 rounded-xl bg-rose-950/85 border border-rose-400 space-y-1 text-rose-100">
+              <div className="flex items-center gap-2">
+                <MonsterPixelSprite monsterId={state.fieldBoss.spriteDefId} size={38} />
+                <div>
+                  <div className="font-dq font-black text-xs text-amber-300">
+                    👑 {state.fieldBoss.name}（{state.fieldBoss.title}）
+                  </div>
+                  <div className="font-dq text-[11px] font-bold tabular-nums">
+                    HP {state.fieldBoss.stats.hp}/{state.fieldBoss.stats.maxHp} ・ AT{' '}
+                    {state.fieldBoss.stats.at} ・ DF {state.fieldBoss.stats.df}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[11px] text-amber-200">{state.fieldBoss.lastSpeech}</div>
+              <div className="text-[10px] text-emerald-300 font-bold">
+                ピッタリ止まるとボス戦！討伐でSSR〜UR激レア武具＆大EXP獲得！
+              </div>
+            </div>
+          )}
           {inspectedTile.areaId && state.areas[inspectedTile.areaId] && (
             <div className="flex items-center gap-1.5 mb-1">
               <span className="font-dq px-1 rounded bg-slate-800 border border-amber-400/50 text-amber-300 font-black text-[10px]">

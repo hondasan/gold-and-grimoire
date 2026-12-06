@@ -18,9 +18,10 @@ import {
   PlayerState,
   PlayerStats,
 } from '../types/game';
-import { recalculateAllAreas } from './economy';
+import { calculatePlayerNetWorth, recalculateAllAreas } from './economy';
 import { pickOne, randInt } from './rng';
 import {
+  calculateCombatPower,
   getBattleEra,
   getEffectiveStats,
   grantExpAndLevelUp,
@@ -258,6 +259,76 @@ export function initMonsterBattle(
   return nextState;
 }
 
+export function initFieldBossBattle(
+  state: GameState,
+  playerId: string,
+  events: GameEvent[],
+): GameState {
+  const boss = state.fieldBoss;
+  if (!boss) return initMonsterBattle(state, playerId, 3, events);
+
+  const player = state.players.find((p) => p.id === playerId)!;
+  const pSp = getEffectiveStats(player).sp * getJobSpeedMult(player);
+  const firstId = pSp >= boss.stats.sp ? player.id : boss.bossId;
+  const secondId = firstId === player.id ? boss.bossId : player.id;
+
+  let rng = state.rngState;
+  let initialPendingAtk: BattleAttackCommand | null = null;
+  if (firstId === boss.bossId) {
+    const mAtk = pickOne(rng, boss.preferredCommands);
+    rng = mAtk.nextState;
+    initialPendingAtk = mAtk.value;
+  }
+
+  const battle: BattleState = {
+    isPvp: false,
+    attackerId: playerId,
+    defenderId: boss.bossId,
+    monster: {
+      defId: boss.spriteDefId,
+      name: `【BOSS】${boss.name}`,
+      tribe: boss.tribe,
+      isFieldBoss: true,
+      stats: { ...boss.stats },
+      rewardGold: boss.rewardGold,
+      rewardExp: boss.rewardExp,
+      preferredCommands: [...boss.preferredCommands],
+    },
+    round: 1,
+    maxRounds: 4,
+    turnOrder: [firstId, secondId],
+    currentAttackerSide: firstId === playerId ? 'A' : 'B',
+    pendingAtkCmd: initialPendingAtk,
+    logs: [],
+    winnerId: null,
+    loserId: null,
+    endedByFlee: false,
+    endedBySurrender: false,
+  };
+
+  events.push({
+    id: `evt_${state.seq}_boss_start`,
+    type: 'BATTLE_START',
+    title: `👑 ${boss.name} に挑む！`,
+    detail: `${boss.title}との決戦！（報酬 ${boss.rewardGold}G / ${boss.rewardExp}EXP / 激レア武具）`,
+    actorId: playerId,
+    accentColor: '#ef4444',
+  });
+
+  const nextState: GameState = {
+    ...state,
+    rngState: rng,
+    phase: 'BATTLE',
+    battle,
+    logs: [...state.logs, `${player.name}はフィールドボス「${boss.name}」と戦闘に突入した！`],
+  };
+
+  if (player.isCpu) {
+    return autoResolveCpuBattleLoop(nextState, events);
+  }
+  return nextState;
+}
+
 export function getActiveBattleActorIds(battle: BattleState): {
   atkActorId: string;
   defActorId: string;
@@ -296,11 +367,13 @@ export function resolveBattleExchange(
   let healAtk = 0;
   let healDef = 0;
   let stolenCashByAtk = 0;
+  let curseCashDrain = 0;
   let atkCashSpent = 0;
   let defGoldInsurance = 0;
   let note = '';
   let clashLabel = '';
   let isCrit = false;
+  let effectiveTag: string | null = null;
   let usedSpellName: string | undefined;
   let endedByFlee = false;
   let endedBySurrender = false;
@@ -404,6 +477,73 @@ export function resolveBattleExchange(
           atkJobMult *= 1.2;
         }
       }
+      if (atkWeapon?.effect === 'MAOU_DRAGON_BLADE') {
+        if (atkCmd === 'SPECIAL') {
+          atkJobMult *= 1.25;
+        }
+        if (atkCmd !== 'MAGIC') {
+          jobCritBonus += 30;
+        }
+      }
+      if (atkWeapon?.effect === 'DRAGON_SLAYER') {
+        const isDragonTarget =
+          defPlayer?.jobId === 'DRAGON' || battle.monster?.tribe === 'DRAGON';
+        if (isDragonTarget) {
+          atkJobMult *= 1.7;
+          effectiveTag = '🔥ドラゴン特攻!';
+        }
+      }
+      if (atkWeapon?.effect === 'METAL_SLAYER') {
+        const isMetalTarget =
+          defPlayer?.jobId === 'LIQUID_METAL_SLIME' || battle.monster?.tribe === 'METAL';
+        if (isMetalTarget) {
+          atkJobMult *= 1.65;
+          effectiveTag = '⚡メタル特攻!';
+        }
+      }
+      if (atkWeapon?.effect === 'BOSS_SLAYER') {
+        const isBossTarget =
+          Boolean(battle.monster?.isFieldBoss) || Boolean(defPlayer && defPlayer.darkLordTurns > 0);
+        if (isBossTarget) {
+          atkJobMult *= 1.55;
+          effectiveTag = '👑ボス特攻!';
+        }
+      }
+      if (atkWeapon?.effect === 'GIANT_KILLER') {
+        const atkPow = calculateCombatPower(atkPlayer);
+        const defPow = defPlayer
+          ? calculateCombatPower(defPlayer)
+          : Math.round(
+              defStats.maxHp * 0.45 +
+                defStats.at * 2.4 +
+                defStats.df * 1.8 +
+                defStats.mg * 2.2 +
+                defStats.sp * 1.4,
+            );
+        const isLowerWorth = defPlayer
+          ? calculatePlayerNetWorth(state, atkPlayer.id) < calculatePlayerNetWorth(state, defPlayer.id)
+          : false;
+        if (atkPow < defPow || isLowerWorth) {
+          atkJobMult *= 1.4;
+          effectiveTag = effectiveTag ?? '⚡格上特効!';
+        }
+      }
+      if (atkWeapon?.effect === 'EXECUTIONER' && defStats.hp <= Math.floor(defStats.maxHp * 0.45)) {
+        atkJobMult *= 1.45;
+        effectiveTag = effectiveTag ?? '💀処刑の一撃!';
+      }
+      if (atkWeapon?.effect === 'COMBO_STORM') {
+        atkJobMult *= 1 + (battle.round - 1) * 0.18;
+      }
+      if (atkWeapon?.effect === 'BARRIER_BREAKER') {
+        atkJobMult *= 1.15;
+      }
+      if (atkWeapon?.effect === 'MARK_HUNTER') {
+        const missingMarks = Math.max(0, 4 - atkPlayer.marks.length);
+        if (missingMarks > 0) {
+          atkJobMult *= 1 + missingMarks * 0.08;
+        }
+      }
     }
 
     if (atkWeapon?.effect === 'GAMBLE_STRIKE' && atkCmd !== 'MAGIC') {
@@ -414,6 +554,7 @@ export function resolveBattleExchange(
       atkCmd !== 'MAGIC' &&
       (atkWeapon?.effect === 'CRIT_BOOST' ||
         atkWeapon?.effect === 'TRIPLE_BREAKER' ||
+        atkWeapon?.effect === 'MAOU_DRAGON_BLADE' ||
         jobCritBonus > 0)
     ) {
       const critChance =
@@ -421,15 +562,20 @@ export function resolveBattleExchange(
         jobCritBonus;
       const critRoll = randInt(rng, 1, 100);
       rng = critRoll.nextState;
-      if (critRoll.value <= Math.min(60, critChance)) {
+      if (critRoll.value <= Math.min(85, critChance)) {
         atkJobMult *= 1.35;
         isCrit = true;
       }
     }
 
-    const defJobReduce =
+    const isMetalSlayerHit =
+      atkWeapon?.effect === 'METAL_SLAYER' &&
+      (defPlayer?.jobId === 'LIQUID_METAL_SLIME' || battle.monster?.tribe === 'METAL');
+    let defJobReduce =
       defPlayer?.jobId === 'LIQUID_METAL_SLIME'
-        ? 0.45
+        ? isMetalSlayerHit
+          ? 1.0
+          : 0.45
         : defPlayer?.jobId === 'HERO'
           ? 0.8
           : defPlayer?.jobId === 'PALADIN'
@@ -437,9 +583,15 @@ export function resolveBattleExchange(
             : defPlayer?.jobId === 'DRAGON'
               ? 0.9
               : 1.0;
+    if (defArmor?.effect === 'MAOU_DARK_ARMOR') {
+      defJobReduce *= 0.82;
+    }
     const isPierce =
       atkWeapon?.effect === 'PIERCE_DF' ||
       atkWeapon?.effect === 'TRIPLE_BREAKER' ||
+      atkWeapon?.effect === 'MAOU_DRAGON_BLADE' ||
+      atkWeapon?.effect === 'BARRIER_BREAKER' ||
+      isMetalSlayerHit ||
       (atkCmd === 'MAGIC' && atkSpell?.effect === 'JUDGEMENT');
     const isGodhandPierce = atkPlayer?.jobId === 'GODHAND' && atkCmd !== 'MAGIC';
     const effectiveDf = isPierce
@@ -453,9 +605,11 @@ export function resolveBattleExchange(
       const baseDmg = Math.max(6, (atkStats.at * 1.45 - effectiveDf * 0.65) * atkJobMult * variance);
       if (defCmd === 'DEFEND') {
         const knightRed = defPlayer?.jobId === 'KNIGHT' ? 0.35 : 0.5;
-        const spikeGuardRed = defArmor?.effect === 'SPIKE_SHIELD' ? 0.85 : 1.0;
-        dmgToDef = Math.max(3, Math.floor(baseDmg * knightRed * spikeGuardRed * defJobReduce));
-        clashLabel = '🛡 ぼうぎょ軽減';
+        const barrierBreakRed = atkWeapon?.effect === 'BARRIER_BREAKER' ? 0.85 : knightRed;
+        const spikeGuardRed =
+          defArmor?.effect === 'SPIKE_SHIELD' || defArmor?.effect === 'MAOU_DARK_ARMOR' ? 0.85 : 1.0;
+        dmgToDef = Math.max(3, Math.floor(baseDmg * barrierBreakRed * spikeGuardRed * defJobReduce));
+        clashLabel = atkWeapon?.effect === 'BARRIER_BREAKER' ? '💥 ガード貫通!' : '🛡 ぼうぎょ軽減';
         note = `${defName}の防御が通常攻撃を軽減！`;
       } else if (defCmd === 'COUNTER') {
         dmgToDef = Math.max(8, Math.floor(baseDmg * 1.2 * defJobReduce));
@@ -510,7 +664,7 @@ export function resolveBattleExchange(
         10,
         (atkStats.mg * 1.3 + spellPower + extraMagic) * atkJobMult * variance,
       );
-      if (defCmd === 'BARRIER' && !atkSpell?.ignoreBarrier) {
+      if (defCmd === 'BARRIER' && !atkSpell?.ignoreBarrier && atkWeapon?.effect !== 'BARRIER_BREAKER') {
         const red = defSpell?.reductionRatio ?? 0.65;
         const refl = (defSpell?.reflectRatio ?? 0.2) * counterBoost;
         dmgToDef = Math.max(2, Math.floor(baseMagic * (1 - red) * defJobReduce));
@@ -523,7 +677,10 @@ export function resolveBattleExchange(
       } else {
         const armorMagicRed = defArmor?.effect === 'MAGIC_GUARD' ? 0.8 : 1.0;
         dmgToDef = Math.max(10, Math.floor(baseMagic * armorMagicRed * defJobReduce));
-        clashLabel = atkSpell?.ignoreBarrier ? '✨ 障壁貫通魔法!!' : '✨ 魔法直撃!!';
+        clashLabel =
+          atkSpell?.ignoreBarrier || atkWeapon?.effect === 'BARRIER_BREAKER'
+            ? '✨ 障壁貫通魔法!!'
+            : '✨ 魔法直撃!!';
         note = `${atkName}が【${spellName}】を放った！`;
       }
 
@@ -543,9 +700,24 @@ export function resolveBattleExchange(
     }
     if (
       dmgToDef > 0 &&
-      (atkWeapon?.effect === 'LIFESTEAL' || atkWeapon?.effect === 'TRIPLE_BREAKER')
+      (atkWeapon?.effect === 'LIFESTEAL' ||
+        atkWeapon?.effect === 'TRIPLE_BREAKER' ||
+        atkWeapon?.effect === 'MAOU_DRAGON_BLADE')
     ) {
-      healAtk += Math.max(3, Math.floor(dmgToDef * 0.2));
+      const rate = atkWeapon.effect === 'MAOU_DRAGON_BLADE' ? 0.25 : 0.2;
+      healAtk += Math.max(3, Math.floor(dmgToDef * rate));
+    }
+    if (dmgToDef > 0 && atkWeapon?.effect === 'CURSE_BLADE' && atkCmd !== 'MAGIC') {
+      dmgToDef += 8;
+      if (defPlayer && defPlayer.cash > 0) {
+        curseCashDrain = Math.min(100, defPlayer.cash);
+        note += ` (+8呪撃 / -${curseCashDrain}G!)`;
+      } else {
+        note += ' (+8呪撃!)';
+      }
+    }
+    if (effectiveTag && dmgToDef > 0) {
+      note = `${effectiveTag} ${note}`;
     }
     if (dmgToDef > 0 && atkWeapon?.effect === 'GOLD_STEAL' && atkPlayer) {
       stolenCashByAtk = Math.min(250, dmgToDef * 3);
@@ -571,11 +743,13 @@ export function resolveBattleExchange(
   }
 
   let nextPlayers = [...state.players];
-  if (atkCashSpent > 0 || stolenCashByAtk > 0 || defGoldInsurance > 0) {
+  if (atkCashSpent > 0 || stolenCashByAtk > 0 || defGoldInsurance > 0 || curseCashDrain > 0) {
     nextPlayers = nextPlayers.map((p) => {
       let cash = p.cash;
       if (p.id === atkActorId) cash = Math.max(0, cash - atkCashSpent) + stolenCashByAtk;
-      if (defPlayer && p.id === defPlayer.id) cash = Math.max(0, cash - stolenCashByAtk) + defGoldInsurance;
+      if (defPlayer && p.id === defPlayer.id) {
+        cash = Math.max(0, cash - stolenCashByAtk - curseCashDrain) + defGoldInsurance;
+      }
       return cash === p.cash ? p : { ...p, cash };
     });
   }
@@ -595,9 +769,10 @@ export function resolveBattleExchange(
     const p = nextPlayers[idx];
     const effMax = getEffectiveStats(p).maxHp;
     let nextHp = Math.max(0, Math.min(effMax, p.stats.hp + delta));
+    const defEffEffect = getArmor(p.armorId)?.effect;
     if (
       delta < 0 &&
-      getArmor(p.armorId)?.effect === 'ENDURE_GUARD' &&
+      (defEffEffect === 'ENDURE_GUARD' || defEffEffect === 'MAOU_DARK_ARMOR') &&
       p.stats.hp >= Math.ceil(effMax * 0.5) &&
       p.stats.hp + delta <= 0
     ) {
@@ -628,6 +803,7 @@ export function resolveBattleExchange(
     isCrit,
     clashLabel,
     spellName: usedSpellName,
+    effectiveTag,
   });
 
   const humanInvolved = isHumanInvolvedInBattle(state, battle);
@@ -732,6 +908,17 @@ export function resolveBattleExchange(
         ? `${atkName}に ${dmgToAtk} の反撃ダメージ！`
         : note;
 
+  const postStatsA = getCombatantStats(
+    { ...state, players: nextPlayers },
+    battle.attackerId,
+    { ...battle, monster: nextMonster },
+  );
+  const postStatsB = getCombatantStats(
+    { ...state, players: nextPlayers },
+    battle.defenderId,
+    { ...battle, monster: nextMonster },
+  );
+
   const finalClashFields = {
     finalAtkCmd: atkCmd,
     finalDefCmd: defCmd,
@@ -740,6 +927,18 @@ export function resolveBattleExchange(
     finalDefenderName: defName,
     damageToDefender: dmgToDef,
     damageToAttacker: dmgToAtk,
+    finalAttackerId: atkActorId,
+    finalDefenderId: defActorId,
+    finalSpellName: usedSpellName ?? null,
+    finalIsCrit: isCrit,
+    finalEffectiveTag: effectiveTag,
+    monsterDefId: battle.monster?.defId,
+    monsterName: battle.monster?.name,
+    isFieldBoss: Boolean(battle.monster?.isFieldBoss),
+    finalHpA: postStatsA.hp,
+    finalMaxHpA: postStatsA.maxHp,
+    finalHpB: postStatsB.hp,
+    finalMaxHpB: postStatsB.maxHp,
   };
 
   if (endedByFlee) {
@@ -804,14 +1003,25 @@ export function resolveBattleExchange(
       const dropChance = player.jobId === 'GADABOUT' ? 90 : 80;
       const rareRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = rareRoll.nextState;
-      const rareChance =
-        player.jobId === 'GADABOUT' ? 45 : (mDef?.tier ?? 1) >= 3 ? 50 : (mDef?.tier ?? 1) === 2 ? 35 : 22;
+      const rareChance = battle.monster.isFieldBoss
+        ? 100
+        : player.jobId === 'GADABOUT'
+          ? 45
+          : (mDef?.tier ?? 1) >= 3
+            ? 50
+            : (mDef?.tier ?? 1) === 2
+              ? 35
+              : 22;
 
       if (rareRoll.value <= rareChance && RARE_NONSHOP_ITEMS.length > 0) {
-        const maxRareTier = (mDef?.tier ?? 1) >= 3 || player.level >= 5 ? 3 : 2;
-        const rarePool = RARE_NONSHOP_ITEMS.filter((it) =>
-          'tier' in it ? it.tier <= maxRareTier : true,
-        );
+        const maxRareTier =
+          battle.monster.isFieldBoss || (mDef?.tier ?? 1) >= 3 || player.level >= 5 ? 3 : 2;
+        const rarePool = RARE_NONSHOP_ITEMS.filter((it) => {
+          if (battle.monster?.isFieldBoss) {
+            return 'tier' in it && it.tier === 3;
+          }
+          return 'tier' in it ? it.tier <= maxRareTier : true;
+        });
         if (rarePool.length > 0) {
           const dp = pickOne(nextState.rngState, rarePool);
           nextState.rngState = dp.nextState;
@@ -919,6 +1129,23 @@ export function resolveBattleExchange(
           `${player.name}は「${battle.monster.name}」に勝利！ (${bonusText})`,
         ],
       };
+      const bossSlain = Boolean(battle.monster.isFieldBoss);
+      if (bossSlain) {
+        nextState = {
+          ...nextState,
+          fieldBoss: null,
+        };
+        events.push({
+          id: `evt_${state.seq}_boss_defeated`,
+          type: 'FIELD_BOSS_DEFEATED',
+          title: `👑 フィールドボス討伐！`,
+          detail: `${player.name}が「${battle.monster.name}」を見事撃破し、${bonusText} を獲得！`,
+          actorId: player.id,
+          accentColor: '#f59e0b',
+          isCutin: true,
+          tileId: player.positionTileId,
+        });
+      }
       if (rareLootName) {
         events.push({
           id: `evt_${state.seq}_rare_drop`,
@@ -1043,13 +1270,16 @@ export function resolveBattleExchange(
           return { ...p, cash: p.cash + bountyCash };
         }
         if (p.id === loser.id) {
+          const wasDarkLord = p.darkLordTurns > 0;
           return {
             ...p,
-            cash: p.cash - (loser.darkLordTurns > 0 ? Math.min(p.cash, bountyCash) : 0),
+            cash: p.cash - (wasDarkLord ? Math.min(p.cash, bountyCash) : 0),
             downTurns: p.stats.hp <= 0 ? 1 : 0,
             positionTileId: p.stats.hp <= 0 ? bankId : p.positionTileId,
             prevTileId: null,
             darkLordTurns: 0,
+            darkLordElapsedTurns: 0,
+            pendingDarkLordGearReclaim: wasDarkLord ? true : p.pendingDarkLordGearReclaim,
           };
         }
         return p;
@@ -1338,6 +1568,27 @@ export function applyPvpRewardChoice(
       isCutin: !winner.isCpu || !loser.isCpu,
     });
   }
+
+  // 魔王敗北後に戦利品選択が終わった際、奪われなかった魔王装備を回収し元の装備へ復元する
+  nextState = {
+    ...nextState,
+    players: nextState.players.map((p) => {
+      if (!p.pendingDarkLordGearReclaim) return p;
+      const restored: PlayerState = {
+        ...p,
+        weaponId: p.darkLordSavedWeaponId ?? null,
+        armorId: p.darkLordSavedArmorId ?? null,
+        darkLordSavedWeaponId: null,
+        darkLordSavedArmorId: null,
+        pendingDarkLordGearReclaim: false,
+      };
+      const maxHp = getEffectiveStats(restored).maxHp;
+      return {
+        ...restored,
+        stats: { ...restored.stats, hp: Math.min(maxHp, restored.stats.hp) },
+      };
+    }),
+  };
 
   const humanInvolved = !winner.isCpu || !loser.isCpu;
   if (humanInvolved) {

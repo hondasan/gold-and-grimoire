@@ -2,10 +2,14 @@ import React, { useState } from 'react';
 import {
   FIELD_ITEMS,
   FIELD_SPELLS,
+  getArmor,
+  getAttackSpell,
+  getDefenseSpell,
   getEquipmentSpecialBadge,
   getFieldItem,
   getFieldSpell,
   getItemRarity,
+  getWeapon,
   ITEM_BY_ID,
   SHOP_ARMORS,
   SHOP_ATTACK_SPELLS,
@@ -367,15 +371,23 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
       (tid) => state.tiles[tid].ownerId === p.id && state.tiles[tid].type === 'SHOP',
     ).length;
     const totalShares = Object.values(p.stocks).reduce((sum, n) => sum + n, 0);
-    const w = p.weaponId ? ITEM_BY_ID[p.weaponId] : null;
-    const a = p.armorId ? ITEM_BY_ID[p.armorId] : null;
-    const as = p.attackSpellId ? ITEM_BY_ID[p.attackSpellId] : null;
-    const ds = p.defenseSpellId ? ITEM_BY_ID[p.defenseSpellId] : null;
+    const w = getWeapon(p.weaponId);
+    const a = getArmor(p.armorId);
+    const as = getAttackSpell(p.attackSpellId);
+    const ds = getDefenseSpell(p.defenseSpellId);
+    const savedW = p.darkLordSavedWeaponId ? getWeapon(p.darkLordSavedWeaponId) : null;
+    const savedA = p.darkLordSavedArmorId ? getArmor(p.darkLordSavedArmorId) : null;
 
     const expPct = Math.max(
       0,
       Math.min(100, (p.exp / Math.max(1, p.nextExp)) * 100),
     );
+
+    const equipBonusHp = a?.hpBonus ?? 0;
+    const equipBonusAt = w?.atBonus ?? 0;
+    const equipBonusDf = a?.dfBonus ?? 0;
+    const equipBonusMg = (w?.mgBonus ?? 0) + (a?.mgBonus ?? 0);
+    const equipBonusSp = w?.spBonus ?? 0;
 
     return (
       <div
@@ -384,7 +396,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="dq-window rounded-2xl max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto"
+          className="dq-window rounded-2xl max-w-xl w-full p-5 space-y-3 max-h-[92vh] overflow-y-auto"
         >
           {/* 4人ワンクリック切り替えタブ */}
           {onSelectInspectPlayer && (
@@ -392,6 +404,7 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
               {state.players.map((pl) => {
                 const isActive = pl.id === p.id;
                 const plPow = calculateCombatPower(pl);
+                const plRank = getPowerRank(plPow);
                 return (
                   <button
                     key={pl.id}
@@ -410,11 +423,11 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="font-dq text-[11px] truncate">{pl.name}</div>
                       <div
-                        className={`text-[9px] truncate ${
-                          isActive ? 'text-slate-800' : 'text-amber-300'
+                        className={`text-[10px] font-dq font-black tabular-nums truncate ${
+                          isActive ? 'text-slate-900' : 'text-amber-300'
                         }`}
                       >
-                        Lv{pl.level} ⚔{plPow}
+                        Lv{pl.level} ⚔{plPow}[{plRank.rank}]
                       </div>
                     </div>
                   </button>
@@ -434,15 +447,22 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                 animated
               />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="font-dq font-black text-lg text-amber-300 truncate">{p.name}</h2>
-                  <span className={`font-dq px-2 py-0.5 rounded text-[11px] font-black ${rank.badgeClass}`}>
-                    ⚔強さ{power}[{rank.rank}]
+                  <span
+                    className={`font-dq px-2.5 py-0.5 rounded-lg text-xs sm:text-sm font-black tabular-nums shadow ${rank.badgeClass}`}
+                  >
+                    ⚔ 戦闘力 {power} [{rank.rank}]
                   </span>
+                  {p.darkLordTurns > 0 && (
+                    <span className="font-dq px-2 py-0.5 rounded-lg bg-purple-700 border border-fuchsia-300 text-[10px] font-black text-white">
+                      😈 魔王覚醒中
+                    </span>
+                  )}
                 </div>
                 <div className="font-dq text-xs font-bold text-sky-300 mt-0.5">
                   {JOBS[p.jobId].name} <span className="text-amber-200">Lv.{p.level}</span>
-                  <span className="text-slate-300 ml-1">
+                  <span className="text-slate-300 ml-1 tabular-nums">
                     （あと {Math.max(0, p.nextExp - p.exp)}EXP）
                   </span>
                 </div>
@@ -460,70 +480,172 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             </button>
           </div>
 
+          {p.darkLordTurns > 0 && (
+            <div className="rounded-xl p-2.5 bg-purple-950/75 border border-fuchsia-400/70 text-xs space-y-1">
+              <div className="font-dq font-black text-fuchsia-200">
+                😈 魔王の加護（全ステ1.7倍・2ダイス・毎ターンHP12%回復）
+              </div>
+              <div className="text-[11px] text-purple-200">
+                {(p.darkLordElapsedTurns ?? 0) < 3
+                  ? `契約保証中（経過 ${p.darkLordElapsedTurns ?? 0}/3ターン ・ 3ターン後から毎ターン50%で自然解除）`
+                  : '解除抽選フェーズ（ターン終了時に50%で自然解除・反動あり）'}
+                {(savedW || savedA) &&
+                  ` ／ 退避中の元装備: ${savedW?.name ?? 'なし'}・${savedA?.name ?? 'なし'}`}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-4 gap-1.5 text-center bg-slate-900/90 p-2 rounded-xl border border-amber-400/35 text-[11px]">
             <div>
               <div className="text-[9px] text-slate-400">総資産</div>
-              <div className="font-dq font-black text-amber-300">{breakdown.total.toLocaleString()}G</div>
+              <div className="font-dq font-black tabular-nums text-amber-300">{breakdown.total.toLocaleString()}G</div>
             </div>
             <div>
               <div className="text-[9px] text-slate-400">現金</div>
-              <div className="font-dq font-black text-white">{p.cash.toLocaleString()}G</div>
+              <div className="font-dq font-black tabular-nums text-white">{p.cash.toLocaleString()}G</div>
             </div>
             <div>
               <div className="text-[9px] text-slate-400">所有店舗</div>
-              <div className="font-dq font-black text-sky-300">{ownedShopCount}軒</div>
+              <div className="font-dq font-black tabular-nums text-sky-300">{ownedShopCount}軒</div>
             </div>
             <div>
               <div className="text-[9px] text-slate-400">保有株</div>
-              <div className="font-dq font-black text-emerald-300">{totalShares}株</div>
+              <div className="font-dq font-black tabular-nums text-emerald-300">{totalShares}株</div>
             </div>
           </div>
+
           <div className="grid grid-cols-5 gap-1.5 text-center bg-slate-900 p-2.5 rounded-xl border border-white/30">
             {[
-              ['HP', `${eff.hp}/${eff.maxHp}`],
-              ['ちから', eff.at],
-              ['まもり', eff.df],
-              ['まりょく', eff.mg],
-              ['すばやさ', eff.sp],
-            ].map(([k, v]) => (
-              <div key={String(k)}>
-                <div className="font-dq text-[10px] font-bold text-slate-400">{k}</div>
-                <div className="font-dq font-black text-xs text-amber-200">{v}</div>
+              {
+                label: 'HP',
+                main: `${eff.hp}/${eff.maxHp}`,
+                sub: `基礎${p.stats.maxHp}${equipBonusHp > 0 ? `+${equipBonusHp}` : ''}`,
+                cls: 'text-emerald-300',
+              },
+              {
+                label: 'ちから',
+                main: String(eff.at),
+                sub: `基礎${p.stats.at}${equipBonusAt > 0 ? `+${equipBonusAt}` : ''}`,
+                cls: 'text-rose-300',
+              },
+              {
+                label: 'まもり',
+                main: String(eff.df),
+                sub: `基礎${p.stats.df}${equipBonusDf > 0 ? `+${equipBonusDf}` : ''}`,
+                cls: 'text-sky-300',
+              },
+              {
+                label: 'まりょく',
+                main: String(eff.mg),
+                sub: `基礎${p.stats.mg}${equipBonusMg > 0 ? `+${equipBonusMg}` : ''}`,
+                cls: 'text-purple-300',
+              },
+              {
+                label: 'すばやさ',
+                main: String(eff.sp),
+                sub: `基礎${p.stats.sp}${equipBonusSp > 0 ? `+${equipBonusSp}` : ''}`,
+                cls: 'text-amber-300',
+              },
+            ].map((st) => (
+              <div key={st.label} className="bg-slate-950/70 rounded-lg py-1 px-0.5 border border-white/10">
+                <div className="font-dq text-[10px] font-bold text-slate-400">{st.label}</div>
+                <div className={`font-dq font-black text-sm sm:text-base tabular-nums ${st.cls}`}>
+                  {st.main}
+                </div>
+                <div className="text-[9px] text-slate-400 tabular-nums truncate">
+                  {st.sub}
+                  {p.darkLordTurns > 0 ? ' ×1.7' : ''}
+                </div>
               </div>
             ))}
           </div>
+
           <div className="text-xs bg-slate-900 p-2.5 rounded-xl border border-white/30">
             <span className="font-dq font-black text-amber-300">とくせい「{JOBS[p.jobId].passiveName}」:</span>
             <span className="text-slate-200 ml-1">{JOBS[p.jobId].passiveDesc}</span>
           </div>
-          <div className="space-y-1.5 text-xs">
-            {[
-              ['🗡 武器', w, 'なし'],
-              ['🛡 防具', a, 'なし'],
-              ['🔥 攻撃じゅもん', as, '魔力弾(標準)'],
-              ['🔮 防御じゅもん', ds, '基本バリア(標準)'],
-            ].map(([label, eq, fallback]) => {
-              const eqObj = eq && typeof eq !== 'string' ? eq : null;
-              const r = eqObj ? getItemRarity(eqObj) : null;
+
+          <div className="space-y-2 text-xs">
+            <div className="font-dq font-black text-xs text-sky-300">⚔️ 装備・じゅもん詳細</div>
+            {(
+              [
+                { label: '🗡 武器', eq: w, fallback: 'なし（素手）' },
+                { label: '🛡 防具', eq: a, fallback: 'なし（普段着）' },
+                { label: '🔥 攻撃じゅもん', eq: as, fallback: '魔力弾（標準・威力16）' },
+                { label: '🔮 防御じゅもん', eq: ds, fallback: '基本バリア（軽減65%・反射20%）' },
+              ] as const
+            ).map(({ label, eq, fallback }) => {
+              const r = eq ? getItemRarity(eq) : null;
+              const badge = eq ? getEquipmentSpecialBadge(eq) : null;
+              const bonusChips: string[] = [];
+              if (eq?.kind === 'WEAPON') {
+                if (eq.atBonus) bonusChips.push(`AT+${eq.atBonus}`);
+                if (eq.mgBonus) bonusChips.push(`MG+${eq.mgBonus}`);
+                if (eq.spBonus) bonusChips.push(`SP+${eq.spBonus}`);
+              } else if (eq?.kind === 'ARMOR') {
+                if (eq.dfBonus) bonusChips.push(`DF+${eq.dfBonus}`);
+                if (eq.hpBonus) bonusChips.push(`HP+${eq.hpBonus}`);
+                if (eq.mgBonus) bonusChips.push(`MG+${eq.mgBonus}`);
+              } else if (eq?.kind === 'ATTACK_SPELL') {
+                bonusChips.push(`威力${eq.power}`);
+              } else if (eq?.kind === 'DEFENSE_SPELL') {
+                bonusChips.push(`軽減${Math.round(eq.reductionRatio * 100)}%`);
+                bonusChips.push(`反射${Math.round(eq.reflectRatio * 100)}%`);
+              }
+
               return (
                 <div
-                  key={String(label)}
-                  className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-2"
+                  key={label}
+                  className={`p-2.5 rounded-xl bg-slate-900/95 border space-y-1 ${
+                    r ? r.borderClass : 'border-slate-700'
+                  }`}
                 >
-                  <span className="font-bold text-slate-400 shrink-0">{String(label)}</span>
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {r && (
-                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-black shrink-0 ${r.badgeClass}`}>
-                        {r.label}
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-bold text-slate-400 shrink-0">{label}</span>
+                      {r && (
+                        <span className={`px-1.5 py-0.2 rounded text-[9px] font-black shrink-0 ${r.badgeClass}`}>
+                          {r.label}
+                        </span>
+                      )}
+                      <span className="font-dq font-black text-amber-200 truncate">
+                        {eq ? eq.name : fallback}
                       </span>
-                    )}
-                    <span className="font-black text-amber-200 truncate">
-                      {eqObj ? eqObj.name : String(fallback)}
-                    </span>
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {bonusChips.map((chip) => (
+                        <span
+                          key={chip}
+                          className="px-1.5 py-0.5 rounded bg-slate-800 border border-white/15 font-dq text-[10px] font-black text-emerald-300 tabular-nums"
+                        >
+                          {chip}
+                        </span>
+                      ))}
+                      {badge && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/60 font-dq text-[10px] font-black text-amber-200">
+                          ★ {badge}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  {eq && <div className="text-[11px] text-slate-300 leading-snug">{eq.flavor}</div>}
                 </div>
               );
             })}
+          </div>
+
+          <div className="rounded-xl bg-slate-900/80 border border-white/20 p-2.5 text-[11px] text-slate-200 flex flex-wrap items-center gap-2">
+            <span className="font-dq font-black text-sky-300">🎒 所持道具・状態:</span>
+            <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-white/15">
+              🛡 魔封シールド: {p.shieldCharges}回
+            </span>
+            {p.halfPriceInvestReady && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-600/30 border border-emerald-400 text-emerald-200 font-bold">
+                🔨 次回増資半額
+              </span>
+            )}
+            <span>道具 {p.items.length}/8</span>
+            <span>フィールド魔法 {p.fieldSpells.length}種</span>
           </div>
         </div>
       </div>

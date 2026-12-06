@@ -1,3 +1,4 @@
+import { FIELD_BOSSES } from '../data/fieldBosses';
 import { CHANCE_CARDS } from '../data/chanceCards';
 import { CHARACTER_MAP, PLAYER_COLORS } from '../data/characters';
 import {
@@ -28,6 +29,7 @@ import {
 } from '../types/game';
 import {
   applyPvpRewardChoice,
+  initFieldBossBattle,
   initMonsterBattle,
   initPvpBattle,
   resolveBattleExchange,
@@ -61,6 +63,7 @@ import {
   changePlayerJob,
   createInitialMatchStats,
   expForNextLevel,
+  getBattleEra,
   getEffectiveStats,
   grantExpAndLevelUp,
   previewEquipmentPurchase,
@@ -448,35 +451,77 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     }
   }
 
+  let nextRng = state.rngState;
   let nextPlayers = state.players.map((p) => {
     if (p.id !== prevPlayer.id) return p;
-    const darkExpired = p.darkLordTurns === 1;
+    let darkExpired = false;
+    let nextDarkTurns = p.darkLordTurns;
+    let nextElapsed = p.darkLordElapsedTurns ?? 0;
+    let nextWeaponId = p.weaponId;
+    let nextArmorId = p.armorId;
+    let nextSavedWeapon = p.darkLordSavedWeaponId;
+    let nextSavedArmor = p.darkLordSavedArmorId;
+
+    if (p.darkLordTurns > 0) {
+      nextElapsed += 1;
+      if (nextElapsed < 3) {
+        nextDarkTurns = Math.max(1, 3 - nextElapsed);
+      } else {
+        const revertRoll = randInt(nextRng, 1, 100);
+        nextRng = revertRoll.nextState;
+        if (revertRoll.value <= 50) {
+          darkExpired = true;
+          nextDarkTurns = 0;
+          nextElapsed = 0;
+          nextWeaponId = p.darkLordSavedWeaponId ?? null;
+          nextArmorId = p.darkLordSavedArmorId ?? null;
+          nextSavedWeapon = null;
+          nextSavedArmor = null;
+        } else {
+          nextDarkTurns = 1;
+        }
+      }
+    }
+
+    const revertedCandidate: PlayerState = {
+      ...p,
+      darkLordTurns: nextDarkTurns,
+      darkLordElapsedTurns: nextElapsed,
+      weaponId: nextWeaponId,
+      armorId: nextArmorId,
+      darkLordSavedWeaponId: nextSavedWeapon,
+      darkLordSavedArmorId: nextSavedArmor,
+    };
+    const revertedEffMax = getEffectiveStats(revertedCandidate).maxHp;
     const nextHp = darkExpired
-      ? Math.max(1, Math.min(p.stats.maxHp, Math.floor(p.stats.hp * 0.5)))
+      ? Math.max(1, Math.min(revertedEffMax, Math.floor(p.stats.hp * 0.5)))
       : p.stats.hp;
     const nextDiceLimit = darkExpired
       ? Math.max(1, p.diceLimitTurns)
       : Math.max(0, p.diceLimitTurns - 1);
+
     if (darkExpired) {
-      logs.push(`【契約の代償】${p.name}の魔王契約が終了し、反動でHP半減＆次ターンダイス制限！`);
+      logs.push(
+        `【契約満了】${p.name}の魔王変身が解け、「真魔豪龍剣」「真魔皇の黒鎧」が消滅！元の装備へ戻り反動でHP半減＆次ターンダイス制限！`,
+      );
       events.push({
         id: `evt_${state.seq}_dl_recoil_${p.id}`,
-        type: 'INFO',
-        title: `魔王の反動！`,
-        detail: `${p.name}は契約満了の代償でHPが半減し、次ターン移動制限を受けた！`,
+        type: 'DARK_LORD_REVERT',
+        title: `✨ ${p.name} の魔王変身が解除！`,
+        detail: `真魔豪龍剣＆真魔皇の黒鎧は消滅し元の装備へ復帰！反動でHP半減＆次ターン移動制限を受けた！`,
         actorId: p.id,
         accentColor: '#9333ea',
+        isCutin: true,
       });
     }
     return {
-      ...p,
+      ...revertedCandidate,
       holidayTurns: Math.max(0, p.holidayTurns - 1),
       diceLimitTurns: nextDiceLimit,
       diceBoostCount: 1,
       fixedMaxDiceTurns: 0,
       customTitleTurns: Math.max(0, p.customTitleTurns - 1),
       customTitle: p.customTitleTurns <= 1 ? null : p.customTitle,
-      darkLordTurns: Math.max(0, p.darkLordTurns - 1),
       stats: { ...p.stats, hp: nextHp },
     };
   });
@@ -580,6 +625,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
   }
   if (activeP.jobId === 'BISHOP' || activeP.jobId === 'HERO') regenRatio += 0.15;
   if (activeP.jobId === 'DRAGON') regenRatio += 0.18;
+  if (activeP.darkLordTurns > 0) regenRatio += 0.12;
   if (armor?.effect === 'REGEN') regenRatio += 0.08;
   if (regenRatio > 0) {
     const effMax = getEffectiveStats(activeP).maxHp;
@@ -598,7 +644,6 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
   }
 
   // 遊び人のきまぐれラック（18%の確率で小さなラッキー発動）
-  let nextRng = state.rngState;
   if (activeP.jobId === 'GADABOUT') {
     const luckRoll = randInt(nextRng, 1, 100);
     nextRng = luckRoll.nextState;
@@ -626,6 +671,131 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     }
   }
 
+  let nextFieldBoss = state.fieldBoss ?? null;
+  if (roundAdvanced) {
+    if (!nextFieldBoss && nextTurn >= 6) {
+      const spawnRoll = randInt(nextRng, 1, 100);
+      nextRng = spawnRoll.nextState;
+      if (spawnRoll.value <= 20) {
+        const candidateTiles = state.tileOrder.filter((tid) => state.tiles[tid].type !== 'BANK');
+        if (candidateTiles.length > 0) {
+          const tilePick = pickOne(nextRng, candidateTiles);
+          nextRng = tilePick.nextState;
+          const bossPick = pickOne(nextRng, FIELD_BOSSES);
+          nextRng = bossPick.nextState;
+          const quotePick = pickOne(nextRng, bossPick.value.spawnQuotes);
+          nextRng = quotePick.nextState;
+          const era = getBattleEra(nextTurn);
+          const b = bossPick.value;
+          const scaledStats = {
+            maxHp: Math.round(b.baseStats.maxHp * era.statMult),
+            hp: Math.round(b.baseStats.maxHp * era.statMult),
+            at: Math.round(b.baseStats.at * era.statMult),
+            df: Math.round(b.baseStats.df * era.statMult),
+            mg: Math.round(b.baseStats.mg * era.statMult),
+            sp: Math.round(b.baseStats.sp * era.statMult),
+          };
+          nextFieldBoss = {
+            bossId: b.id,
+            name: b.name,
+            title: b.title,
+            tribe: b.tribe,
+            spriteDefId: b.spriteDefId,
+            tileId: tilePick.value,
+            turnsActive: 0,
+            stats: scaledStats,
+            rewardGold: Math.round(b.rewardGold * era.goldRewardMult),
+            rewardExp: Math.round(b.rewardExp * era.rewardMult),
+            preferredCommands: [...b.preferredCommands],
+            lastSpeech: quotePick.value,
+          };
+          const spawnTile = nextTiles[tilePick.value];
+          events.push({
+            id: `evt_${state.seq}_fb_spawn_${b.id}`,
+            type: 'FIELD_BOSS_SPAWN',
+            title: `👑 フィールドボス「${b.name}」出現！`,
+            detail: `${spawnTile?.name ?? '盤面'} に降臨！ ${quotePick.value}`,
+            actorId: activeP.id,
+            accentColor: '#ef4444',
+            isCutin: true,
+            tileId: tilePick.value,
+          });
+          logs.push(`【BOSS出現】${spawnTile?.name ?? ''}に${b.name}が現れた！ ${quotePick.value}`);
+        }
+      }
+    } else if (nextFieldBoss) {
+      const def = FIELD_BOSSES.find((b) => b.id === nextFieldBoss!.bossId);
+      const nextActiveTurns = nextFieldBoss.turnsActive + 1;
+      const leaveRoll = randInt(nextRng, 1, 100);
+      nextRng = leaveRoll.nextState;
+      if (nextActiveTurns >= 3 && leaveRoll.value <= 40) {
+        const leaveMsg =
+          def?.leaveQuotes[0] ?? `${nextFieldBoss.name}は戦場を去った…。`;
+        events.push({
+          id: `evt_${state.seq}_fb_leave`,
+          type: 'FIELD_BOSS_LEAVE',
+          title: `💨 ${nextFieldBoss.name} が帰還した`,
+          detail: leaveMsg,
+          actorId: activeP.id,
+          accentColor: '#64748b',
+          isCutin: true,
+        });
+        logs.push(`【BOSS帰還】${leaveMsg}`);
+        nextFieldBoss = null;
+      } else if (def) {
+        const actPick = pickOne(nextRng, def.actionQuotes);
+        nextRng = actPick.nextState;
+        const chosenAct = actPick.value;
+        if (chosenAct.effect === 'DAMAGE_ALL') {
+          const dmgRoll = randInt(nextRng, 12, 18);
+          nextRng = dmgRoll.nextState;
+          nextPlayers = nextPlayers.map((p) =>
+            p.isEliminated ? p : { ...p, stats: { ...p.stats, hp: Math.max(1, p.stats.hp - dmgRoll.value) } },
+          );
+        } else if (chosenAct.effect === 'CURSE_SHOP') {
+          const ownedIds = state.tileOrder.filter(
+            (tid) => nextTiles[tid].ownerId && nextTiles[tid].type === 'SHOP',
+          );
+          if (ownedIds.length > 0) {
+            const tp = pickOne(nextRng, ownedIds);
+            nextRng = tp.nextState;
+            nextTiles[tp.value] = { ...nextTiles[tp.value], cursedTurns: 2 };
+            cursedChanged = true;
+          }
+        } else if (chosenAct.effect === 'STOCK_SHAKE' && state.areaOrder.length > 0) {
+          const ap = pickOne(nextRng, state.areaOrder);
+          nextRng = ap.nextState;
+          const deltaPick = pickOne(nextRng, [-4, -3, 3, 4]);
+          nextRng = deltaPick.nextState;
+          const aid = ap.value;
+          nextAreas[aid] = { ...nextAreas[aid], eventDelta: nextAreas[aid].eventDelta + deltaPick.value };
+        } else if (chosenAct.effect === 'DRAIN_GOLD') {
+          nextPlayers = nextPlayers.map((p) => {
+            if (p.isEliminated) return p;
+            const cut = Math.min(Math.max(0, p.cash), 90);
+            return { ...p, cash: p.cash - cut };
+          });
+        }
+        nextFieldBoss = {
+          ...nextFieldBoss,
+          turnsActive: nextActiveTurns,
+          lastSpeech: chosenAct.quote,
+        };
+        events.push({
+          id: `evt_${state.seq}_fb_act`,
+          type: 'FIELD_BOSS_ACTION',
+          title: `👑 ${nextFieldBoss.name} の妨害！`,
+          detail: chosenAct.quote,
+          actorId: activeP.id,
+          accentColor: '#dc2626',
+          isCutin: true,
+          tileId: nextFieldBoss.tileId,
+        });
+        logs.push(`【BOSS妨害】${nextFieldBoss.name}: ${chosenAct.quote}`);
+      }
+    }
+  }
+
   let nextState: GameState = {
     ...state,
     rngState: nextRng,
@@ -634,6 +804,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     players: nextPlayers,
     tiles: nextTiles,
     areas: nextAreas,
+    fieldBoss: nextFieldBoss,
     logs,
     lastBannerText: `${activeP.name} のターン！ サイコロを振ろう`,
     rolledDice: null,
@@ -687,6 +858,11 @@ function resolveLandingTile(
   const player = state.players.find((p) => p.id === playerId)!;
   const tile = state.tiles[tileId];
   if (!tile) return advanceTurn(state, events);
+
+  // 0. フィールドボス滞在マスにピッタリ止まったらボス戦！
+  if (state.fieldBoss && state.fieldBoss.tileId === tileId) {
+    return initFieldBossBattle(state, playerId, events);
+  }
 
   // 1. 銀行以外で他のアクティブプレイヤーと重なったら PvP 発生！
   if (tile.type !== 'BANK') {
@@ -1604,7 +1780,21 @@ export function reduceGameState(
       // マーク獲得（通過・停止共通）
       if (steppedTile.type === 'MARK' && steppedTile.mark) {
         const curP = nextState.players.find((p) => p.id === currentPlayer.id)!;
-        if (!curP.marks.includes(steppedTile.mark)) {
+        const isMarkHunter = getWeapon(curP.weaponId)?.effect === 'MARK_HUNTER';
+        if (isMarkHunter) {
+          nextState = {
+            ...nextState,
+            players: nextState.players.map((p) =>
+              p.id === currentPlayer.id ? { ...p, cash: p.cash + 150 } : p,
+            ),
+            logs: [
+              ...nextState.logs,
+              `${currentPlayer.name}は紋章狩りの細剣の効果でマーク通過 +150G を獲得！`,
+            ],
+          };
+        }
+        const curPAfter = nextState.players.find((p) => p.id === currentPlayer.id)!;
+        if (!curPAfter.marks.includes(steppedTile.mark)) {
           nextState = {
             ...nextState,
             players: nextState.players.map((p) =>
@@ -2567,7 +2757,7 @@ export function reduceGameState(
         case 'LUCKY_GEAR_UPGRADE': {
           const targetTier = currentPlayer.level >= 4 ? 3 : 2;
           const nonShopGears = [...WEAPONS, ...ARMORS].filter(
-            (g) => !isShopPurchasable(g) && g.tier <= targetTier,
+            (g) => !isShopPurchasable(g) && !g.exclusive && g.tier <= targetTier,
           );
           const gearPool =
             nonShopGears.length > 0
@@ -2942,7 +3132,7 @@ export function reduceGameState(
           const wantWeapon = card.effect === 'RARE_WEAPON_GIFT';
           const targetTier = currentPlayer.level >= 4 ? 3 : 2;
           const pool = (wantWeapon ? WEAPONS : ARMORS).filter(
-            (g) => !isShopPurchasable(g) && g.tier <= targetTier,
+            (g) => !isShopPurchasable(g) && !g.exclusive && g.tier <= targetTier,
           );
           if (pool.length > 0) {
             const gp = pickOne(rng, pool);

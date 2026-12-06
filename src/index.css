@@ -534,3 +534,80 @@
 .animate-dq-clash-banner {
   animation: dqClashBanner 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+@keyframes dqScreenFlash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes dqMagicSpin {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(0deg);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.1) rotate(90deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25) rotate(220deg);
+  }
+}
+
+@keyframes dqShieldPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes dqCounterBolt {
+  0% {
+    opacity: 0;
+    transform: scale(0.5) translateY(-10px);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.25) translateY(0);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+.animate-dq-screen-flash {
+  animation: dqScreenFlash 0.55s ease-out forwards;
+}
+
+.animate-dq-magic-spin {
+  animation: dqMagicSpin 0.85s ease-out forwards;
+}
+
+.animate-dq-shield-pulse {
+  animation: dqShieldPulse 0.75s ease-out forwards;
+}
+
+.animate-dq-counter-bolt {
+  animation: dqCounterBolt 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
