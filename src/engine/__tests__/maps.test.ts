@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAPS } from '../../data/maps';
 
 describe('Map Definitions Integrity', () => {
-  it('all 7 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
-    expect(MAPS.length).toBe(7);
+  it('all 11 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
+    expect(MAPS.length).toBe(11);
 
     const expectedCounts: Record<string, number> = {
       royal_twin_ring: 29,
@@ -11,6 +11,10 @@ describe('Map Definitions Integrity', () => {
       theater_aria: 28,
       oracle_casino_palace: 44,
       alefgard: 69,
+      dharma_shrine: 74,
+      slime_island: 61,
+      ribbon_circuit: 34,
+      clover_land: 49,
     };
 
     for (const map of MAPS) {
@@ -100,6 +104,39 @@ describe('Map Definitions Integrity', () => {
         ).toBe(2);
         expect(islandTiles.filter((t) => t.type === 'SHOP').length).toBe(3);
         expect(islandTiles.filter((t) => t.type === 'WARP').length).toBe(1);
+      }
+
+      if (map.id === 'dharma_shrine' || map.id === 'slime_island') {
+        expect(map.diceMax).toBe(7);
+        const warpTiles = map.tiles.filter((t) => t.type === 'WARP');
+        expect(warpTiles.length).toBe(map.id === 'dharma_shrine' ? 10 : 4);
+        const byColor = new Map<string, typeof warpTiles>();
+        for (const wt of warpTiles) {
+          expect(wt.warpColor).toBeDefined();
+          const partner = byId.get(wt.warpTargetId!);
+          expect(partner).toBeDefined();
+          expect(partner!.warpTargetId).toBe(wt.id);
+          expect(partner!.warpColor).toBe(wt.warpColor);
+          const list = byColor.get(wt.warpColor!) ?? [];
+          list.push(wt);
+          byColor.set(wt.warpColor!, list);
+        }
+        for (const [, pair] of byColor) {
+          expect(pair.length).toBe(2);
+        }
+      }
+
+      if (map.id === 'ribbon_circuit') {
+        expect(map.diceMax).toBe(6);
+        expect(map.tiles.filter((t) => t.type === 'WARP').length).toBe(0);
+      }
+
+      if (map.id === 'clover_land') {
+        expect(map.diceMax).toBe(8);
+        expect(map.areas.length).toBe(9);
+        expect(map.tiles.filter((t) => t.type === 'SHOP').length).toBe(36);
+        expect(map.tiles.filter((t) => t.type === 'VACANT').length).toBe(0);
+        expect(map.tiles.filter((t) => t.type === 'WARP').length).toBe(0);
       }
 
       // エリア内の全タイルが存在しSHOPであること

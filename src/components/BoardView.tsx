@@ -203,12 +203,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const tileSize =
     state.mapId === 'simple_ring'
       ? { w: 112, h: 84 }
-      : state.mapId === 'alefgard'
+      : state.mapId === 'alefgard' ||
+          state.mapId === 'dharma_shrine' ||
+          state.mapId === 'slime_island'
         ? { w: 92, h: 66 }
         : state.mapId === 'royal_twin_ring' ||
             state.mapId === 'pirate_wind_fort' ||
             state.mapId === 'theater_aria' ||
-            state.mapId === 'oracle_casino_palace'
+            state.mapId === 'oracle_casino_palace' ||
+            state.mapId === 'clover_land'
           ? { w: 94, h: 68 }
           : { w: 100, h: 74 };
 
@@ -688,7 +691,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
             tile.type === 'SHOP' && !owner && (viewer?.cash ?? 0) >= shopPrice;
           const fee =
             owner && (tile.type === 'SHOP' || tile.type === 'VACANT')
-              ? getShopFee(state, tile, viewer?.cash ?? 1000)
+              ? getShopFee(state, tile, viewer?.cash ?? 1000, viewer ?? undefined)
               : 0;
 
           const buildingTier =
@@ -1285,7 +1288,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 <div>
                   現在買い物料:{' '}
                   <span className="font-dq font-bold text-rose-400">
-                    {getShopFee(state, inspectedTile, viewer?.cash ?? 1000)}G
+                    {getShopFee(state, inspectedTile, viewer?.cash ?? 1000, viewer ?? undefined)}G
                   </span>
                 </div>
               )}

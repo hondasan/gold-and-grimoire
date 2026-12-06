@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   assignGuestToLobbyMembers,
   assignGuestToRunningGame,
+  MAX_PLAYER_NAME_LENGTH,
   mergeHostSettingsMembers,
   resetRoomMembersForLobbyReturn,
   sanitizeHostInitialMembers,
+  sanitizePlayerName,
   updateGuestInLobbyMembers,
 } from '../../network/onlineRoomLogic';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
@@ -239,5 +241,29 @@ describe('オンライン参加・枠維持ロジック', () => {
     expect(reset[2].isCpu).toBe(true);
     expect(reset[2].peerId).toBeUndefined();
     expect(reset[3].isCpu).toBe(true);
+  });
+
+  it('プレイヤー名は最大10文字に自動制限される', () => {
+    expect(MAX_PLAYER_NAME_LENGTH).toBe(10);
+    expect(sanitizePlayerName('  あいうえおかきくけこさしす  ')).toBe('あいうえおかきくけこ');
+
+    const base = sanitizeHostInitialMembers(makeMembers());
+    const longJoin = assignGuestToLobbyMembers(base, 'peer_long', {
+      name: '1234567890ABCDEF',
+      characterId: 'nox',
+      jobId: 'MAGE',
+      reconnectToken: 'tok_long',
+    });
+    expect(longJoin.nextMembers[1].name).toBe('1234567890');
+    expect(longJoin.nextMembers[1].name.length).toBeLessThanOrEqual(10);
+
+    const longState = createInitialGameState(
+      DEFAULT_SETTINGS,
+      base.map((m, idx) => (idx === 0 ? { ...m, name: 'とても長いプレイヤーネームテスト' } : m)),
+      999,
+      { randomizeTurnOrder: false },
+    );
+    expect(longState.players[0].name).toBe('とても長いプレイヤー');
+    expect(longState.players[0].name.length).toBeLessThanOrEqual(10);
   });
 });

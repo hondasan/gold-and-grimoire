@@ -3,6 +3,7 @@ import { Copy, Play, RotateCcw, Users, Wifi, Zap } from 'lucide-react';
 import { CHARACTERS, PLAYER_COLORS } from '../data/characters';
 import { BASIC_JOBS, JOBS } from '../data/jobs';
 import { MAPS, MAP_BY_ID } from '../data/maps';
+import { MAX_PLAYER_NAME_LENGTH } from '../network/onlineRoomLogic';
 import { RoomStatus } from '../network/transport';
 import {
   CpuDifficulty,
@@ -395,9 +396,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <span className="text-xs font-bold text-slate-300">プレイヤー名</span>
                 <input
                   type="text"
-                  maxLength={14}
+                  maxLength={MAX_PLAYER_NAME_LENGTH}
                   value={mySlot.name}
-                  onChange={(e) => updateSlot(mySlotIdx, { name: e.target.value })}
+                  onChange={(e) =>
+                    updateSlot(mySlotIdx, { name: e.target.value.slice(0, MAX_PLAYER_NAME_LENGTH) })
+                  }
                   disabled={isProfileReadOnly}
                   className="mt-1 w-full px-3 py-2 rounded-xl border border-white/40 bg-slate-900 text-white text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-400"
                 />
@@ -534,9 +537,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           <div className="min-w-0 flex-1">
                             <input
                               type="text"
+                              maxLength={MAX_PLAYER_NAME_LENGTH}
                               value={m.name}
                               disabled={!m.isCpu || Boolean(roomStatus)}
-                              onChange={(e) => updateSlot(idx, { name: e.target.value })}
+                              onChange={(e) =>
+                                updateSlot(idx, {
+                                  name: e.target.value.slice(0, MAX_PLAYER_NAME_LENGTH),
+                                })
+                              }
                               className="w-full font-black text-white bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none truncate"
                             />
                             <div className="text-[10px] font-bold text-sky-300">
@@ -558,8 +566,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                 characterId: nextCharId,
                                 name:
                                   isDefaultCpuName && nextChar
-                                    ? `${nextChar.name}(CPU)`
-                                    : m.name,
+                                    ? `${nextChar.name}(CPU)`.slice(0, MAX_PLAYER_NAME_LENGTH)
+                                    : m.name.slice(0, MAX_PLAYER_NAME_LENGTH),
                               });
                             }}
                             className="w-full rounded-lg border border-white/30 bg-slate-950 px-2 py-1 text-[11px] font-black text-white"

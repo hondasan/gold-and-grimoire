@@ -208,7 +208,14 @@ export type WeaponSpecialEffect =
   | 'COUNTER_BREAKER'
   | 'FIRST_STRIKE'
   | 'EXP_BOOST'
-  | 'WEALTH_BLADE';
+  | 'WEALTH_BLADE'
+  | 'LUCKY_DICE'
+  | 'WIND_STEP'
+  | 'SHOP_DISCOUNT'
+  | 'STOCK_DISCOUNT'
+  | 'DIVIDEND_BOOST'
+  | 'FREEZE_STRIKE'
+  | 'BERSERK_BLADE';
 
 export interface WeaponItem {
   id: string;
@@ -231,7 +238,14 @@ export type ArmorSpecialEffect =
   | 'REGEN'
   | 'CURSE_RESIST'
   | 'GOLD_GUARD'
-  | 'COUNTER_BOOST';
+  | 'COUNTER_BOOST'
+  | 'DICE_BOOTS'
+  | 'FEE_GUARD'
+  | 'TURN_INCOME'
+  | 'SALARY_CROWN'
+  | 'EXP_ARMOR'
+  | 'ENDURE_GUARD'
+  | 'SPIKE_SHIELD';
 
 export interface ArmorItem {
   id: string;
@@ -376,7 +390,23 @@ export type ChanceCardEffect =
   | 'SLIME_MISHAP'
   | 'GRAVITY_CURSE'
   | 'SECRET_JOB_DRAGON'
-  | 'SECRET_JOB_METAL';
+  | 'SECRET_JOB_METAL'
+  | 'TRIPLE_DICE_BLESS'
+  | 'MAX_DICE_BLESS'
+  | 'WARP_EMPTY_SHOP'
+  | 'LUCKY_ITEM_BUNDLE'
+  | 'ALL_MARKET_BOOM'
+  | 'FAVORITE_FREE_STOCKS'
+  | 'MINI_SALARY_BONUS'
+  | 'SHOP_FEVER_BONUS'
+  | 'CHEAP_INVEST_FEST'
+  | 'DIVIDEND_FESTIVAL'
+  | 'RARE_WEAPON_GIFT'
+  | 'RARE_ARMOR_GIFT'
+  | 'GRAND_TRAINING'
+  | 'HOLY_BARRIER_GIFT'
+  | 'UNDERDOG_MIRACLE'
+  | 'LEVEL_UP_BLESS';
 
 export interface TreasureRewardState {
   playerId: string;
@@ -565,7 +595,7 @@ export interface MapDefinition {
   name: string;
   difficulty: '入門' | '初級' | '中級' | '上級';
   description: string;
-  diceMax: 6 | 8;
+  diceMax: 6 | 7 | 8;
   baseSalary: number;
   canvasWidth: number;
   canvasHeight: number;
@@ -698,7 +728,7 @@ export interface GameState {
   mapName: string;
   canvasWidth: number;
   canvasHeight: number;
-  diceMax: 6 | 8;
+  diceMax: 6 | 7 | 8;
   baseSalary: number;
   turn: number;
   currentPlayerIndex: number;

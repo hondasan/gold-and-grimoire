@@ -195,7 +195,7 @@ export function initMonsterBattle(
     sp: Math.round(monster.stats.sp * era.statMult),
   };
   const scaledName = era.era === 3 ? `【覚醒】${monster.name}` : monster.name;
-  const scaledGold = Math.round(monster.rewardGold * era.rewardMult);
+  const scaledGold = Math.round(monster.rewardGold * era.goldRewardMult);
   const scaledExp = Math.round(monster.rewardExp * era.rewardMult);
 
   const player = state.players.find((p) => p.id === playerId)!;
@@ -393,6 +393,17 @@ export function resolveBattleExchange(
       if (atkWeapon?.effect === 'WEALTH_BLADE') {
         atkJobMult *= 1 + (Math.min(3000, Math.max(0, atkPlayer.cash)) / 3000) * 0.35;
       }
+      if (atkWeapon?.effect === 'FREEZE_STRIKE' && atkCmd !== 'MAGIC') {
+        atkJobMult *= 1.15;
+      }
+      if (atkWeapon?.effect === 'BERSERK_BLADE') {
+        if (atkCmd === 'SPECIAL') {
+          jobCritBonus += 25;
+        }
+        if (atkCmd !== 'MAGIC' && defCmd === 'DEFEND') {
+          atkJobMult *= 1.2;
+        }
+      }
     }
 
     if (atkWeapon?.effect === 'GAMBLE_STRIKE' && atkCmd !== 'MAGIC') {
@@ -442,7 +453,8 @@ export function resolveBattleExchange(
       const baseDmg = Math.max(6, (atkStats.at * 1.45 - effectiveDf * 0.65) * atkJobMult * variance);
       if (defCmd === 'DEFEND') {
         const knightRed = defPlayer?.jobId === 'KNIGHT' ? 0.35 : 0.5;
-        dmgToDef = Math.max(3, Math.floor(baseDmg * knightRed * defJobReduce));
+        const spikeGuardRed = defArmor?.effect === 'SPIKE_SHIELD' ? 0.85 : 1.0;
+        dmgToDef = Math.max(3, Math.floor(baseDmg * knightRed * spikeGuardRed * defJobReduce));
         clashLabel = '🛡 ぼうぎょ軽減';
         note = `${defName}の防御が通常攻撃を軽減！`;
       } else if (defCmd === 'COUNTER') {
@@ -544,8 +556,14 @@ export function resolveBattleExchange(
         note += ` (+${stolenCashByAtk}G強奪!)`;
       }
     }
-    if (dmgToDef > 0 && defArmor?.effect === 'THORNS' && atkCmd !== 'MAGIC') {
-      dmgToAtk += Math.max(4, Math.floor(dmgToDef * 0.15));
+    if (
+      dmgToDef > 0 &&
+      (defArmor?.effect === 'THORNS' || defArmor?.effect === 'SPIKE_SHIELD') &&
+      atkCmd !== 'MAGIC'
+    ) {
+      const thornRatio = defArmor.effect === 'SPIKE_SHIELD' ? 0.25 : 0.15;
+      const freezeHalve = atkWeapon?.effect === 'FREEZE_STRIKE' ? 0.5 : 1.0;
+      dmgToAtk += Math.max(3, Math.floor(dmgToDef * thornRatio * freezeHalve));
     }
     if (dmgToDef > 0 && defArmor?.effect === 'GOLD_GUARD' && defPlayer) {
       defGoldInsurance = 60;
@@ -565,6 +583,7 @@ export function resolveBattleExchange(
     ? { ...battle.monster, stats: { ...battle.monster.stats } }
     : undefined;
 
+  const endureNotes: string[] = [];
   const applyHpDelta = (id: string, delta: number): number => {
     if (nextMonster && id === nextMonster.defId) {
       const nextHp = Math.max(0, Math.min(nextMonster.stats.maxHp, nextMonster.stats.hp + delta));
@@ -575,7 +594,16 @@ export function resolveBattleExchange(
     if (idx < 0) return 0;
     const p = nextPlayers[idx];
     const effMax = getEffectiveStats(p).maxHp;
-    const nextHp = Math.max(0, Math.min(effMax, p.stats.hp + delta));
+    let nextHp = Math.max(0, Math.min(effMax, p.stats.hp + delta));
+    if (
+      delta < 0 &&
+      getArmor(p.armorId)?.effect === 'ENDURE_GUARD' &&
+      p.stats.hp >= Math.ceil(effMax * 0.5) &&
+      p.stats.hp + delta <= 0
+    ) {
+      nextHp = 1;
+      endureNotes.push(`${p.name}が気合いでHP1で踏みとどまった！`);
+    }
     nextPlayers[idx] = { ...p, stats: { ...p.stats, hp: nextHp } };
     return nextHp;
   };
@@ -584,6 +612,9 @@ export function resolveBattleExchange(
   if (healDef > 0) applyHpDelta(defActorId, healDef);
   const defHpAfter = dmgToDef > 0 ? applyHpDelta(defActorId, -dmgToDef) : defStats.hp;
   const atkHpAfter = dmgToAtk > 0 ? applyHpDelta(atkActorId, -dmgToAtk) : atkStats.hp;
+  if (endureNotes.length > 0) {
+    note = `${note} (${endureNotes.join(' / ')})`;
+  }
 
   battle.logs.push({
     round: battle.round,
@@ -760,21 +791,21 @@ export function resolveBattleExchange(
 
     if (winnerId === player.id) {
       rewardGold = battle.monster.rewardGold;
-      rewardExp =
-        getWeapon(player.weaponId)?.effect === 'EXP_BOOST'
-          ? Math.round(battle.monster.rewardExp * 1.5)
-          : battle.monster.rewardExp;
+      let expMult = 1.0;
+      if (getWeapon(player.weaponId)?.effect === 'EXP_BOOST') expMult *= 1.5;
+      if (getArmor(player.armorId)?.effect === 'EXP_ARMOR') expMult *= 1.35;
+      rewardExp = Math.round(battle.monster.rewardExp * expMult);
       const mDef = MONSTERS.find((m) => m.id === battle.monster!.defId);
       let bonusText = `${rewardGold}G / ${rewardExp}EXP`;
       let droppedId: string | null = null;
       const dropRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = dropRoll.nextState;
 
-      const dropChance = player.jobId === 'GADABOUT' ? 80 : 65;
+      const dropChance = player.jobId === 'GADABOUT' ? 90 : 80;
       const rareRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = rareRoll.nextState;
       const rareChance =
-        player.jobId === 'GADABOUT' ? 28 : (mDef?.tier ?? 1) >= 3 ? 30 : (mDef?.tier ?? 1) === 2 ? 18 : 10;
+        player.jobId === 'GADABOUT' ? 45 : (mDef?.tier ?? 1) >= 3 ? 50 : (mDef?.tier ?? 1) === 2 ? 35 : 22;
 
       if (rareRoll.value <= rareChance && RARE_NONSHOP_ITEMS.length > 0) {
         const maxRareTier = (mDef?.tier ?? 1) >= 3 || player.level >= 5 ? 3 : 2;
@@ -827,7 +858,7 @@ export function resolveBattleExchange(
                 droppedItemName = tradeIn > 0 ? `✨${dropped.name}(装備更新・下取+${tradeIn}G)` : `✨${dropped.name}(装備)`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.5);
+                const sellG = Math.floor(dropped.price * 0.35);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -841,7 +872,7 @@ export function resolveBattleExchange(
                 droppedItemName = tradeIn > 0 ? `✨${dropped.name}(装備更新・下取+${tradeIn}G)` : `✨${dropped.name}(装備)`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.5);
+                const sellG = Math.floor(dropped.price * 0.35);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -855,7 +886,7 @@ export function resolveBattleExchange(
                 droppedItemName = `✨${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.5);
+                const sellG = Math.floor(dropped.price * 0.35);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -869,13 +900,13 @@ export function resolveBattleExchange(
                 droppedItemName = `✨${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.5);
+                const sellG = Math.floor(dropped.price * 0.35);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
               }
             } else if (dropped) {
-              const sellG = Math.floor(dropped.price * 0.5);
+              const sellG = Math.floor(dropped.price * 0.35);
               updated.cash += sellG;
               droppedItemName = `${dropped.name}(換金+${sellG}G)`;
               bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -992,10 +1023,10 @@ export function resolveBattleExchange(
     let bountyText = '';
     let bountyCash = 0;
     const baseBountyExp = loser.darkLordTurns > 0 ? 250 : 160;
-    const bountyExp =
-      getWeapon(winner.weaponId)?.effect === 'EXP_BOOST'
-        ? Math.round(baseBountyExp * 1.5)
-        : baseBountyExp;
+    let pvpExpMult = 1.0;
+    if (getWeapon(winner.weaponId)?.effect === 'EXP_BOOST') pvpExpMult *= 1.5;
+    if (getArmor(winner.armorId)?.effect === 'EXP_ARMOR') pvpExpMult *= 1.35;
+    const bountyExp = Math.round(baseBountyExp * pvpExpMult);
     if (loser.darkLordTurns > 0) {
       bountyCash = Math.min(1200, Math.max(300, Math.floor(loser.cash * 0.25)));
       bountyText = `【魔王討伐懸賞金 ${bountyCash.toLocaleString()}G ＆ ${bountyExp}EXP 獲得！】`;

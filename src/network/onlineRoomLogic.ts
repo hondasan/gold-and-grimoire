@@ -1,6 +1,13 @@
 import { CHARACTERS } from '../data/characters';
 import { GameState, JobId, LobbyPlayerSlot } from '../types/game';
 
+export const MAX_PLAYER_NAME_LENGTH = 10;
+
+export function sanitizePlayerName(name: string, fallback = ''): string {
+  const trimmed = name.trim().slice(0, MAX_PLAYER_NAME_LENGTH);
+  return trimmed || fallback.slice(0, MAX_PLAYER_NAME_LENGTH);
+}
+
 export interface JoinRequestPayload {
   name: string;
   characterId: string;
@@ -28,6 +35,7 @@ export function sanitizeHostInitialMembers(members: LobbyPlayerSlot[]): LobbyPla
     if (idx === 0) {
       return {
         ...m,
+        name: sanitizePlayerName(m.name, charName),
         slotIndex: 0,
         isCpu: false,
         peerId: undefined,
@@ -40,7 +48,7 @@ export function sanitizeHostInitialMembers(members: LobbyPlayerSlot[]): LobbyPla
       isCpu: true,
       peerId: undefined,
       characterId: uniqueCharId,
-      name: m.isCpu ? m.name : `${charName}(CPU)`,
+      name: m.isCpu ? sanitizePlayerName(m.name, `${charName}(CPU)`) : sanitizePlayerName(`${charName}(CPU)`, charName),
     };
   });
 }
@@ -63,6 +71,7 @@ export function mergeHostSettingsMembers(
     if (idx === 0) {
       return {
         ...inc,
+        name: sanitizePlayerName(inc.name, 'プレイヤー1'),
         slotIndex: 0,
         isCpu: false,
         peerId: cur.peerId,
@@ -70,6 +79,7 @@ export function mergeHostSettingsMembers(
     }
     return {
       ...inc,
+      name: sanitizePlayerName(inc.name, cur.name),
       slotIndex: idx,
       isCpu: true,
       peerId: undefined,
@@ -131,7 +141,7 @@ export function assignGuestToLobbyMembers(
       .map((m) => m.characterId),
   );
   const uniqueCharId = pickUniqueCharId(req.characterId, usedCharIds);
-  const cleanName = req.name.trim() || `プレイヤー${targetSlot.slotIndex + 1}`;
+  const cleanName = sanitizePlayerName(req.name, `プレイヤー${targetSlot.slotIndex + 1}`);
 
   const nextMembers = members.map((m) =>
     m.slotIndex === targetSlot.slotIndex
@@ -170,7 +180,7 @@ export function assignGuestToRunningGame(
   nextMembers: LobbyPlayerSlot[];
   assignedPlayerId: string | null;
 } {
-  const cleanName = req.name.trim();
+  const cleanName = sanitizePlayerName(req.name);
   const reconnectIdx = state.players.findIndex(
     (p) =>
       p.id !== 'p1' &&
@@ -267,7 +277,7 @@ export function updateGuestInLobbyMembers(
     ? target.characterId
     : patch.characterId;
   const uniqueCharId = pickUniqueCharId(preferredCharId, usedCharIds);
-  const cleanName = patch.name.trim() || `プレイヤー${target.slotIndex + 1}`;
+  const cleanName = sanitizePlayerName(patch.name, `プレイヤー${target.slotIndex + 1}`);
 
   return members.map((m) =>
     m.slotIndex === target.slotIndex

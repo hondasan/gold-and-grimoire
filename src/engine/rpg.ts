@@ -54,15 +54,30 @@ export function getBattleEra(turn: number): {
   label: string;
   statMult: number;
   rewardMult: number;
+  goldRewardMult: number;
   tierBoost: 0 | 1 | 2;
 } {
   if (turn >= 14) {
-    return { era: 3, label: '終盤・覚醒敵', statMult: 1.55, rewardMult: 2.2, tierBoost: 2 };
+    return {
+      era: 3,
+      label: '終盤・覚醒敵',
+      statMult: 1.55,
+      rewardMult: 2.2,
+      goldRewardMult: 1.3,
+      tierBoost: 2,
+    };
   }
   if (turn >= 7) {
-    return { era: 2, label: '中盤・敵強化', statMult: 1.25, rewardMult: 1.5, tierBoost: 1 };
+    return {
+      era: 2,
+      label: '中盤・敵強化',
+      statMult: 1.25,
+      rewardMult: 1.5,
+      goldRewardMult: 1.15,
+      tierBoost: 1,
+    };
   }
-  return { era: 1, label: '序盤', statMult: 1.0, rewardMult: 1.0, tierBoost: 0 };
+  return { era: 1, label: '序盤', statMult: 1.0, rewardMult: 1.0, goldRewardMult: 1.0, tierBoost: 0 };
 }
 
 export function getScaledMonsterLevelDisplay(baseTier: 1 | 2 | 3, turn: number): number {

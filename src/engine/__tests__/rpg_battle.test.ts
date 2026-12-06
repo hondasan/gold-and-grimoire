@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getShopBuildingTier } from '../../components/PixelSprites';
+import { CHANCE_CARDS } from '../../data/chanceCards';
 import {
   ALL_JOB_IDS,
   isJobUnlocked,
@@ -13,6 +14,8 @@ import {
   isShopPurchasable,
   ITEM_BY_ID,
   RARE_NONSHOP_ITEMS,
+  SHOP_ARMORS,
+  SHOP_WEAPONS,
   WEAPONS,
 } from '../../data/items';
 import { MONSTERS } from '../../data/monsters';
@@ -20,7 +23,12 @@ import { GameState, LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { applyPvpRewardChoice, initMonsterBattle, initPvpBattle, resolveBattleExchange } from '../battle';
 import { cashOutCasino, playCasinoStep, selectCasinoGame, startCasinoSession } from '../casino';
 import { getActionHint } from '../hints';
-import { getStockBuyUnitPrice } from '../economy';
+import {
+  distributeDividends,
+  getShopFee,
+  getShopPurchaseCost,
+  getStockBuyUnitPrice,
+} from '../economy';
 import { createInitialGameState, reduceGameState } from '../reducer';
 import {
   acceptDarkLordContract,
@@ -593,5 +601,112 @@ describe('RPG & Battle Mechanics', () => {
     }).state;
     expect(stepExactStop.players[0].positionTileId).toBe('isl_n');
     expect(stepExactStop.phase).toBe('TURN_END');
+  });
+
+  it('adds 32 non-shop rare weapons & armors without changing shop inventory, nerfs monster gold, and expands lucky events to 64', () => {
+    // ショップ購入可能武器・防具の数は従来どおり（各6種）
+    expect(SHOP_WEAPONS.length).toBe(6);
+    expect(SHOP_ARMORS.length).toBe(6);
+    expect(WEAPONS.length).toBe(48);
+    expect(ARMORS.length).toBe(32);
+
+    expect(isShopPurchasable(ITEM_BY_ID.w_lucky_sabre)).toBe(false);
+    expect(isShopPurchasable(ITEM_BY_ID.a_dragon_scale_mail)).toBe(false);
+    expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'w_galaxy_blade')).toBe(true);
+    expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'a_eternal_vestments')).toBe(true);
+    expect(getItemRarity(ITEM_BY_ID.w_lucky_sabre).rarity).toBe('SR');
+    expect(getItemRarity(ITEM_BY_ID.w_fortune_rod).rarity).toBe('SSR');
+    expect(getItemRarity(ITEM_BY_ID.w_galaxy_blade).rarity).toBe('UR');
+
+    // モンスター報酬ゴールド抑制と時代係数の検証
+    for (const m of MONSTERS) {
+      if (m.tier === 1) expect(m.rewardGold).toBeLessThanOrEqual(110);
+      if (m.tier === 2) expect(m.rewardGold).toBeLessThanOrEqual(230);
+      if (m.tier === 3) expect(m.rewardGold).toBeLessThanOrEqual(450);
+    }
+    expect(getBattleEra(1).goldRewardMult).toBe(1.0);
+    expect(getBattleEra(7).goldRewardMult).toBe(1.15);
+    expect(getBattleEra(14).goldRewardMult).toBe(1.3);
+
+    // 装備特殊効果（経済・戦闘・踏みとどまり・確定発動）検証
+    const state = makeTestState();
+    const shopTile = Object.values(state.tiles).find((t) => t.type === 'SHOP')!;
+    const areaId = shopTile.areaId!;
+    const area = state.areas[areaId];
+
+    const normalP = state.players[0];
+    const shopDiscP = { ...normalP, weaponId: 'w_merchant_cane' };
+    expect(getShopPurchaseCost(shopTile, shopDiscP)).toBeLessThan(
+      getShopPurchaseCost(shopTile, normalP),
+    );
+
+    const stockDiscP = { ...normalP, weaponId: 'w_broker_rapier' };
+    expect(getStockBuyUnitPrice(area, stockDiscP)).toBeLessThan(
+      getStockBuyUnitPrice(area, normalP),
+    );
+
+    const ownedTile = { ...shopTile, ownerId: 'p2', shopValue: 1000 };
+    const feeGuardP = { ...normalP, armorId: 'a_negotiator_coat' };
+    expect(getShopFee(state, ownedTile, 1500, feeGuardP)).toBeLessThan(
+      getShopFee(state, ownedTile, 1500, normalP),
+    );
+
+    // ENDURE_GUARD: HP50%以上から致死ダメージをHP1で耐える
+    let endureState = initPvpBattle(state, 'p1', 'p2', []);
+    const atkId =
+      endureState.battle!.currentAttackerSide === 'A'
+        ? endureState.battle!.attackerId
+        : endureState.battle!.defenderId;
+    const defId =
+      endureState.battle!.attackerId === atkId
+        ? endureState.battle!.defenderId
+        : endureState.battle!.attackerId;
+    endureState = {
+      ...endureState,
+      players: endureState.players.map((p) => {
+        if (p.id === defId) {
+          const equipped = { ...p, armorId: 'a_dragon_scale_mail' };
+          const effMax = getEffectiveStats(equipped).maxHp;
+          return { ...equipped, stats: { ...equipped.stats, hp: effMax, df: 1 } };
+        }
+        return { ...p, weaponId: 'w_ragnarok_star', stats: { ...p.stats, at: 150 } };
+      }),
+    };
+    const afterEndure = resolveBattleExchange(endureState, 'SPECIAL', 'DEFEND', []);
+    const survivingDef = afterEndure.players.find((p) => p.id === defId)!;
+    expect(survivingDef.stats.hp).toBe(1);
+
+    // ラッキーイベント 64種＆新規効果（ALL_MARKET_BOOM / LEVEL_UP_BLESS）動作検証
+    expect(CHANCE_CARDS.length).toBe(64);
+    const boomCard = CHANCE_CARDS.find((c) => c.effect === 'ALL_MARKET_BOOM')!;
+    const boomRes = reduceGameState(
+      { ...state, phase: 'CHANCE_EVENT', pendingChanceCard: boomCard },
+      { type: 'ACK_CHANCE_CARD', playerId: 'p1' },
+    ).state;
+    expect(boomRes.areas[areaId].eventDelta).toBe(boomCard.value);
+
+    const lvlCard = CHANCE_CARDS.find((c) => c.effect === 'LEVEL_UP_BLESS')!;
+    const lvlRes = reduceGameState(
+      { ...state, phase: 'CHANCE_EVENT', pendingChanceCard: lvlCard },
+      { type: 'ACK_CHANCE_CARD', playerId: 'p1' },
+    ).state;
+    expect(lvlRes.players[0].level).toBeGreaterThanOrEqual(2);
+
+    // 配当アップ装備確認
+    const divState: GameState = {
+      ...state,
+      players: state.players.map((p, idx) =>
+        idx === 0 ? { ...p, weaponId: 'w_tycoon_grimoire', stocks: { [areaId]: 10 }, cash: 1000 } : p,
+      ),
+    };
+    const divNormalState: GameState = {
+      ...state,
+      players: state.players.map((p, idx) =>
+        idx === 0 ? { ...p, weaponId: null, stocks: { [areaId]: 10 }, cash: 1000 } : p,
+      ),
+    };
+    const afterDivBoost = distributeDividends(divState, areaId, 500, []);
+    const afterDivNormal = distributeDividends(divNormalState, areaId, 500, []);
+    expect(afterDivBoost.players[0].cash).toBeGreaterThan(afterDivNormal.players[0].cash);
   });
 });
