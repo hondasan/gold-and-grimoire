@@ -452,4 +452,11 @@ export const CHANCE_CARDS: ChanceCardDef[] = [
     effect: 'LEVEL_UP_BLESS',
     value: 1,
   },
+  {
+    id: 'cc_65',
+    title: '🤖 古代遺跡の「キラーの設計図」！',
+    description: '超希少な設計図を発見！隠し職「キラーマシン」へ覚醒し、AT+8・DF+12を得る！',
+    effect: 'SECRET_JOB_KILLER_MACHINE',
+    value: 1,
+  },
 ];

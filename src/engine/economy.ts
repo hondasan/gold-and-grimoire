@@ -169,12 +169,14 @@ export function getShopFee(
 
   const darkLordMult = owner.darkLordTurns > 0 ? 0.5 : 1.0;
   const feeGuardMult = payer && getArmor(payer.armorId)?.effect === 'FEE_GUARD' ? 0.85 : 1.0;
+  const pirateFeeMult = payer?.jobId === 'PIRATE' ? 0.9 : 1.0;
+  const totalPayerMult = feeGuardMult * pirateFeeMult;
 
   if (tile.type === 'VACANT') {
     if (tile.facilityType === 'CHECKPOINT') {
       const base = tile.shopValue ?? 260;
       const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
-      return Math.max(30, Math.floor(base * 0.35 * cursedMult * darkLordMult * feeGuardMult));
+      return Math.max(30, Math.floor(base * 0.35 * cursedMult * darkLordMult * totalPayerMult));
     }
     if (tile.facilityType === 'TAX_OFFICE') {
       return Math.max(50, Math.floor(visitorCash * 0.15));
@@ -190,7 +192,7 @@ export function getShopFee(
   const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
   return Math.max(
     20,
-    Math.floor(value * 0.18 * mult * superstarMult * cursedMult * darkLordMult * feeGuardMult),
+    Math.floor(value * 0.18 * mult * superstarMult * cursedMult * darkLordMult * totalPayerMult),
   );
 }
 
@@ -401,8 +403,9 @@ export function distributeDividends(
     const cnt = h.stocks[areaId] ?? 0;
     const baseDiv = Math.max(cnt, Math.floor((pool * cnt) / Math.max(10, totalShares)));
     const merchantMult = h.jobId === 'MERCHANT' ? 1.2 : 1.0;
+    const fortuneMult = h.jobId === 'FORTUNE_TELLER' ? 1.2 : 1.0;
     const gearMult = getWeapon(h.weaponId)?.effect === 'DIVIDEND_BOOST' ? 1.25 : 1.0;
-    const div = Math.floor(baseDiv * merchantMult * gearMult);
+    const div = Math.floor(baseDiv * merchantMult * fortuneMult * gearMult);
     payouts[h.id] = div;
     details.push(`${h.name}+${div}G`);
   }

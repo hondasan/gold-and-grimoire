@@ -75,11 +75,17 @@ export const ActionDock: React.FC<ActionDockProps> = ({
               <Dices className="w-4 h-4" />
               サイコロ (Space)
               {current.darkLordTurns > 0
-                ? ' (魔王3個)'
+                ? ' (魔王2個)'
                 : current.diceBoostCount > 1
                   ? ` (${current.diceBoostCount}個)`
                   : ''}
             </button>
+
+            {(current.attackBuffTurns ?? 0) > 0 && (
+              <span className="font-dq px-2.5 py-1 rounded-lg bg-orange-950/90 border border-orange-400 text-orange-200 text-xs font-black tabular-nums">
+                🔥バイキルト残{current.attackBuffTurns}T
+              </span>
+            )}
 
             <button
               type="button"

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   Crosshair,
   Flame,
+  Map as MapIcon,
   Maximize2,
   Navigation,
   ZoomIn,
@@ -11,6 +13,7 @@ import { getBranchPreviewTargets, getValidNextTiles } from '../engine/board';
 import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
+import { Board3DTiltPreset, Board3DView } from './Board3DView';
 import { CharPortrait } from './CharPortrait';
 import { MiniMap } from './MiniMap';
 import {
@@ -172,6 +175,12 @@ export const BoardView: React.FC<BoardViewProps> = ({
 }) => {
   const isLargeMap = state.tileOrder.length >= 36;
   const containerRef = useRef<HTMLDivElement>(null);
+  const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
+  const [tiltPreset, setTiltPreset] = useState<Board3DTiltPreset>('TILT');
+  const [cameraCommand, setCameraCommand] = useState<{
+    seq: number;
+    kind: 'FIT' | 'FOCUS' | 'ZOOM_IN' | 'ZOOM_OUT';
+  } | null>(null);
   const [autoFollow, setAutoFollow] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 || isLargeMap : isLargeMap,
   );
@@ -493,16 +502,92 @@ export const BoardView: React.FC<BoardViewProps> = ({
   );
 
   return (
-    <div
-      ref={containerRef}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-      onPointerLeave={handlePointerUp}
-      onWheel={handleWheel}
-      className="relative w-full h-full overflow-hidden bg-slate-950 select-none touch-none cursor-grab active:cursor-grabbing"
-    >
+    <div className="relative w-full h-full overflow-hidden bg-slate-950 select-none">
+      {/* 左上：3Dジオラマ / 2D真上 切替＆カメラ角度プリセット */}
+      <div className="absolute top-2.5 left-2.5 z-30 flex flex-wrap items-center gap-1.5">
+        <div className="dq-window rounded-xl p-1 flex items-center gap-1 shadow-xl">
+          <button
+            type="button"
+            onClick={() => setViewMode('3D')}
+            className={`font-dq px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition ${
+              viewMode === '3D'
+                ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow'
+                : 'text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            <Box className="w-3.5 h-3.5" />
+            3Dジオラマ
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('2D')}
+            className={`font-dq px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition ${
+              viewMode === '2D'
+                ? 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow'
+                : 'text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            <MapIcon className="w-3.5 h-3.5" />
+            2D真上
+          </button>
+        </div>
+        {viewMode === '3D' && (
+          <div className="dq-window rounded-xl p-1 flex items-center gap-1 shadow-xl">
+            {(
+              [
+                ['TILT', '斜め48°'],
+                ['LOW', '迫力34°'],
+                ['HIGH', '俯瞰68°'],
+              ] as const
+            ).map(([presetKey, label]) => (
+              <button
+                key={presetKey}
+                type="button"
+                onClick={() => setTiltPreset(presetKey)}
+                className={`font-dq px-2 py-1 rounded-lg text-[10px] font-black transition ${
+                  tiltPreset === presetKey
+                    ? 'bg-amber-400/95 text-slate-950'
+                    : 'text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {viewMode === '3D' ? (
+        <Board3DView
+          state={state}
+          viewerPlayerId={viewerPlayerId}
+          highlightedAreaId={highlightedAreaId}
+          isMyPreRoll={isMyPreRoll}
+          onRollDice={onRollDice}
+          canChooseBranch={canChooseBranch}
+          onSelectBranchDirection={onSelectBranchDirection}
+          selectingTargetTile={selectingTargetTile}
+          onSelectTargetTile={onSelectTargetTile}
+          onInspectTile={(tile) => setInspectedTile(tile)}
+          floatingPopups={floatingPopups}
+          autoFollow={autoFollow}
+          onChangeAutoFollow={setAutoFollow}
+          tiltPreset={tiltPreset}
+          cameraCommand={cameraCommand}
+          directionCandidateIds={directionCandidateIds}
+          onWebGLFallback={() => setViewMode('2D')}
+        />
+      ) : (
+        <div
+          ref={containerRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={handlePointerUp}
+          onWheel={handleWheel}
+          className="relative w-full h-full overflow-hidden bg-slate-950 select-none touch-none cursor-grab active:cursor-grabbing"
+        >
       <div
         style={{
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
@@ -632,8 +717,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const isRivalShop = Boolean(owner && (!viewer || owner.id !== viewer.id));
           const isBranchNext = branchSet.has(tile.id);
           const isPreviewTarget = branchPreviewTargetSet.has(tile.id);
-          const isTargetCandidate =
-            selectingTargetTile && (tile.type === 'SHOP' || tile.type === 'VACANT');
+          const isTargetCandidate = Boolean(selectingTargetTile);
 
           const isAreaHighlighted = highlightedAreaId ? tile.areaId === highlightedAreaId : false;
           const isDimmedByArea = Boolean(highlightedAreaId && !isAreaHighlighted);
@@ -879,6 +963,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   >
                     {(tile.cursedTurns ?? 0) > 0 && (
                       <Flame className="w-3 h-3 text-purple-300 shrink-0" />
+                    )}
+                    {tile.raidedMonsterTier && (
+                      <span className="text-[9px] text-rose-400 font-black shrink-0">👹</span>
                     )}
                     {owner ? (
                       <div className="w-full flex items-center justify-between font-dq text-[11px] font-black">
@@ -1146,7 +1233,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
             </div>
           );
         })}
+        </div>
       </div>
+      )}
 
       {/* 盤面左下：金縁全体ミニマップ ＋ カメラ操作ボタン */}
       <div className="absolute bottom-3 left-3 z-20 flex items-end gap-2">
@@ -1156,10 +1245,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
           onToggleCameraMode={() => {
             if (autoFollow) {
               setAutoFollow(false);
-              fitBoard();
+              if (viewMode === '2D') fitBoard();
+              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FIT' }));
             } else {
               setAutoFollow(true);
-              if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+              if (viewMode === '2D' && currentPlayer) {
+                focusPlayerCamera(currentPlayer.positionTileId, true);
+              } else {
+                setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FOCUS' }));
+              }
             }
           }}
         />
@@ -1168,7 +1262,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
             type="button"
             onClick={() => {
               setAutoFollow(false);
-              setScale((s) => Math.min(1.65, s + 0.18));
+              if (viewMode === '2D') setScale((s) => Math.min(1.65, s + 0.18));
+              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'ZOOM_IN' }));
             }}
             className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/50 hover:bg-slate-800"
             title="拡大"
@@ -1179,7 +1274,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
             type="button"
             onClick={() => {
               setAutoFollow(false);
-              setScale((s) => Math.max(0.28, s - 0.18));
+              if (viewMode === '2D') setScale((s) => Math.max(0.28, s - 0.18));
+              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'ZOOM_OUT' }));
             }}
             className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/50 hover:bg-slate-800"
             title="縮小"
@@ -1191,10 +1287,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
             onClick={() => {
               if (autoFollow) {
                 setAutoFollow(false);
-                fitBoard();
+                if (viewMode === '2D') fitBoard();
+                else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FIT' }));
               } else {
                 setAutoFollow(true);
-                if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+                if (viewMode === '2D' && currentPlayer) {
+                  focusPlayerCamera(currentPlayer.positionTileId, true);
+                } else {
+                  setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FOCUS' }));
+                }
               }
             }}
             className={`p-2 rounded-xl shadow-lg border transition ${
@@ -1216,10 +1317,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
           onClick={() => {
             if (autoFollow) {
               setAutoFollow(false);
-              fitBoard();
+              if (viewMode === '2D') fitBoard();
+              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FIT' }));
             } else {
               setAutoFollow(true);
-              if (currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+              if (viewMode === '2D' && currentPlayer) {
+                focusPlayerCamera(currentPlayer.positionTileId, true);
+              } else {
+                setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FOCUS' }));
+              }
             }
           }}
           className={`px-2.5 py-1.5 rounded-xl font-black text-[11px] shadow-lg border transition flex items-center gap-1 ${
@@ -1245,7 +1351,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
 
       {/* マス詳細ポップアップ（ドラクエ風ウィンドウ＋建物グレード表示） */}
       {inspectedTile && (
-        <div className="dq-window absolute top-14 left-3 z-30 rounded-xl p-3 max-w-xs text-xs">
+        <div className="dq-window absolute top-16 left-3 z-30 rounded-xl p-3 max-w-xs text-xs">
           <div className="flex items-center justify-between gap-4 mb-1.5">
             <span className="font-dq font-black text-sm text-amber-300">{inspectedTile.name}</span>
             <button
@@ -1338,6 +1444,11 @@ export const BoardView: React.FC<BoardViewProps> = ({
               {(inspectedTile.cursedTurns ?? 0) > 0 && (
                 <div className="text-purple-300 font-bold">
                   🔥 のろい状態（残り{inspectedTile.cursedTurns}ターン・通行料半減＆増資不可）
+                </div>
+              )}
+              {inspectedTile.raidedMonsterTier && (
+                <div className="text-rose-300 font-bold">
+                  👹 魔物が占拠中！（Tier {inspectedTile.raidedMonsterTier}）次の来訪者が撃破すると購入可能に！
                 </div>
               )}
             </div>

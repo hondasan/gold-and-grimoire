@@ -131,4 +131,116 @@ export const FIELD_BOSSES: FieldBossDef[] = [
       '「冥界へ戻る刻が来たようだ…」 アビスロードは霧の中へ姿を消した。',
     ],
   },
+  {
+    id: 'fb_elsaria',
+    name: '氷結女王エルサリア',
+    title: '絶対零度の氷妃',
+    tribe: 'DEMON',
+    spriteDefId: 'm_astral_archmage',
+    baseStats: { maxHp: 205, hp: 205, at: 28, df: 27, mg: 38, sp: 28 },
+    rewardGold: 440,
+    rewardExp: 470,
+    preferredCommands: ['MAGIC', 'MAGIC', 'SPECIAL'],
+    spawnQuotes: [
+      '「凍てつく吹雪に抱かれて眠りなさい…！」',
+      '「その熱い野心、氷の彫像に変えてあげるわ」',
+    ],
+    actionQuotes: [
+      {
+        effect: 'DAMAGE_ALL',
+        quote: '「ダイヤモンドダスト！」 氷の嵐が全プレイヤーを襲った！',
+      },
+      {
+        effect: 'STOCK_SHAKE',
+        quote: '「市場凍結の呪文！」 氷の魔力でエリア株価が大きく冷え込んだ！',
+      },
+    ],
+    leaveQuotes: [
+      '「氷の玉座へ戻るとしましょう…」 エルサリアは雪煙とともに消えた。',
+    ],
+  },
+  {
+    id: 'fb_indra',
+    name: '雷神インドラ',
+    title: '天界の轟雷帝',
+    tribe: 'DEMON',
+    spriteDefId: 'm_eclipse_phoenix',
+    baseStats: { maxHp: 215, hp: 215, at: 36, df: 25, mg: 34, sp: 32 },
+    rewardGold: 460,
+    rewardExp: 490,
+    preferredCommands: ['SPECIAL', 'MAGIC', 'ATTACK'],
+    spawnQuotes: [
+      '「轟け万雷！ 我が稲妻を耐えきれるか！」',
+      '「天の裁きをこの盤面に下す！」',
+    ],
+    actionQuotes: [
+      {
+        effect: 'CURSE_SHOP',
+        quote: '「天罰の落雷！」 ランダムな店舗が落雷の呪いを受けた！',
+      },
+      {
+        effect: 'DAMAGE_ALL',
+        quote: '「ギガサンダーストーム！」 全員に強烈な雷撃が落ちた！',
+      },
+    ],
+    leaveQuotes: [
+      '「雲の彼方より再び見守るとしよう」 インドラは稲光とともに去った。',
+    ],
+  },
+  {
+    id: 'fb_eldorado',
+    name: '黄金古竜エルドラド',
+    title: '財宝を守りし古竜',
+    tribe: 'DRAGON',
+    spriteDefId: 'm_crystal_golem',
+    baseStats: { maxHp: 245, hp: 245, at: 37, df: 33, mg: 26, sp: 20 },
+    rewardGold: 620,
+    rewardExp: 510,
+    preferredCommands: ['SPECIAL', 'ATTACK', 'SPECIAL'],
+    spawnQuotes: [
+      '「我は黄金の守護竜…欲深き者どもよ、力を見せてみよ！」',
+      '「この輝く鱗を砕けた者にこそ、極上の秘宝を授けよう！」',
+    ],
+    actionQuotes: [
+      {
+        effect: 'DRAIN_GOLD',
+        quote: '「黄金の徴税ブレス！」 全員から輝きが吸い取られた！',
+      },
+      {
+        effect: 'STOCK_SHAKE',
+        quote: '「黄金バブル発動！」 市場の株価が大きく乱高下した！',
+      },
+    ],
+    leaveQuotes: [
+      '「また黄金の輝きが増した頃に会おう！」 エルドラドは眩い光を残し飛び立った。',
+    ],
+  },
+  {
+    id: 'fb_leviathan',
+    name: '深海覇王リヴァイアサン',
+    title: '渦潮の大海蛇',
+    tribe: 'DRAGON',
+    spriteDefId: 'm_thunder_wyvern',
+    baseStats: { maxHp: 220, hp: 220, at: 35, df: 28, mg: 33, sp: 29 },
+    rewardGold: 470,
+    rewardExp: 485,
+    preferredCommands: ['ATTACK', 'MAGIC', 'SPECIAL'],
+    spawnQuotes: [
+      '「大海を揺るがす津波の前には、いかなる城も無力！」',
+      '「深淵の海より、愚かな陸の民を試してやろう！」',
+    ],
+    actionQuotes: [
+      {
+        effect: 'DAMAGE_ALL',
+        quote: '「メイルシュトローム！」 巨大な渦潮が全プレイヤーを飲み込んだ！',
+      },
+      {
+        effect: 'CURSE_SHOP',
+        quote: '「潮汐の浸水！」 店舗の1つに浸水の呪いが降りかかった！',
+      },
+    ],
+    leaveQuotes: [
+      '「深海へと還る時だ…」 リヴァイアサンは荒波の彼方へと消え去った。',
+    ],
+  },
 ];

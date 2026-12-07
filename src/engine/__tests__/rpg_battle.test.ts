@@ -11,6 +11,7 @@ import {
   ARMORS,
   ATTACK_SPELLS,
   DEFENSE_SPELLS,
+  FIELD_SPELLS,
   getItemRarity,
   isShopPurchasable,
   ITEM_BY_ID,
@@ -46,7 +47,9 @@ import {
   getPowerRank,
   grantExpAndLevelUp,
   previewEquipmentPurchase,
+  shouldOfferDarkLord,
   unlockAndTransformSecretJob,
+  useFieldSpell,
 } from '../rpg';
 
 function makeTestState() {
@@ -190,10 +193,14 @@ describe('RPG & Battle Mechanics', () => {
     expect(state.players[0].darkLordPowerUsed).toBe(false);
 
     const pwr1 = reduceGameState(state, { type: 'USE_DARK_LORD_POWER', playerId: 'p1', power: 'ABYSS_DRAIN' });
-    expect(pwr1.state.players[0].darkLordPowerUsed).toBe(true);
-    const cashAfter1 = pwr1.state.players[0].cash;
+    expect(pwr1.state.players[0].darkLordPowerUsesLeft).toBe(1);
+    expect(pwr1.state.players[0].darkLordPowerUsed).toBe(false);
     const pwr2 = reduceGameState(pwr1.state, { type: 'USE_DARK_LORD_POWER', playerId: 'p1', power: 'ABYSS_DRAIN' });
-    expect(pwr2.state.players[0].cash).toBe(cashAfter1); // blocked second use
+    expect(pwr2.state.players[0].darkLordPowerUsesLeft).toBe(0);
+    expect(pwr2.state.players[0].darkLordPowerUsed).toBe(true);
+    const cashAfter2 = pwr2.state.players[0].cash;
+    const pwr3 = reduceGameState(pwr2.state, { type: 'USE_DARK_LORD_POWER', playerId: 'p1', power: 'ABYSS_DRAIN' });
+    expect(pwr3.state.players[0].cash).toBe(cashAfter2); // blocked third use
   });
 
   it('classifies item rarities, steals & equips with 50% trade-in, and generates action hints', () => {
@@ -251,8 +258,8 @@ describe('RPG & Battle Mechanics', () => {
     expect(MONSTERS.every((m) => m.name.length > 0)).toBe(true);
   });
 
-  it('supports 20 DQ-inspired jobs including secret jobs, prevents HP overflow on level up, and blocks buying non-shop rare weapons', () => {
-    expect(ALL_JOB_IDS.length).toBe(20);
+  it('supports 27 DQ-inspired jobs including secret jobs, prevents HP overflow on level up, and blocks buying non-shop rare weapons', () => {
+    expect(ALL_JOB_IDS.length).toBe(27);
     expect(JOBS.GADABOUT.name).toBe('遊び人');
     expect(JOBS.GODHAND.name).toBe('ゴッドハンド');
     expect(JOBS.DRUID.name).toBe('天地雷鳴士');
@@ -685,8 +692,8 @@ describe('RPG & Battle Mechanics', () => {
     const survivingDef = afterEndure.players.find((p) => p.id === defId)!;
     expect(survivingDef.stats.hp).toBe(1);
 
-    // ラッキーイベント 64種＆新規効果（ALL_MARKET_BOOM / LEVEL_UP_BLESS）動作検証
-    expect(CHANCE_CARDS.length).toBe(64);
+    // ラッキーイベント 65種＆新規効果（ALL_MARKET_BOOM / LEVEL_UP_BLESS）動作検証
+    expect(CHANCE_CARDS.length).toBe(65);
     const boomCard = CHANCE_CARDS.find((c) => c.effect === 'ALL_MARKET_BOOM')!;
     const boomRes = reduceGameState(
       { ...state, phase: 'CHANCE_EVENT', pendingChanceCard: boomCard },
@@ -723,8 +730,8 @@ describe('RPG & Battle Mechanics', () => {
     // 1. ショップ品揃え不変＆魔王専用装備は汎用レアプールから除外
     expect(SHOP_WEAPONS.length).toBe(6);
     expect(SHOP_ARMORS.length).toBe(6);
-    expect(WEAPONS.length).toBe(62); // 48 + 14
-    expect(ARMORS.length).toBe(33); // 32 + 1
+    expect(WEAPONS.length).toBe(70); // 62 + 8
+    expect(ARMORS.length).toBe(41); // 33 + 8
     expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'w_shin_maou_gouryuuken')).toBe(false);
     expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'a_shin_maou_dark_armor')).toBe(false);
     expect(RARE_NONSHOP_ITEMS.some((i) => i.id === 'w_dragon_killer')).toBe(true);
@@ -962,5 +969,155 @@ describe('RPG & Battle Mechanics', () => {
     expect(bossKillRes.battleResult?.isFieldBoss).toBe(true);
     expect(bossKillRes.battleResult?.winnerId).toBe('p1');
     expect(bossKillEvs.some((e) => e.type === 'FIELD_BOSS_DEFEATED')).toBe(true);
+  });
+
+  it('prevents Field Boss 1-hit KO bug, adds 8 bosses, gates early Dark Lord, supports 5 Dark Lord powers (2 uses), 27 jobs, 30 new gear/spells, and event impactLines', () => {
+    // 1. フィールドボス8種＆1撃撃破バグ修正確認（通常攻撃でHP210が一撃0にならず正確に減算される）
+    expect(FIELD_BOSSES.length).toBe(8);
+    const fb = FIELD_BOSSES[0];
+    const base = makeTestState();
+    const bossTileId = base.tileOrder.find((tid) => base.tiles[tid].type === 'SHOP')!;
+    const bossState: GameState = {
+      ...base,
+      turn: 10,
+      fieldBoss: {
+        bossId: fb.id,
+        name: fb.name,
+        title: fb.title,
+        tribe: fb.tribe,
+        spriteDefId: fb.spriteDefId,
+        tileId: bossTileId,
+        turnsActive: 0,
+        stats: { ...fb.baseStats },
+        rewardGold: fb.rewardGold,
+        rewardExp: fb.rewardExp,
+        preferredCommands: [...fb.preferredCommands],
+        lastSpeech: fb.spawnQuotes[0],
+      },
+    };
+    const startedBoss = initFieldBossBattle(bossState, 'p1', []);
+    expect(startedBoss.phase).toBe('BATTLE');
+    expect(startedBoss.battle?.monster?.defId).toBe(fb.id);
+    expect(startedBoss.battle?.monster?.spriteDefId).toBe(fb.spriteDefId);
+    const afterOneHit = resolveBattleExchange(
+      {
+        ...startedBoss,
+        battle: { ...startedBoss.battle!, currentAttackerSide: 'A', turnOrder: ['p1', fb.id] },
+      },
+      'ATTACK',
+      'DEFEND',
+      [],
+    );
+    expect(afterOneHit.phase).toBe('BATTLE');
+    expect(afterOneHit.battle?.monster?.stats.hp).toBeLessThan(fb.baseStats.hp);
+    expect(afterOneHit.battle?.monster?.stats.hp).toBeGreaterThan(100);
+
+    // 2. ボス行動イベントで impactLines & affectedPlayerImpacts が生成される
+    const roundEndBoss: GameState = {
+      ...bossState,
+      phase: 'TURN_END',
+      currentPlayerIndex: bossState.players.length - 1,
+    };
+    const afterBossAct = reduceGameState(roundEndBoss, {
+      type: 'END_TURN',
+      playerId: roundEndBoss.players[roundEndBoss.players.length - 1].id,
+    });
+    const fbEv = afterBossAct.events.find((e) => e.type === 'FIELD_BOSS_ACTION');
+    expect(fbEv).toBeDefined();
+    expect((fbEv?.impactLines?.length ?? 0)).toBeGreaterThan(0);
+
+    // 3. 魔王最序盤発生防止（turn < 12 や 最高総資産 < 4500 では発生せず、条件満たすと発生）
+    const shopId = base.tileOrder.find((tid) => base.tiles[tid].type === 'SHOP')!;
+    const earlyRich: GameState = {
+      ...base,
+      turn: 9,
+      players: base.players.map((p, idx) =>
+        idx === 0 ? { ...p, cash: 500 } : idx === 1 ? { ...p, cash: 6000 } : { ...p, cash: 2500 },
+      ),
+    };
+    expect(shouldOfferDarkLord(earlyRich, 'p1')).toBe(false);
+    const midLowWorth: GameState = { ...earlyRich, turn: 12, players: base.players.map((p, i) => (i === 1 ? { ...p, cash: 2500 } : { ...p, cash: 1000 })) };
+    expect(shouldOfferDarkLord(midLowWorth, 'p1')).toBe(false);
+    const eligibleState: GameState = { ...earlyRich, turn: 12 };
+    expect(shouldOfferDarkLord(eligibleState, 'p1')).toBe(true);
+
+    // 4. 魔王特技5種（最大2回使用）＆ MONSTER_RAID による所有権剥奪＋魔物出現＋討伐解放
+    let dlState = acceptDarkLordContract(
+      {
+        ...eligibleState,
+        phase: 'PRE_ROLL',
+        currentPlayerIndex: 0,
+        tiles: { ...eligibleState.tiles, [shopId]: { ...eligibleState.tiles[shopId], ownerId: 'p2', shopValue: 800 } },
+      },
+      'p1',
+      [],
+    );
+    expect(dlState.players[0].darkLordPowerUsesLeft).toBe(2);
+
+    const raidRes = reduceGameState(dlState, {
+      type: 'USE_DARK_LORD_POWER',
+      playerId: 'p1',
+      power: 'MONSTER_RAID',
+      targetTileId: shopId,
+    });
+    expect(raidRes.state.tiles[shopId].ownerId).toBeNull();
+    expect(raidRes.state.tiles[shopId].raidedMonsterTier).toBe(2);
+    expect(raidRes.state.players[0].darkLordPowerUsesLeft).toBe(1);
+    expect(raidRes.events[0]?.impactLines?.length).toBeGreaterThan(0);
+
+    const gravRes = reduceGameState(raidRes.state, {
+      type: 'USE_DARK_LORD_POWER',
+      playerId: 'p1',
+      power: 'GRAVITY_PRISON',
+    });
+    expect(gravRes.state.players[0].darkLordPowerUsesLeft).toBe(0);
+    expect(gravRes.state.players[0].darkLordPowerUsed).toBe(true);
+    expect(gravRes.state.players[1].diceLimitTurns).toBeGreaterThanOrEqual(1);
+
+    // 3回目は使用できない
+    const thirdRes = reduceGameState(gravRes.state, {
+      type: 'USE_DARK_LORD_POWER',
+      playerId: 'p1',
+      power: 'CHAOS_HARASS',
+    });
+    expect(thirdRes.events.length).toBe(0);
+
+    // 5. 全27職業・キラーマシン初回転職ボーナス・新装備/呪文
+    expect(ALL_JOB_IDS.length).toBe(27);
+    expect(JOBS.PIRATE.name).toBe('海賊');
+    expect(JOBS.KILLER_MACHINE.tier).toBe('SECRET');
+    expect(SHOP_WEAPONS.length).toBe(6);
+    expect(SHOP_ARMORS.length).toBe(6);
+    expect(ATTACK_SPELLS.some((s) => s.id === 'as_medroa')).toBe(true);
+    expect(ATTACK_SPELLS.some((s) => s.id === 'as_madante')).toBe(true);
+    expect(DEFENSE_SPELLS.some((s) => s.id === 'ds_mahokanta_ex')).toBe(true);
+    expect(FIELD_SPELLS.some((s) => s.id === 'fs_summon_monster')).toBe(true);
+
+    const kmEvents: GameEvent[] = [];
+    const beforeKmAt = base.players[0].stats.at;
+    const beforeKmDf = base.players[0].stats.df;
+    const afterKm = unlockAndTransformSecretJob(base, 'p1', 'KILLER_MACHINE', kmEvents, true);
+    expect(afterKm.players[0].jobId).toBe('KILLER_MACHINE');
+    expect(afterKm.players[0].stats.at).toBe(beforeKmAt + 8);
+    expect(afterKm.players[0].stats.df).toBe(beforeKmDf + 12);
+
+    // バイキルト & まものよび フィールド呪文動作確認
+    const spellState: GameState = {
+      ...base,
+      tiles: {
+        ...base.tiles,
+        [shopId]: { ...base.tiles[shopId], ownerId: 'p2', shopValue: 500 },
+      },
+      players: base.players.map((p, i) =>
+        i === 0 ? { ...p, fieldSpells: ['fs_oomph', 'fs_summon_monster', 'fs_gold_rain'] } : p,
+      ),
+    };
+    const afterOomph = useFieldSpell(spellState, 'p1', 'fs_oomph', undefined, undefined, undefined, []);
+    expect(afterOomph.players[0].attackBuffTurns).toBe(2);
+    const summonEvs: GameEvent[] = [];
+    const afterSummon = useFieldSpell(afterOomph, 'p1', 'fs_summon_monster', undefined, shopId, undefined, summonEvs);
+    expect(afterSummon.tiles[shopId].ownerId).toBeNull();
+    expect(afterSummon.tiles[shopId].raidedMonsterTier).toBe(2);
+    expect(summonEvs[0]?.impactLines?.length).toBeGreaterThan(0);
   });
 });

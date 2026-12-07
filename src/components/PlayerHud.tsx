@@ -7,9 +7,17 @@ import { GameState, SuitMark } from '../types/game';
 import { CharPortrait } from './CharPortrait';
 import { CoffinPixelSprite } from './PixelSprites';
 
+export interface PlayerImpactBadge {
+  id: string;
+  playerId: string;
+  text: string;
+  color: string;
+}
+
 interface PlayerHudProps {
   state: GameState;
   myPlayerId: string | null;
+  playerImpacts?: PlayerImpactBadge[];
   onInspectPlayer: (playerId: string) => void;
 }
 
@@ -25,6 +33,7 @@ const RANK_SHORT = ['🥇1位', '🥈2位', '🥉3位', '4位'];
 export const PlayerHud: React.FC<PlayerHudProps> = ({
   state,
   myPlayerId,
+  playerImpacts = [],
   onInspectPlayer,
 }) => {
   const [mobileExpanded, setMobileExpanded] = useState(false);
@@ -212,9 +221,24 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
           const power = calculateCombatPower(p);
           const eff = getEffectiveStats(p);
           const { rank: pRank, badgeClass } = getPowerRank(power);
+          const activeImpacts = playerImpacts.filter((imp) => imp.playerId === p.id);
 
           return (
             <div key={p.id} className="relative flex items-center">
+              {/* プレイヤー別イベント影響フローティングバッジ */}
+              {activeImpacts.length > 0 && (
+                <div className="absolute -top-4 right-1 z-40 flex items-center gap-1 pointer-events-none">
+                  {activeImpacts.slice(-2).map((imp) => (
+                    <span
+                      key={imp.id}
+                      style={{ borderColor: imp.color, color: imp.color }}
+                      className="font-dq px-2 py-0.5 rounded-full bg-slate-950/95 border-2 text-[11px] font-black whitespace-nowrap shadow-xl animate-bounce"
+                    >
+                      {imp.text}
+                    </span>
+                  ))}
+                </div>
+              )}
               {/* 手番を示す輝くゴールド矢印 */}
               {isCurrent && (
                 <div className="font-dq absolute -left-7 z-30 text-2xl font-black text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.95)] animate-pulse select-none">
@@ -274,13 +298,13 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                           😈魔王
                         </span>
                       )}
-                      <span className="font-dq px-1.5 py-0.2 rounded bg-slate-900/95 border border-amber-300/70 text-amber-200 text-[10px] font-black tabular-nums shrink-0">
-                        {JOBS[p.jobId].name.slice(0, 2)}Lv{p.level}
+                      <span className="font-dq px-1.5 py-0.2 rounded bg-slate-900/95 border border-amber-300/70 text-amber-200 text-[11px] font-black tabular-nums shrink-0">
+                        {JOBS[p.jobId].name.slice(0, 3)} Lv{p.level}
                       </span>
                       <span className={`font-dq px-1.5 py-0.2 rounded text-[11px] font-black tabular-nums shadow-sm shrink-0 ${badgeClass}`}>
                         ⚔{power}[{pRank}]
                       </span>
-                      <span className="font-dq px-1 rounded bg-emerald-950/90 border border-emerald-400/50 text-emerald-300 text-[10px] font-black tabular-nums shrink-0">
+                      <span className="font-dq px-1.5 rounded bg-emerald-950/90 border border-emerald-400/50 text-emerald-300 text-[11px] font-black tabular-nums shrink-0">
                         ♥{eff.hp}/{eff.maxHp}
                       </span>
                     </div>

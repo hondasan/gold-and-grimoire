@@ -22,8 +22,15 @@ export type JobId =
   | 'HERO'
   | 'GODHAND'
   | 'DRUID'
+  | 'DARK_KNIGHT'
+  | 'DANCER'
+  | 'PIRATE'
+  | 'RANGER'
+  | 'MONSTER_MASTER'
+  | 'FORTUNE_TELLER'
   | 'DRAGON'
-  | 'LIQUID_METAL_SLIME';
+  | 'LIQUID_METAL_SLIME'
+  | 'KILLER_MACHINE';
 
 export type SuitMark = 'SPADE' | 'HEART' | 'DIAMOND' | 'CLUB';
 
@@ -125,10 +132,12 @@ export interface PlayerState {
   darkLordTurns: number;
   darkLordUsed: boolean;
   darkLordPowerUsed: boolean;
+  darkLordPowerUsesLeft?: number;
   darkLordElapsedTurns?: number;
   darkLordSavedWeaponId?: string | null;
   darkLordSavedArmorId?: string | null;
   pendingDarkLordGearReclaim?: boolean;
+  attackBuffTurns?: number;
   fixedMaxDiceTurns: number;
   isEliminated: boolean;
   reconnectToken: string;
@@ -152,6 +161,7 @@ export interface TileState {
   warpColor?: string;
   warpLabel?: string;
   monsterTier?: 1 | 2 | 3;
+  raidedMonsterTier?: 1 | 2 | 3 | null;
 }
 
 export interface AreaState {
@@ -287,7 +297,7 @@ export interface AttackSpell {
   tier: 1 | 2 | 3;
   lifestealRatio?: number;
   ignoreBarrier?: boolean;
-  effect?: 'NONE' | 'GRAVITY' | 'MONEY_METEOR' | 'JUDGEMENT';
+  effect?: 'NONE' | 'GRAVITY' | 'MONEY_METEOR' | 'JUDGEMENT' | 'MEDROA' | 'MADANTE';
 }
 
 export interface DefenseSpell {
@@ -315,7 +325,11 @@ export type FieldSpellEffect =
   | 'DISPEL_SELF'
   | 'SWAP_POSITION'
   | 'TAX_STORM'
-  | 'MAX_DICE';
+  | 'MAX_DICE'
+  | 'WARP_TO_SHOP'
+  | 'SUMMON_MONSTER'
+  | 'OOMPH_BUFF'
+  | 'GOLD_RAIN';
 
 export interface FieldSpell {
   id: string;
@@ -426,6 +440,7 @@ export type ChanceCardEffect =
   | 'GRAVITY_CURSE'
   | 'SECRET_JOB_DRAGON'
   | 'SECRET_JOB_METAL'
+  | 'SECRET_JOB_KILLER_MACHINE'
   | 'TRIPLE_DICE_BLESS'
   | 'MAX_DICE_BLESS'
   | 'WARP_EMPTY_SHOP'
@@ -534,6 +549,7 @@ export interface BattleState {
   defenderId: string; // playerId or monsterDefId
   monster?: {
     defId: string;
+    spriteDefId?: string;
     name: string;
     tribe?: FieldBossTribe;
     isFieldBoss?: boolean;
@@ -757,6 +773,8 @@ export interface GameEvent {
   floatingText?: string;
   tileId?: string;
   levelUpInfo?: LevelUpBannerInfo;
+  impactLines?: string[];
+  affectedPlayerImpacts?: { playerId: string; text: string; color: string }[];
 }
 
 export interface PlayerMatchStats {
@@ -827,7 +845,18 @@ export type GameAction =
   | { type: 'STEP_FORWARD'; playerId: string; nextTileId: string }
   | { type: 'USE_FIELD_SPELL'; playerId: string; spellId: string; targetPlayerId?: string; targetTileId?: string; targetAreaId?: string }
   | { type: 'USE_FIELD_ITEM'; playerId: string; itemId: string; targetTileId?: string }
-  | { type: 'USE_DARK_LORD_POWER'; playerId: string; power: 'CATASTROPHE' | 'ABYSS_DRAIN'; targetAreaId?: string }
+  | {
+      type: 'USE_DARK_LORD_POWER';
+      playerId: string;
+      power:
+        | 'CATASTROPHE'
+        | 'ABYSS_DRAIN'
+        | 'MONSTER_RAID'
+        | 'GRAVITY_PRISON'
+        | 'CHAOS_HARASS';
+      targetAreaId?: string;
+      targetTileId?: string;
+    }
   | { type: 'BUY_STOCK'; playerId: string; areaId: string; shares: number }
   | { type: 'SELL_STOCK'; playerId: string; areaId: string; shares: number }
   | { type: 'CHANGE_JOB'; playerId: string; jobId: JobId }

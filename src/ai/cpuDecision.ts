@@ -52,20 +52,40 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       if (hasCursedOwnShop && player.items.includes('it_holy_drop')) {
         return { type: 'USE_FIELD_ITEM', playerId, itemId: 'it_holy_drop' };
       }
-      if (player.darkLordTurns > 0 && !player.darkLordPowerUsed && pseudoRand < 55) {
+      const dlUsesLeft =
+        player.darkLordPowerUsesLeft ?? (player.darkLordPowerUsed ? 0 : 2);
+      if (player.darkLordTurns > 0 && dlUsesLeft > 0 && pseudoRand < 60) {
+        const rivalShops = state.tileOrder
+          .map((tid) => state.tiles[tid])
+          .filter((t) => t.type === 'SHOP' && t.ownerId && t.ownerId !== playerId)
+          .sort((a, b) => (b.shopValue ?? b.basePrice ?? 250) - (a.shopValue ?? a.basePrice ?? 250));
         const targetArea = state.areaOrder.find((aid) =>
           state.areas[aid].tileIds.some((tid) => {
             const owner = state.tiles[tid].ownerId;
             return owner && owner !== playerId;
           }),
         );
-        if (targetArea && pseudoRand < 35) {
+        if (rivalShops.length > 0 && pseudoRand < 22) {
+          return {
+            type: 'USE_DARK_LORD_POWER',
+            playerId,
+            power: 'MONSTER_RAID',
+            targetTileId: rivalShops[0].id,
+          };
+        }
+        if (targetArea && pseudoRand < 38) {
           return {
             type: 'USE_DARK_LORD_POWER',
             playerId,
             power: 'CATASTROPHE',
             targetAreaId: targetArea,
           };
+        }
+        if (pseudoRand < 48) {
+          return { type: 'USE_DARK_LORD_POWER', playerId, power: 'CHAOS_HARASS' };
+        }
+        if (pseudoRand < 55) {
+          return { type: 'USE_DARK_LORD_POWER', playerId, power: 'GRAVITY_PRISON' };
         }
         return { type: 'USE_DARK_LORD_POWER', playerId, power: 'ABYSS_DRAIN' };
       }
@@ -98,14 +118,25 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
             };
           }
           if (spell.needsTargetTile) {
-            const rivalShop = state.tileOrder.find(
-              (id) =>
-                state.tiles[id].ownerId &&
-                state.tiles[id].ownerId !== playerId &&
-                (state.tiles[id].cursedTurns ?? 0) === 0,
-            );
-            if (rivalShop) {
-              return { type: 'USE_FIELD_SPELL', playerId, spellId, targetTileId: rivalShop };
+            if (spell.effect === 'WARP_TO_SHOP') {
+              const targetShop =
+                state.tileOrder.find(
+                  (id) => state.tiles[id].type === 'SHOP' && !state.tiles[id].ownerId,
+                ) ?? state.tileOrder.find((id) => state.tiles[id].type === 'BANK');
+              if (targetShop) {
+                return { type: 'USE_FIELD_SPELL', playerId, spellId, targetTileId: targetShop };
+              }
+            } else {
+              const rivalShop = state.tileOrder.find(
+                (id) =>
+                  state.tiles[id].type === 'SHOP' &&
+                  state.tiles[id].ownerId &&
+                  state.tiles[id].ownerId !== playerId &&
+                  (spell.effect === 'SUMMON_MONSTER' || (state.tiles[id].cursedTurns ?? 0) === 0),
+              );
+              if (rivalShop) {
+                return { type: 'USE_FIELD_SPELL', playerId, spellId, targetTileId: rivalShop };
+              }
             }
           }
           if (spell.needsTargetArea) {

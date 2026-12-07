@@ -812,6 +812,12 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                   type="button"
                   onClick={() => {
                     const sid = selectedSpell.id;
+                    const promptMsg =
+                      selectedSpell.effect === 'WARP_TO_SHOP'
+                        ? `【${selectedSpell.name}】ワープしたいマスを盤面からクリック！`
+                        : selectedSpell.effect === 'SUMMON_MONSTER'
+                          ? `【${selectedSpell.name}】魔物を放つ他人の店舗を盤面からクリック！`
+                          : `【${selectedSpell.name}】を唱える店舗を盤面からクリック！`;
                     setPendingSpellId(null);
                     onCloseMagicItemModal();
                     onRequestTileSelection((tileId) => {
@@ -821,11 +827,13 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
                         spellId: sid,
                         targetTileId: tileId,
                       });
-                    }, `【${selectedSpell.name}】を唱える店舗を盤面からクリック！`);
+                    }, promptMsg);
                   }}
                   className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs"
                 >
-                  盤面から店舗を選ぶ
+                  {selectedSpell.effect === 'WARP_TO_SHOP'
+                    ? '盤面からワープ先を選ぶ'
+                    : '盤面から店舗を選ぶ'}
                 </button>
               )}
 
@@ -839,58 +847,114 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
             </div>
           ) : (
             <div className="space-y-3">
-              {current.darkLordTurns > 0 && (
-                <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-950 to-rose-950 border border-purple-400/60 text-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black text-xs text-amber-300">
-                      😈 魔王専用奥義（残{current.darkLordTurns}ターン）
-                    </span>
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-black/40 border border-purple-300/40">
-                      {current.darkLordPowerUsed ? '使用済み (1回限定)' : '契約中1回限定'}
-                    </span>
+              {current.darkLordTurns > 0 && (() => {
+                const dlUsesLeft =
+                  current.darkLordPowerUsesLeft ?? (current.darkLordPowerUsed ? 0 : 2);
+                const dlExhausted = dlUsesLeft <= 0;
+                const hasRivalShop = state.tileOrder.some(
+                  (tid) => state.tiles[tid].type === 'SHOP' && state.tiles[tid].ownerId && state.tiles[tid].ownerId !== current.id,
+                );
+                return (
+                  <div className="p-3 rounded-2xl bg-gradient-to-r from-purple-950 to-rose-950 border border-purple-400/60 text-white space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-black text-xs text-amber-300">
+                        😈 魔王専用奥義（残{current.darkLordTurns}ターン）
+                      </span>
+                      <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-black/45 border border-purple-300/50 text-amber-200 tabular-nums">
+                        {dlExhausted ? '使用済み (0/2回)' : `残り ${dlUsesLeft} / 2回`}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={dlExhausted}
+                        onClick={() => {
+                          onDispatch({
+                            type: 'USE_DARK_LORD_POWER',
+                            playerId: current.id,
+                            power: 'ABYSS_DRAIN',
+                          });
+                          onCloseMagicItemModal();
+                        }}
+                        className="p-2 rounded-xl bg-purple-700 hover:bg-purple-600 disabled:opacity-40 text-xs font-bold text-left"
+                      >
+                        💸 やみのいぶき（全員6%/上限500G）
+                      </button>
+                      <button
+                        type="button"
+                        disabled={dlExhausted}
+                        onClick={() => {
+                          const targetArea =
+                            state.areaOrder.find((aid) =>
+                              state.areas[aid].tileIds.some((tid) => {
+                                const o = state.tiles[tid].ownerId;
+                                return o && o !== current.id;
+                              }),
+                            ) ?? state.areaOrder[0];
+                          onDispatch({
+                            type: 'USE_DARK_LORD_POWER',
+                            playerId: current.id,
+                            power: 'CATASTROPHE',
+                            targetAreaId: targetArea,
+                          });
+                          onCloseMagicItemModal();
+                        }}
+                        className="p-2 rounded-xl bg-rose-700 hover:bg-rose-600 disabled:opacity-40 text-xs font-bold text-left"
+                      >
+                        🔥 カタストロフィ（他店エリア3T呪い）
+                      </button>
+                      <button
+                        type="button"
+                        disabled={dlExhausted || !hasRivalShop}
+                        onClick={() => {
+                          onCloseMagicItemModal();
+                          onRequestTileSelection((tileId) => {
+                            onDispatch({
+                              type: 'USE_DARK_LORD_POWER',
+                              playerId: current.id,
+                              power: 'MONSTER_RAID',
+                              targetTileId: tileId,
+                            });
+                          }, '😈【魔物強襲】所有権を剥奪して魔物を放つ他人の店舗を盤面からクリック！');
+                        }}
+                        className="p-2 rounded-xl bg-red-800 hover:bg-red-700 disabled:opacity-40 text-xs font-bold text-left"
+                      >
+                        👹 魔物強襲（他店1軒の所有剥奪＆魔物配置）
+                      </button>
+                      <button
+                        type="button"
+                        disabled={dlExhausted}
+                        onClick={() => {
+                          onDispatch({
+                            type: 'USE_DARK_LORD_POWER',
+                            playerId: current.id,
+                            power: 'GRAVITY_PRISON',
+                          });
+                          onCloseMagicItemModal();
+                        }}
+                        className="p-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 disabled:opacity-40 text-xs font-bold text-left"
+                      >
+                        ⛓ 重力獄（全員15ダメ＋次ターン移動制限）
+                      </button>
+                      <button
+                        type="button"
+                        disabled={dlExhausted}
+                        onClick={() => {
+                          onDispatch({
+                            type: 'USE_DARK_LORD_POWER',
+                            playerId: current.id,
+                            power: 'CHAOS_HARASS',
+                          });
+                          onCloseMagicItemModal();
+                        }}
+                        className="sm:col-span-2 p-2 rounded-xl bg-fuchsia-800 hover:bg-fuchsia-700 disabled:opacity-40 text-xs font-bold text-left"
+                      >
+                        🃏 混沌の悪戯（店奪取・株価暴落・年貢・呪いのランダム嫌がらせ！）
+                      </button>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={current.darkLordPowerUsed}
-                      onClick={() => {
-                        onDispatch({
-                          type: 'USE_DARK_LORD_POWER',
-                          playerId: current.id,
-                          power: 'ABYSS_DRAIN',
-                        });
-                        onCloseMagicItemModal();
-                      }}
-                      className="p-2 rounded-xl bg-purple-700 hover:bg-purple-600 disabled:opacity-40 text-xs font-bold"
-                    >
-                      やみのいぶき（全員6%/上限500G）
-                    </button>
-                    <button
-                      type="button"
-                      disabled={current.darkLordPowerUsed}
-                      onClick={() => {
-                        const targetArea =
-                          state.areaOrder.find((aid) =>
-                            state.areas[aid].tileIds.some((tid) => {
-                              const o = state.tiles[tid].ownerId;
-                              return o && o !== current.id;
-                            }),
-                          ) ?? state.areaOrder[0];
-                        onDispatch({
-                          type: 'USE_DARK_LORD_POWER',
-                          playerId: current.id,
-                          power: 'CATASTROPHE',
-                          targetAreaId: targetArea,
-                        });
-                        onCloseMagicItemModal();
-                      }}
-                      className="p-2 rounded-xl bg-rose-700 hover:bg-rose-600 disabled:opacity-40 text-xs font-bold"
-                    >
-                      カタストロフィ（他店エリア呪い）
-                    </button>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div>
                 <div className="text-xs font-bold text-slate-400 mb-1">フィールド魔法</div>

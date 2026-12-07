@@ -1002,10 +1002,13 @@ export const BattleModal: React.FC<BattleModalProps> = ({
       : powB >= powA * 1.15
         ? 'bg-rose-600/35 border-rose-400 text-rose-200'
         : 'bg-amber-500/25 border-amber-400 text-amber-200';
-  const monsterDef = b.monster ? MONSTERS.find((m) => m.id === b.monster?.defId) : undefined;
+  const monsterSpriteId = b.monster?.spriteDefId ?? b.monster?.defId;
+  const monsterDef = b.monster ? MONSTERS.find((m) => m.id === monsterSpriteId) : undefined;
   const enemyLevel = playerB
     ? playerB.level
-    : getScaledMonsterLevelDisplay(monsterDef?.tier ?? 1, state.turn);
+    : b.monster?.isFieldBoss
+      ? getScaledMonsterLevelDisplay(3, state.turn) + 3
+      : getScaledMonsterLevelDisplay(monsterDef?.tier ?? 1, state.turn);
 
   const latestDmgToA = latestBattleLog
     ? latestBattleLog.defenderId === playerA.id
@@ -1282,7 +1285,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                     </div>
                   )}
                   <MonsterPixelSprite
-                    monsterId={b.monster.defId}
+                    monsterId={b.monster.spriteDefId ?? b.monster.defId}
                     size={98}
                     className={`drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)] ${
                       clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-150' : ''

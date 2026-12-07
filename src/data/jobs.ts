@@ -321,6 +321,118 @@ export const JOBS: Record<JobId, JobDefinition> = {
     },
     unlockDesc: '宝箱・チャンス・カジノ特賞の激レア「はぐれのさとり」で稀に解放',
   },
+  DANCER: {
+    id: 'DANCER',
+    name: '踊り子',
+    tier: 'BASIC',
+    description: '華麗なステップで戦場を舞う基本職。素早い身のこなしと会心の一撃が武器。',
+    passiveName: 'みかわしステップ',
+    passiveDesc: '物理被ダメ -12%・会心率 +10%・毎ターンSPに応じた確率でダイス+1',
+    growthRanges: {
+      hp: [8, 14],
+      at: [3, 5],
+      df: [2, 4],
+      mg: [3, 5],
+      sp: [5, 8],
+    },
+    unlockDesc: '初期から解放（基本職）',
+  },
+  PIRATE: {
+    id: 'PIRATE',
+    name: '海賊',
+    tier: 'ADVANCED',
+    description: '荒海を征する豪快な上級職。戦闘で相手からゴールドを強奪し、買い物料も少し減らす。',
+    passiveName: '略奪の海賊旗',
+    passiveDesc: '物理与ダメ +15%・攻撃時PvPで相手の現金を強奪(+80Gまで)・敵店買い物料 -10%',
+    growthRanges: {
+      hp: [14, 22],
+      at: [5, 8],
+      df: [3, 6],
+      mg: [2, 4],
+      sp: [4, 7],
+    },
+    unlockDesc: 'Lv4以上 かつ 盗賊／商人／戦士のいずれかを経験',
+  },
+  RANGER: {
+    id: 'RANGER',
+    name: 'レンジャー',
+    tier: 'ADVANCED',
+    description: '野山を駆けるサバイバー上級職。高い機動力と先手必勝の遠距離攻撃が持ち味。',
+    passiveName: '疾風サバイバル',
+    passiveDesc: '先攻率 +20%・通常/必殺 +14%・呪い/妨害耐性UP・逃走率 +15%',
+    growthRanges: {
+      hp: [12, 19],
+      at: [4, 7],
+      df: [3, 6],
+      mg: [3, 6],
+      sp: [5, 9],
+    },
+    unlockDesc: 'Lv4以上 かつ 盗賊／武闘家／踊り子のいずれかを経験',
+  },
+  MONSTER_MASTER: {
+    id: 'MONSTER_MASTER',
+    name: 'まもの使い',
+    tier: 'ADVANCED',
+    description: '魔物の特性を熟知した上級職。対モンスター火力が絶大で、撃破報酬もアップ。',
+    passiveName: '魔獣調教',
+    passiveDesc: 'モンスター戦 与ダメ +25%・モンスター撃破ゴールド +25%・通常/必殺 +10%',
+    growthRanges: {
+      hp: [15, 23],
+      at: [5, 8],
+      df: [4, 6],
+      mg: [3, 6],
+      sp: [4, 6],
+    },
+    unlockDesc: 'Lv4以上 かつ 戦士／遊び人／踊り子のいずれかを経験',
+  },
+  FORTUNE_TELLER: {
+    id: 'FORTUNE_TELLER',
+    name: '占い師',
+    tier: 'ADVANCED',
+    description: '星の導きを読む神秘の上級職。株配当と魔法攻撃に秀でたテクニカルな存在。',
+    passiveName: '星のタロット',
+    passiveDesc: '魔法威力 +20%・株配当受取 +20%・全被ダメ -10%',
+    growthRanges: {
+      hp: [10, 17],
+      at: [2, 4],
+      df: [3, 6],
+      mg: [6, 9],
+      sp: [4, 7],
+    },
+    unlockDesc: 'Lv4以上 かつ 魔法使い／僧侶／遊び人のいずれかを経験',
+  },
+  DARK_KNIGHT: {
+    id: 'DARK_KNIGHT',
+    name: '魔剣士',
+    tier: 'ULTIMATE',
+    description: '闇と剣技を融合させた最上級職。敵の防御を貫き、与ダメージの一部を吸収する。',
+    passiveName: '闇の波動剣',
+    passiveDesc: '物理・魔法与ダメ +26%・与ダメの18%HP吸収・会心率 +15%・敵DF15%貫通',
+    growthRanges: {
+      hp: [16, 25],
+      at: [6, 10],
+      df: [4, 7],
+      mg: [6, 9],
+      sp: [4, 8],
+    },
+    unlockDesc: 'Lv7以上 かつ 騎士／魔法戦士／バトルマスターのいずれかを経験',
+  },
+  KILLER_MACHINE: {
+    id: 'KILLER_MACHINE',
+    name: 'キラーマシン',
+    tier: 'SECRET',
+    description: '古代文明が生み出した伝説の殺人機械職。二連斬撃と超硬装甲で敵を殲滅する。',
+    passiveName: 'デュアルブレードシステム',
+    passiveDesc: '通常/必殺が二回攻撃(+35%追撃)・全被ダメ -25%・SP先攻補正 +25%（初回転職時 AT+8/DF+12）',
+    growthRanges: {
+      hp: [15, 24],
+      at: [8, 12],
+      df: [6, 10],
+      mg: [2, 5],
+      sp: [6, 10],
+    },
+    unlockDesc: '宝箱・チャンス・カジノ特賞の激レア「キラーの設計図」で稀に解放',
+  },
 };
 
 export const BASIC_JOBS: JobId[] = [
@@ -331,6 +443,7 @@ export const BASIC_JOBS: JobId[] = [
   'MARTIAL_ARTIST',
   'MERCHANT',
   'GADABOUT',
+  'DANCER',
 ];
 
 export const ADVANCED_JOBS: JobId[] = [
@@ -342,11 +455,15 @@ export const ADVANCED_JOBS: JobId[] = [
   'ARMAMENTALIST',
   'PALADIN',
   'SUPERSTAR',
+  'PIRATE',
+  'RANGER',
+  'MONSTER_MASTER',
+  'FORTUNE_TELLER',
 ];
 
-export const ULTIMATE_JOBS: JobId[] = ['HERO', 'GODHAND', 'DRUID'];
+export const ULTIMATE_JOBS: JobId[] = ['HERO', 'GODHAND', 'DRUID', 'DARK_KNIGHT'];
 
-export const SECRET_JOBS: JobId[] = ['DRAGON', 'LIQUID_METAL_SLIME'];
+export const SECRET_JOBS: JobId[] = ['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'];
 
 export const ALL_JOB_IDS: JobId[] = [
   ...BASIC_JOBS,
@@ -365,6 +482,7 @@ export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
     case 'MARTIAL_ARTIST':
     case 'MERCHANT':
     case 'GADABOUT':
+    case 'DANCER':
       return true;
     case 'KNIGHT':
       return player.level >= 4 && mastered.has('WARRIOR');
@@ -391,6 +509,26 @@ export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
       );
     case 'SUPERSTAR':
       return player.level >= 4 && (mastered.has('GADABOUT') || mastered.has('MERCHANT'));
+    case 'PIRATE':
+      return (
+        player.level >= 4 &&
+        (mastered.has('THIEF') || mastered.has('MERCHANT') || mastered.has('WARRIOR'))
+      );
+    case 'RANGER':
+      return (
+        player.level >= 4 &&
+        (mastered.has('THIEF') || mastered.has('MARTIAL_ARTIST') || mastered.has('DANCER'))
+      );
+    case 'MONSTER_MASTER':
+      return (
+        player.level >= 4 &&
+        (mastered.has('WARRIOR') || mastered.has('GADABOUT') || mastered.has('DANCER'))
+      );
+    case 'FORTUNE_TELLER':
+      return (
+        player.level >= 4 &&
+        (mastered.has('MAGE') || mastered.has('PRIEST') || mastered.has('GADABOUT'))
+      );
     case 'HERO': {
       const hasAdvanced = ADVANCED_JOBS.some((j) => mastered.has(j));
       return player.level >= 8 && hasAdvanced;
@@ -405,8 +543,14 @@ export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
         player.level >= 7 &&
         (mastered.has('SAGE') || mastered.has('ARMAMENTALIST') || mastered.has('BISHOP'))
       );
+    case 'DARK_KNIGHT':
+      return (
+        player.level >= 7 &&
+        (mastered.has('KNIGHT') || mastered.has('ARMAMENTALIST') || mastered.has('BATTLEMASTER'))
+      );
     case 'DRAGON':
     case 'LIQUID_METAL_SLIME':
+    case 'KILLER_MACHINE':
       return Boolean(player.unlockedSecretJobs?.includes(jobId) || mastered.has(jobId));
   }
 }

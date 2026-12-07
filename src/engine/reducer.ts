@@ -95,8 +95,15 @@ const BASE_JOB_STATS: Record<JobId, PlayerState['stats']> = {
   HERO: { maxHp: 100, hp: 100, at: 18, df: 15, mg: 15, sp: 15 },
   GODHAND: { maxHp: 102, hp: 102, at: 22, df: 15, mg: 8, sp: 18 },
   DRUID: { maxHp: 80, hp: 80, at: 11, df: 13, mg: 24, sp: 15 },
+  DARK_KNIGHT: { maxHp: 96, hp: 96, at: 20, df: 14, mg: 19, sp: 15 },
+  DANCER: { maxHp: 66, hp: 66, at: 12, df: 9, mg: 10, sp: 17 },
+  PIRATE: { maxHp: 86, hp: 86, at: 17, df: 12, mg: 8, sp: 14 },
+  RANGER: { maxHp: 80, hp: 80, at: 15, df: 12, mg: 10, sp: 18 },
+  MONSTER_MASTER: { maxHp: 88, hp: 88, at: 17, df: 13, mg: 10, sp: 13 },
+  FORTUNE_TELLER: { maxHp: 74, hp: 74, at: 9, df: 11, mg: 19, sp: 13 },
   DRAGON: { maxHp: 120, hp: 120, at: 24, df: 16, mg: 16, sp: 15 },
   LIQUID_METAL_SLIME: { maxHp: 82, hp: 82, at: 14, df: 28, mg: 14, sp: 30 },
+  KILLER_MACHINE: { maxHp: 104, hp: 104, at: 25, df: 22, mg: 10, sp: 21 },
 };
 
 const STARTER_GEAR: Partial<
@@ -109,6 +116,7 @@ const STARTER_GEAR: Partial<
   MARTIAL_ARTIST: { weaponId: 'w_shadow_dagger' },
   MERCHANT: { weaponId: 'w_iron_blade' },
   GADABOUT: { attackSpellId: 'as_hell_flame' },
+  DANCER: { weaponId: 'w_shadow_dagger' },
 };
 
 const MARK_SYMBOL: Record<SuitMark, string> = {
@@ -209,6 +217,8 @@ export function createInitialGameState(
       darkLordTurns: 0,
       darkLordUsed: false,
       darkLordPowerUsed: false,
+      darkLordPowerUsesLeft: 0,
+      attackBuffTurns: 0,
       fixedMaxDiceTurns: 0,
       isEliminated: false,
       reconnectToken: slot.reconnectToken,
@@ -519,6 +529,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
       holidayTurns: Math.max(0, p.holidayTurns - 1),
       diceLimitTurns: nextDiceLimit,
       diceBoostCount: 1,
+      attackBuffTurns: Math.max(0, (p.attackBuffTurns ?? 0) - 1),
       fixedMaxDiceTurns: 0,
       customTitleTurns: Math.max(0, p.customTitleTurns - 1),
       customTitle: p.customTitleTurns <= 1 ? null : p.customTitle,
@@ -746,12 +757,22 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
         const actPick = pickOne(nextRng, def.actionQuotes);
         nextRng = actPick.nextState;
         const chosenAct = actPick.value;
+        const bossImpacts: string[] = [];
+        const bossPlayerImpacts: { playerId: string; text: string; color: string }[] = [];
         if (chosenAct.effect === 'DAMAGE_ALL') {
           const dmgRoll = randInt(nextRng, 12, 18);
           nextRng = dmgRoll.nextState;
-          nextPlayers = nextPlayers.map((p) =>
-            p.isEliminated ? p : { ...p, stats: { ...p.stats, hp: Math.max(1, p.stats.hp - dmgRoll.value) } },
-          );
+          nextPlayers = nextPlayers.map((p) => {
+            if (p.isEliminated) return p;
+            const nextHp = Math.max(1, p.stats.hp - dmgRoll.value);
+            bossImpacts.push(`${p.name}: HP -${dmgRoll.value} (残${nextHp})`);
+            bossPlayerImpacts.push({
+              playerId: p.id,
+              text: `🔥 -${dmgRoll.value} HP`,
+              color: '#f87171',
+            });
+            return { ...p, stats: { ...p.stats, hp: nextHp } };
+          });
         } else if (chosenAct.effect === 'CURSE_SHOP') {
           const ownedIds = state.tileOrder.filter(
             (tid) => nextTiles[tid].ownerId && nextTiles[tid].type === 'SHOP',
@@ -759,8 +780,16 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
           if (ownedIds.length > 0) {
             const tp = pickOne(nextRng, ownedIds);
             nextRng = tp.nextState;
-            nextTiles[tp.value] = { ...nextTiles[tp.value], cursedTurns: 2 };
+            const targetShop = nextTiles[tp.value];
+            nextTiles[tp.value] = { ...targetShop, cursedTurns: 2 };
             cursedChanged = true;
+            const ownerP = nextPlayers.find((p) => p.id === targetShop.ownerId);
+            bossImpacts.push(`「${targetShop.name}」(${ownerP?.name ?? ''}): 2ターン呪い`);
+            if (ownerP) {
+              bossPlayerImpacts.push({ playerId: ownerP.id, text: `🕸 店舗呪い`, color: '#c084fc' });
+            }
+          } else {
+            bossImpacts.push('対象店舗なし (不発)');
           }
         } else if (chosenAct.effect === 'STOCK_SHAKE' && state.areaOrder.length > 0) {
           const ap = pickOne(nextRng, state.areaOrder);
@@ -769,10 +798,15 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
           nextRng = deltaPick.nextState;
           const aid = ap.value;
           nextAreas[aid] = { ...nextAreas[aid], eventDelta: nextAreas[aid].eventDelta + deltaPick.value };
+          bossImpacts.push(
+            `「${nextAreas[aid].name}」株価 ${deltaPick.value > 0 ? `+${deltaPick.value}G` : `${deltaPick.value}G`}`,
+          );
         } else if (chosenAct.effect === 'DRAIN_GOLD') {
           nextPlayers = nextPlayers.map((p) => {
             if (p.isEliminated) return p;
             const cut = Math.min(Math.max(0, p.cash), 90);
+            bossImpacts.push(`${p.name}: -${cut}G`);
+            bossPlayerImpacts.push({ playerId: p.id, text: `💸 -${cut}G`, color: '#fbbf24' });
             return { ...p, cash: p.cash - cut };
           });
         }
@@ -790,8 +824,12 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
           accentColor: '#dc2626',
           isCutin: true,
           tileId: nextFieldBoss.tileId,
+          impactLines: bossImpacts.length > 0 ? bossImpacts : undefined,
+          affectedPlayerImpacts: bossPlayerImpacts.length > 0 ? bossPlayerImpacts : undefined,
         });
-        logs.push(`【BOSS妨害】${nextFieldBoss.name}: ${chosenAct.quote}`);
+        logs.push(
+          `【BOSS妨害】${nextFieldBoss.name}: ${chosenAct.quote}${bossImpacts.length > 0 ? ` [${bossImpacts.join(' / ')}]` : ''}`,
+        );
       }
     }
   }
@@ -898,6 +936,13 @@ function resolveLandingTile(
     }
 
     case 'SHOP': {
+      if (tile.raidedMonsterTier) {
+        const battled = initMonsterBattle(state, playerId, tile.raidedMonsterTier, events);
+        return {
+          ...battled,
+          lastBannerText: `👹 「${tile.name}」を占拠中の魔物と遭遇！`,
+        };
+      }
       if (!tile.ownerId) {
         return {
           ...state,
@@ -1536,6 +1581,7 @@ export function reduceGameState(
 
     case 'USE_FIELD_SPELL': {
       if (state.phase !== 'PRE_ROLL') return { state, events };
+      const spell = ITEM_BY_ID[action.spellId];
       const nextState = useFieldSpell(
         state,
         action.playerId,
@@ -1545,6 +1591,17 @@ export function reduceGameState(
         action.targetAreaId,
         events,
       );
+      if (
+        spell?.kind === 'FIELD_SPELL' &&
+        spell.effect === 'WARP_TO_SHOP' &&
+        action.targetTileId &&
+        nextState.players.find((p) => p.id === action.playerId)?.positionTileId ===
+          action.targetTileId
+      ) {
+        let landed = resolveLandingTile(nextState, action.playerId, action.targetTileId, events);
+        if (landed.phase === 'TURN_END') landed = advanceTurn(landed, events);
+        return { state: { ...landed, seq: state.seq + 1 }, events };
+      }
       return { state: { ...nextState, seq: state.seq + 1 }, events };
     }
 
@@ -1567,32 +1624,53 @@ export function reduceGameState(
     }
 
     case 'USE_DARK_LORD_POWER': {
+      const usesLeft =
+        currentPlayer.darkLordPowerUsesLeft ?? (currentPlayer.darkLordPowerUsed ? 0 : 2);
       if (
         state.phase !== 'PRE_ROLL' ||
         currentPlayer.darkLordTurns <= 0 ||
-        currentPlayer.darkLordPowerUsed
+        usesLeft <= 0
       ) {
         return { state, events };
       }
-      if (action.power === 'CATASTROPHE' && action.targetAreaId) {
-        const area = state.areas[action.targetAreaId];
+      const nextUses = usesLeft - 1;
+      const nextUsedFlag = nextUses <= 0;
+      const impactLines: string[] = [];
+      const affectedPlayerImpacts: { playerId: string; text: string; color: string }[] = [];
+
+      if (action.power === 'CATASTROPHE') {
+        const targetAreaId =
+          action.targetAreaId ??
+          state.areaOrder.find((aid) =>
+            state.areas[aid].tileIds.some((tid) => {
+              const o = state.tiles[tid].ownerId;
+              return o && o !== currentPlayer.id;
+            }),
+          ) ??
+          state.areaOrder[0];
+        const area = targetAreaId ? state.areas[targetAreaId] : undefined;
         if (!area) return { state, events };
         const nextTiles = { ...state.tiles };
+        let cursedCount = 0;
         for (const tid of area.tileIds) {
           if (nextTiles[tid].ownerId && nextTiles[tid].ownerId !== currentPlayer.id) {
             nextTiles[tid] = { ...nextTiles[tid], cursedTurns: 3 };
+            cursedCount += 1;
           }
         }
+        impactLines.push(`「${area.name}」の他家店舗 ${cursedCount}軒に3Tの呪い`);
         let nextState: GameState = {
           ...state,
           tiles: nextTiles,
           players: state.players.map((p) =>
-            p.id === currentPlayer.id ? { ...p, darkLordPowerUsed: true } : p,
+            p.id === currentPlayer.id
+              ? { ...p, darkLordPowerUsesLeft: nextUses, darkLordPowerUsed: nextUsedFlag }
+              : p,
           ),
-          lastBannerText: `😈 カタストロフィ！「${area.name}」の店舗が呪われた！`,
+          lastBannerText: `😈 カタストロフィ！「${area.name}」の店舗が呪われた！(残${nextUses}回)`,
           logs: [
             ...state.logs,
-            `【魔王奥義・1回限定】${currentPlayer.name}のカタストロフィ！ 「${area.name}」のライバル店舗すべてに呪いが降り注いだ！`,
+            `【魔王奥義 (残${nextUses}回)】${currentPlayer.name}のカタストロフィ！ 「${area.name}」のライバル店舗(${cursedCount}軒)に呪いが降り注いだ！`,
           ],
         };
         nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
@@ -1600,10 +1678,11 @@ export function reduceGameState(
           id: `evt_${state.seq}_dl_catastrophe`,
           type: 'SPELL_CAST',
           title: `魔王奥義【カタストロフィ】`,
-          detail: `${area.name} が闇の呪いに包まれた！`,
+          detail: `${area.name} が闇の呪いに包まれた！（残り使用回数 ${nextUses}/2）`,
           actorId: currentPlayer.id,
           accentColor: '#9333ea',
           isCutin: true,
+          impactLines,
         });
         return { state: { ...nextState, seq: state.seq + 1 }, events };
       }
@@ -1614,21 +1693,32 @@ export function reduceGameState(
           if (p.id === currentPlayer.id || p.isEliminated) return p;
           const cut = Math.min(500, Math.floor(p.cash * 0.06));
           gained += cut;
+          impactLines.push(`${p.name}: -${cut}G`);
+          affectedPlayerImpacts.push({ playerId: p.id, text: `💸 -${cut}G`, color: '#f87171' });
           return { ...p, cash: p.cash - cut };
         });
+        impactLines.push(`${currentPlayer.name}: +${gained}G 吸収`);
+        affectedPlayerImpacts.push({ playerId: currentPlayer.id, text: `💰 +${gained}G`, color: '#fbbf24' });
         const finalPlayers = nextPlayers.map((p) =>
           p.id === currentPlayer.id
-            ? { ...p, cash: p.cash + gained, darkLordPowerUsed: true }
+            ? {
+                ...p,
+                cash: p.cash + gained,
+                darkLordPowerUsesLeft: nextUses,
+                darkLordPowerUsed: nextUsedFlag,
+              }
             : p,
         );
         events.push({
           id: `evt_${state.seq}_dl_drain`,
           type: 'SPELL_CAST',
           title: `魔王のわざ【やみのいぶき】`,
-          detail: `全員から合計 ${gained}G を吸い取った！`,
+          detail: `全員から合計 ${gained}G を吸い取った！（残り使用回数 ${nextUses}/2）`,
           actorId: currentPlayer.id,
           accentColor: '#9333ea',
           isCutin: true,
+          impactLines,
+          affectedPlayerImpacts,
         });
         return {
           state: {
@@ -1638,12 +1728,232 @@ export function reduceGameState(
             lastBannerText: `😈 やみのいぶき！全員から ${gained}G を奪った！`,
             logs: [
               ...state.logs,
-              `【魔王のわざ・1回限定】${currentPlayer.name}が全員から合計 ${gained}G を吸い取った！`,
+              `【魔王のわざ (残${nextUses}回)】${currentPlayer.name}が全員から合計 ${gained}G を吸い取った！`,
             ],
           },
           events,
         };
       }
+
+      if (action.power === 'MONSTER_RAID') {
+        const rivalShops = state.tileOrder
+          .map((tid) => state.tiles[tid])
+          .filter((t) => t.type === 'SHOP' && t.ownerId && t.ownerId !== currentPlayer.id)
+          .sort((a, b) => (b.shopValue ?? b.basePrice ?? 250) - (a.shopValue ?? a.basePrice ?? 250));
+        const targetTile =
+          (action.targetTileId ? state.tiles[action.targetTileId] : null) ?? rivalShops[0] ?? null;
+        if (
+          !targetTile ||
+          targetTile.type !== 'SHOP' ||
+          !targetTile.ownerId ||
+          targetTile.ownerId === currentPlayer.id
+        ) {
+          return { state, events };
+        }
+        const prevOwner = state.players.find((p) => p.id === targetTile.ownerId);
+        const nextTiles = {
+          ...state.tiles,
+          [targetTile.id]: {
+            ...targetTile,
+            ownerId: null,
+            shopValue: targetTile.basePrice ?? 250,
+            cursedTurns: 0,
+            raidedMonsterTier: 2 as const,
+          },
+        };
+        impactLines.push(
+          `「${targetTile.name}」(${prevOwner?.name ?? ''}): 所有権消滅＆魔物出現！`,
+        );
+        if (prevOwner) {
+          affectedPlayerImpacts.push({
+            playerId: prevOwner.id,
+            text: `👹 「${targetTile.name}」没収`,
+            color: '#f87171',
+          });
+        }
+        let nextState: GameState = {
+          ...state,
+          tiles: nextTiles,
+          players: state.players.map((p) =>
+            p.id === currentPlayer.id
+              ? { ...p, darkLordPowerUsesLeft: nextUses, darkLordPowerUsed: nextUsedFlag }
+              : p,
+          ),
+          lastBannerText: `👹 魔物強襲！「${targetTile.name}」の所有権が奪われ魔物が居座った！`,
+          logs: [
+            ...state.logs,
+            `【魔王奥義・魔物強襲 (残${nextUses}回)】${currentPlayer.name}が「${targetTile.name}」に魔物を放ち、${prevOwner?.name ?? ''}の所有権を剥奪した！`,
+          ],
+        };
+        nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
+        events.push({
+          id: `evt_${state.seq}_dl_raid`,
+          type: 'SPELL_CAST',
+          title: `魔王奥義【魔物強襲】`,
+          detail: `「${targetTile.name}」の所有権を剥奪し、強敵を配置した！（残${nextUses}/2）`,
+          actorId: currentPlayer.id,
+          targetId: prevOwner?.id,
+          tileId: targetTile.id,
+          accentColor: '#dc2626',
+          isCutin: true,
+          impactLines,
+          affectedPlayerImpacts,
+        });
+        return { state: { ...nextState, seq: state.seq + 1 }, events };
+      }
+
+      if (action.power === 'GRAVITY_PRISON') {
+        const nextPlayers = state.players.map((p) => {
+          if (p.id === currentPlayer.id) {
+            return { ...p, darkLordPowerUsesLeft: nextUses, darkLordPowerUsed: nextUsedFlag };
+          }
+          if (p.isEliminated) return p;
+          const nextHp = Math.max(1, p.stats.hp - 15);
+          impactLines.push(`${p.name}: HP -15 (残${nextHp}) ＋ 1T移動制限`);
+          affectedPlayerImpacts.push({
+            playerId: p.id,
+            text: `⛓ 移動制限 & -15HP`,
+            color: '#fb923c',
+          });
+          return {
+            ...p,
+            diceLimitTurns: Math.max(p.diceLimitTurns, 1),
+            stats: { ...p.stats, hp: nextHp },
+          };
+        });
+        events.push({
+          id: `evt_${state.seq}_dl_gravity`,
+          type: 'SPELL_CAST',
+          title: `魔王のわざ【重力獄】`,
+          detail: `他プレイヤー全員に15ダメ＆次ターン移動制限(最大3)！（残${nextUses}/2）`,
+          actorId: currentPlayer.id,
+          accentColor: '#7c3aed',
+          isCutin: true,
+          impactLines,
+          affectedPlayerImpacts,
+        });
+        return {
+          state: {
+            ...state,
+            seq: state.seq + 1,
+            players: nextPlayers,
+            lastBannerText: `⛓ 重力獄！ライバル全員が重い重力に縛られた！`,
+            logs: [
+              ...state.logs,
+              `【魔王のわざ (残${nextUses}回)】${currentPlayer.name}の重力獄！ 全ライバルに15ダメージ＋次ターンダイス制限！`,
+            ],
+          },
+          events,
+        };
+      }
+
+      if (action.power === 'CHAOS_HARASS') {
+        let rng = state.rngState;
+        const chaosRoll = randInt(rng, 1, 4);
+        rng = chaosRoll.nextState;
+        let nextTiles = { ...state.tiles };
+        let nextAreas = { ...state.areas };
+        let nextPlayers = state.players.map((p) =>
+          p.id === currentPlayer.id
+            ? { ...p, darkLordPowerUsesLeft: nextUses, darkLordPowerUsed: nextUsedFlag }
+            : p,
+        );
+        let chaosDesc = '';
+
+        const rivalShops = state.tileOrder
+          .map((tid) => nextTiles[tid])
+          .filter((t) => t.type === 'SHOP' && t.ownerId && t.ownerId !== currentPlayer.id);
+
+        if (chaosRoll.value === 1 && rivalShops.length > 0) {
+          const picked = pickOne(rng, rivalShops);
+          rng = picked.nextState;
+          const rt = picked.value;
+          const prevOwner = nextPlayers.find((p) => p.id === rt.ownerId);
+          nextTiles[rt.id] = {
+            ...rt,
+            ownerId: null,
+            shopValue: rt.basePrice ?? 250,
+            cursedTurns: 0,
+            raidedMonsterTier: 2,
+          };
+          chaosDesc = `「${rt.name}」の所有権を吹き飛ばし魔物を配置！`;
+          impactLines.push(`「${rt.name}」(${prevOwner?.name ?? ''}): 所有権剥奪＆魔物召喚`);
+          if (prevOwner) {
+            affectedPlayerImpacts.push({ playerId: prevOwner.id, text: `👹 店舗強奪`, color: '#f87171' });
+          }
+        } else if (chaosRoll.value === 2 && state.areaOrder.length > 0) {
+          const ap = pickOne(rng, state.areaOrder);
+          rng = ap.nextState;
+          const aid = ap.value;
+          nextAreas = {
+            ...nextAreas,
+            [aid]: { ...nextAreas[aid], eventDelta: nextAreas[aid].eventDelta - 5 },
+          };
+          chaosDesc = `「${nextAreas[aid].name}」の株価を暴落させた！`;
+          impactLines.push(`「${nextAreas[aid].name}」株価 -5G 暴落`);
+        } else if (chaosRoll.value === 3) {
+          let totalStolen = 0;
+          nextPlayers = nextPlayers.map((p) => {
+            if (p.id === currentPlayer.id || p.isEliminated) return p;
+            const cut = Math.min(Math.max(0, p.cash), 100);
+            totalStolen += cut;
+            impactLines.push(`${p.name}: -${cut}G 恐慌徴収`);
+            affectedPlayerImpacts.push({ playerId: p.id, text: `💸 -${cut}G`, color: '#f87171' });
+            return { ...p, cash: p.cash - cut };
+          });
+          nextPlayers = nextPlayers.map((p) =>
+            p.id === currentPlayer.id ? { ...p, cash: p.cash + totalStolen } : p,
+          );
+          impactLines.push(`${currentPlayer.name}: +${totalStolen}G`);
+          affectedPlayerImpacts.push({
+            playerId: currentPlayer.id,
+            text: `💰 +${totalStolen}G`,
+            color: '#fbbf24',
+          });
+          chaosDesc = `全員から恐怖の年貢 合計${totalStolen}G を奪った！`;
+        } else {
+          nextPlayers = nextPlayers.map((p) => {
+            if (p.id === currentPlayer.id || p.isEliminated) return p;
+            impactLines.push(`${p.name}: 1Tダイス制限`);
+            affectedPlayerImpacts.push({ playerId: p.id, text: `⛓ 移動制限`, color: '#fb923c' });
+            return { ...p, diceLimitTurns: Math.max(p.diceLimitTurns, 1) };
+          });
+          if (rivalShops.length > 0) {
+            const sp = pickOne(rng, rivalShops);
+            rng = sp.nextState;
+            nextTiles[sp.value.id] = { ...sp.value, cursedTurns: 2 };
+            impactLines.push(`「${sp.value.name}」: 2Tの呪い`);
+          }
+          chaosDesc = `全員を足止めし、ランダムな店を呪った！`;
+        }
+
+        let nextState: GameState = {
+          ...state,
+          rngState: rng,
+          tiles: nextTiles,
+          areas: nextAreas,
+          players: nextPlayers,
+          lastBannerText: `🃏 混沌の悪戯！${chaosDesc}`,
+          logs: [
+            ...state.logs,
+            `【魔王・ランダム嫌がらせ (残${nextUses}回)】${currentPlayer.name}の混沌の悪戯！ ${chaosDesc}`,
+          ],
+        };
+        nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
+        events.push({
+          id: `evt_${state.seq}_dl_chaos`,
+          type: 'SPELL_CAST',
+          title: `魔王のわざ【混沌の悪戯】`,
+          detail: `${chaosDesc}（残${nextUses}/2）`,
+          actorId: currentPlayer.id,
+          accentColor: '#e11d48',
+          isCutin: true,
+          impactLines,
+          affectedPlayerImpacts,
+        });
+        return { state: { ...nextState, seq: state.seq + 1 }, events };
+      }
+
       return { state, events };
     }
 
@@ -1662,6 +1972,15 @@ export function reduceGameState(
       const diceBonusNotes: string[] = [];
 
       if (currentPlayer.diceLimitTurns <= 0) {
+        if (currentPlayer.jobId === 'DANCER') {
+          const dancerChance = Math.min(25, Math.floor(getEffectiveStats(currentPlayer).sp / 2));
+          const danceRoll = randInt(rng, 1, 100);
+          rng = danceRoll.nextState;
+          if (danceRoll.value <= dancerChance) {
+            diceCount += 1;
+            diceBonusNotes.push('踊り子:ステップ+1個');
+          }
+        }
         if (eqWeapon?.effect === 'LUCKY_DICE') {
           const lr = randInt(rng, 1, 100);
           rng = lr.nextState;
@@ -2939,9 +3258,14 @@ export function reduceGameState(
           break;
         }
         case 'SECRET_JOB_DRAGON':
-        case 'SECRET_JOB_METAL': {
+        case 'SECRET_JOB_METAL':
+        case 'SECRET_JOB_KILLER_MACHINE': {
           const targetJob: JobId =
-            card.effect === 'SECRET_JOB_DRAGON' ? 'DRAGON' : 'LIQUID_METAL_SLIME';
+            card.effect === 'SECRET_JOB_DRAGON'
+              ? 'DRAGON'
+              : card.effect === 'SECRET_JOB_KILLER_MACHINE'
+                ? 'KILLER_MACHINE'
+                : 'LIQUID_METAL_SLIME';
           nextState = { ...nextState, rngState: rng, logs };
           nextState = unlockAndTransformSecretJob(
             nextState,

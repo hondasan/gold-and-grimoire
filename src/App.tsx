@@ -8,7 +8,7 @@ import { DiceOverlay } from './components/DiceOverlay';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { LevelUpBanner } from './components/LevelUpBanner';
 import { LobbyScreen } from './components/LobbyScreen';
-import { PlayerHud } from './components/PlayerHud';
+import { PlayerHud, PlayerImpactBadge } from './components/PlayerHud';
 import { StockTicker } from './components/StockTicker';
 import { BattleModal } from './components/modals/BattleModal';
 import { EconomyModals } from './components/modals/EconomyModals';
@@ -54,6 +54,7 @@ export function App() {
     isDarkLord: boolean;
   } | null>(null);
   const [floatingPopups, setFloatingPopups] = useState<FloatingPopup[]>([]);
+  const [playerImpacts, setPlayerImpacts] = useState<PlayerImpactBadge[]>([]);
   const [recentStamps, setRecentStamps] = useState<StampMessage[]>([]);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
   const [bgmEnabled, setBgmEnabled] = useState(() => soundEngine.isBgmEnabled());
@@ -96,6 +97,7 @@ export function App() {
     setTileSelectPrompt(null);
     setDiceTrigger(null);
     setFloatingPopups([]);
+    setPlayerImpacts([]);
     setLevelUpBannerInfo(null);
     setCutinEvent(null);
     setHoveredAreaId(null);
@@ -153,6 +155,27 @@ export function App() {
       }, 1550);
     }
 
+    const pImpacts: PlayerImpactBadge[] = [];
+    for (const ev of events) {
+      if (ev.affectedPlayerImpacts) {
+        ev.affectedPlayerImpacts.forEach((imp, idx) => {
+          pImpacts.push({
+            id: `${nextState.seq}_${ev.id}_pi_${idx}`,
+            playerId: imp.playerId,
+            text: imp.text,
+            color: imp.color,
+          });
+        });
+      }
+    }
+    if (pImpacts.length > 0) {
+      setPlayerImpacts((prev) => [...prev, ...pImpacts]);
+      const impIds = new Set(pImpacts.map((x) => x.id));
+      window.setTimeout(() => {
+        setPlayerImpacts((prev) => prev.filter((x) => !impIds.has(x.id)));
+      }, 4200);
+    }
+
     const lvEv = [...events].reverse().find((e) => e.levelUpInfo);
     if (lvEv?.levelUpInfo) {
       const actor = nextState.players.find((p) => p.id === lvEv.levelUpInfo!.playerId);
@@ -179,9 +202,14 @@ export function App() {
         big.type === 'DARK_LORD_REVERT' ||
         big.type === 'FIELD_BOSS_DEFEATED' ||
         big.type === 'FIELD_BOSS_SPAWN';
+      const isImpactNotice =
+        big.type === 'FIELD_BOSS_ACTION' ||
+        big.type === 'SPELL_CAST' ||
+        big.type === 'DARK_LORD_RISE' ||
+        Boolean(big.impactLines && big.impactLines.length > 0);
       cutinTimerRef.current = window.setTimeout(
         () => setCutinEvent(null),
-        isCelebration ? 3200 : 2300,
+        isImpactNotice ? 4200 : isCelebration ? 3200 : 2300,
       );
     }
   };
@@ -571,6 +599,7 @@ export function App() {
         <PlayerHud
           state={gameState}
           myPlayerId={viewerPlayerId}
+          playerImpacts={playerImpacts}
           onInspectPlayer={(pid) => setInspectedPlayerId(pid)}
         />
 
@@ -891,6 +920,18 @@ export function App() {
                 <div className="font-dq text-xs sm:text-sm text-sky-100 mt-1 leading-snug">
                   {cutinEvent.detail}
                 </div>
+                {cutinEvent.impactLines && cutinEvent.impactLines.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {cutinEvent.impactLines.map((line, i) => (
+                      <span
+                        key={i}
+                        className="font-dq px-2 py-0.5 rounded-lg bg-slate-950/90 border border-amber-300/60 text-amber-200 text-xs font-bold tabular-nums shadow"
+                      >
+                        ▶ {line}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

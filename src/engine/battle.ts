@@ -29,7 +29,11 @@ import {
 } from './rpg';
 
 function getCombatantStats(state: GameState, combatantId: string, battle: BattleState): PlayerStats {
-  if (!battle.isPvp && battle.monster && combatantId === battle.monster.defId) {
+  if (
+    !battle.isPvp &&
+    battle.monster &&
+    (combatantId === battle.monster.defId || combatantId === battle.defenderId)
+  ) {
     return battle.monster.stats;
   }
   const p = state.players.find((pl) => pl.id === combatantId);
@@ -37,7 +41,11 @@ function getCombatantStats(state: GameState, combatantId: string, battle: Battle
 }
 
 function getCombatantName(state: GameState, combatantId: string, battle: BattleState): string {
-  if (!battle.isPvp && battle.monster && combatantId === battle.monster.defId) {
+  if (
+    !battle.isPvp &&
+    battle.monster &&
+    (combatantId === battle.monster.defId || combatantId === battle.defenderId)
+  ) {
     return battle.monster.name;
   }
   return state.players.find((pl) => pl.id === combatantId)?.name ?? '不明';
@@ -112,13 +120,15 @@ function getJobSpeedMult(player: PlayerState): number {
   const jobMult =
     player.jobId === 'LIQUID_METAL_SLIME'
       ? 1.45
-      : player.jobId === 'NINJA'
-        ? 1.2
-        : player.jobId === 'GODHAND'
-          ? 1.15
-          : player.jobId === 'MARTIAL_ARTIST'
-            ? 1.1
-            : 1.0;
+      : player.jobId === 'KILLER_MACHINE'
+        ? 1.25
+        : player.jobId === 'NINJA' || player.jobId === 'RANGER'
+          ? 1.2
+          : player.jobId === 'GODHAND'
+            ? 1.15
+            : player.jobId === 'MARTIAL_ARTIST' || player.jobId === 'DANCER'
+              ? 1.1
+              : 1.0;
   return jobMult * (getWeapon(player.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
 }
 
@@ -285,7 +295,8 @@ export function initFieldBossBattle(
     attackerId: playerId,
     defenderId: boss.bossId,
     monster: {
-      defId: boss.spriteDefId,
+      defId: boss.bossId,
+      spriteDefId: boss.spriteDefId,
       name: `【BOSS】${boss.name}`,
       tribe: boss.tribe,
       isFieldBoss: true,
@@ -384,7 +395,8 @@ export function resolveBattleExchange(
     note = `${defName}は降参した！`;
   } else if (atkCmd === 'FLEE') {
     const fleeBonus =
-      atkPlayer && (atkPlayer.jobId === 'THIEF' || atkPlayer.jobId === 'NINJA') ? 20 : 0;
+      (atkPlayer && (atkPlayer.jobId === 'THIEF' || atkPlayer.jobId === 'NINJA') ? 20 : 0) +
+      (atkPlayer?.jobId === 'RANGER' ? 15 : 0);
     const rate =
       atkPlayer?.jobId === 'LIQUID_METAL_SLIME'
         ? 95
@@ -445,6 +457,33 @@ export function resolveBattleExchange(
       if (atkPlayer.jobId === 'DRAGON') {
         atkJobMult *= 1.38;
         jobCritBonus += 20;
+      }
+      if (atkPlayer.jobId === 'DANCER') {
+        jobCritBonus += 10;
+      }
+      if (atkPlayer.jobId === 'PIRATE' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
+        atkJobMult *= 1.15;
+      }
+      if (atkPlayer.jobId === 'RANGER' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
+        atkJobMult *= 1.14;
+      }
+      if (atkPlayer.jobId === 'MONSTER_MASTER') {
+        if (!battle.isPvp && battle.monster) {
+          atkJobMult *= 1.25;
+        }
+        if (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL') {
+          atkJobMult *= 1.1;
+        }
+      }
+      if (atkPlayer.jobId === 'FORTUNE_TELLER' && atkCmd === 'MAGIC') {
+        atkJobMult *= 1.2;
+      }
+      if (atkPlayer.jobId === 'DARK_KNIGHT') {
+        atkJobMult *= 1.26;
+        jobCritBonus += 15;
+      }
+      if ((atkPlayer.attackBuffTurns ?? 0) > 0) {
+        atkJobMult *= 1.25;
       }
       if (
         (atkPlayer.jobId === 'HERO' || atkWeapon?.effect === 'DARK_LORD_SLAYER') &&
@@ -576,13 +615,17 @@ export function resolveBattleExchange(
         ? isMetalSlayerHit
           ? 1.0
           : 0.45
-        : defPlayer?.jobId === 'HERO'
-          ? 0.8
-          : defPlayer?.jobId === 'PALADIN'
-            ? 0.85
-            : defPlayer?.jobId === 'DRAGON'
-              ? 0.9
-              : 1.0;
+        : defPlayer?.jobId === 'KILLER_MACHINE'
+          ? 0.75
+          : defPlayer?.jobId === 'HERO'
+            ? 0.8
+            : defPlayer?.jobId === 'PALADIN'
+              ? 0.85
+              : defPlayer?.jobId === 'DRAGON' || defPlayer?.jobId === 'FORTUNE_TELLER'
+                ? 0.9
+                : defPlayer?.jobId === 'DANCER' && atkCmd !== 'MAGIC'
+                  ? 0.88
+                  : 1.0;
     if (defArmor?.effect === 'MAOU_DARK_ARMOR') {
       defJobReduce *= 0.82;
     }
@@ -592,11 +635,12 @@ export function resolveBattleExchange(
       atkWeapon?.effect === 'MAOU_DRAGON_BLADE' ||
       atkWeapon?.effect === 'BARRIER_BREAKER' ||
       isMetalSlayerHit ||
-      (atkCmd === 'MAGIC' && atkSpell?.effect === 'JUDGEMENT');
-    const isGodhandPierce = atkPlayer?.jobId === 'GODHAND' && atkCmd !== 'MAGIC';
+      (atkCmd === 'MAGIC' && (atkSpell?.effect === 'JUDGEMENT' || atkSpell?.effect === 'MEDROA'));
+    const isDarkKnightOrGodhandPierce =
+      (atkPlayer?.jobId === 'GODHAND' || atkPlayer?.jobId === 'DARK_KNIGHT') && atkCmd !== 'MAGIC';
     const effectiveDf = isPierce
       ? defStats.df * 0.55
-      : isGodhandPierce
+      : isDarkKnightOrGodhandPierce
         ? defStats.df * 0.85
         : defStats.df;
     const counterBoost = defArmor?.effect === 'COUNTER_BOOST' ? 1.45 : 1.0;
@@ -659,6 +703,12 @@ export function resolveBattleExchange(
       } else if (atkSpell?.effect === 'MONEY_METEOR' && atkPlayer && atkPlayer.cash > 0) {
         atkCashSpent = Math.min(150, atkPlayer.cash);
         extraMagic = Math.floor(atkCashSpent * 0.35);
+      } else if (atkSpell?.effect === 'MEDROA') {
+        extraMagic = Math.floor(defStats.mg * 0.3 + 12);
+        effectiveTag = effectiveTag ?? '❄️🔥メドローア消滅!';
+      } else if (atkSpell?.effect === 'MADANTE') {
+        extraMagic = Math.floor(atkStats.maxHp * 0.12);
+        effectiveTag = effectiveTag ?? '✨究極マダンテ!';
       }
       const baseMagic = Math.max(
         10,
@@ -692,9 +742,11 @@ export function resolveBattleExchange(
     if (
       dmgToDef > 0 &&
       (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL') &&
-      atkWeapon?.effect === 'DOUBLE_STRIKE'
+      (atkWeapon?.effect === 'DOUBLE_STRIKE' || atkPlayer?.jobId === 'KILLER_MACHINE')
     ) {
-      const bonusHit = Math.max(4, Math.floor(dmgToDef * 0.35));
+      const followRate =
+        atkWeapon?.effect === 'DOUBLE_STRIKE' && atkPlayer?.jobId === 'KILLER_MACHINE' ? 0.5 : 0.35;
+      const bonusHit = Math.max(4, Math.floor(dmgToDef * followRate));
       dmgToDef += bonusHit;
       note += ` (連撃追撃 +${bonusHit}!)`;
     }
@@ -702,9 +754,15 @@ export function resolveBattleExchange(
       dmgToDef > 0 &&
       (atkWeapon?.effect === 'LIFESTEAL' ||
         atkWeapon?.effect === 'TRIPLE_BREAKER' ||
-        atkWeapon?.effect === 'MAOU_DRAGON_BLADE')
+        atkWeapon?.effect === 'MAOU_DRAGON_BLADE' ||
+        atkPlayer?.jobId === 'DARK_KNIGHT')
     ) {
-      const rate = atkWeapon.effect === 'MAOU_DRAGON_BLADE' ? 0.25 : 0.2;
+      const rate =
+        atkWeapon?.effect === 'MAOU_DRAGON_BLADE'
+          ? 0.25
+          : atkWeapon?.effect === 'LIFESTEAL' || atkWeapon?.effect === 'TRIPLE_BREAKER'
+            ? 0.2
+            : 0.18;
       healAtk += Math.max(3, Math.floor(dmgToDef * rate));
     }
     if (dmgToDef > 0 && atkWeapon?.effect === 'CURSE_BLADE' && atkCmd !== 'MAGIC') {
@@ -719,8 +777,13 @@ export function resolveBattleExchange(
     if (effectiveTag && dmgToDef > 0) {
       note = `${effectiveTag} ${note}`;
     }
-    if (dmgToDef > 0 && atkWeapon?.effect === 'GOLD_STEAL' && atkPlayer) {
-      stolenCashByAtk = Math.min(250, dmgToDef * 3);
+    if (dmgToDef > 0 && atkPlayer) {
+      if (atkWeapon?.effect === 'GOLD_STEAL') {
+        stolenCashByAtk = Math.min(250, dmgToDef * 3);
+      }
+      if (atkPlayer.jobId === 'PIRATE' && defPlayer && atkCmd !== 'MAGIC') {
+        stolenCashByAtk += Math.min(80, Math.max(0, dmgToDef * 2));
+      }
       if (defPlayer) {
         stolenCashByAtk = Math.min(stolenCashByAtk, Math.max(0, defPlayer.cash));
       }
@@ -759,7 +822,7 @@ export function resolveBattleExchange(
 
   const endureNotes: string[] = [];
   const applyHpDelta = (id: string, delta: number): number => {
-    if (nextMonster && id === nextMonster.defId) {
+    if (nextMonster && (id === nextMonster.defId || id === battle.defenderId)) {
       const nextHp = Math.max(0, Math.min(nextMonster.stats.maxHp, nextMonster.stats.hp + delta));
       nextMonster.stats.hp = nextHp;
       return nextHp;
@@ -932,7 +995,7 @@ export function resolveBattleExchange(
     finalSpellName: usedSpellName ?? null,
     finalIsCrit: isCrit,
     finalEffectiveTag: effectiveTag,
-    monsterDefId: battle.monster?.defId,
+    monsterDefId: battle.monster?.spriteDefId ?? battle.monster?.defId,
     monsterName: battle.monster?.name,
     isFieldBoss: Boolean(battle.monster?.isFieldBoss),
     finalHpA: postStatsA.hp,
@@ -989,7 +1052,8 @@ export function resolveBattleExchange(
     let droppedItemName: string | null = null;
 
     if (winnerId === player.id) {
-      rewardGold = battle.monster.rewardGold;
+      const mmMult = player.jobId === 'MONSTER_MASTER' ? 1.25 : 1.0;
+      rewardGold = Math.round(battle.monster.rewardGold * mmMult);
       let expMult = 1.0;
       if (getWeapon(player.weaponId)?.effect === 'EXP_BOOST') expMult *= 1.5;
       if (getArmor(player.armorId)?.effect === 'EXP_ARMOR') expMult *= 1.35;
@@ -1129,6 +1193,16 @@ export function resolveBattleExchange(
           `${player.name}は「${battle.monster.name}」に勝利！ (${bonusText})`,
         ],
       };
+      const curPosTile = nextState.tiles[player.positionTileId];
+      if (curPosTile?.raidedMonsterTier) {
+        nextState = {
+          ...nextState,
+          tiles: {
+            ...nextState.tiles,
+            [player.positionTileId]: { ...curPosTile, raidedMonsterTier: null },
+          },
+        };
+      }
       const bossSlain = Boolean(battle.monster.isFieldBoss);
       if (bossSlain) {
         nextState = {

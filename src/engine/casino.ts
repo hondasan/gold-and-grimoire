@@ -28,15 +28,25 @@ function applyCasinoWinBonus(
     rng = secRoll.nextState;
     if (secRoll.value <= secretChance) {
       const unlockedList = nextPlayer.unlockedSecretJobs ?? [];
-      const candidates = (['DRAGON', 'LIQUID_METAL_SLIME'] as const).filter(
+      const candidates = (['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'] as const).filter(
         (jid) => !unlockedList.includes(jid) && !nextPlayer.masteredJobs.includes(jid) && nextPlayer.jobId !== jid,
       );
       if (candidates.length > 0) {
         const pickedJob = pickOne(rng, [...candidates]);
         rng = pickedJob.nextState;
         const jid = pickedJob.value;
-        const satoriName = jid === 'DRAGON' ? 'ドラゴンのさとり' : 'はぐれのさとり';
-        const jobTitle = jid === 'DRAGON' ? 'ドラゴン' : 'はぐれメタル';
+        const satoriName =
+          jid === 'DRAGON'
+            ? 'ドラゴンのさとり'
+            : jid === 'KILLER_MACHINE'
+              ? 'キラーの設計図'
+              : 'はぐれのさとり';
+        const jobTitle =
+          jid === 'DRAGON'
+            ? 'ドラゴン'
+            : jid === 'KILLER_MACHINE'
+              ? 'キラーマシン'
+              : 'はぐれメタル';
         nextPlayer = {
           ...nextPlayer,
           unlockedSecretJobs: [...unlockedList, jid],

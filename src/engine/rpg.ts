@@ -311,12 +311,15 @@ export function rollRandomTreasure(
       ...player.masteredJobs,
       player.jobId,
     ]);
-    const unowned = (['DRAGON', 'LIQUID_METAL_SLIME'] as JobId[]).filter((j) => !owned.has(j));
-    const pool: JobId[] = unowned.length > 0 ? unowned : ['DRAGON', 'LIQUID_METAL_SLIME'];
+    const unowned = (['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'] as JobId[]).filter(
+      (j) => !owned.has(j),
+    );
+    const pool: JobId[] = unowned.length > 0 ? unowned : ['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'];
     const pickedJob = pickOne(rng, pool);
     rng = pickedJob.nextState;
     const jid = pickedJob.value;
     const isDragon = jid === 'DRAGON';
+    const isKillerMachine = jid === 'KILLER_MACHINE';
     return {
       nextRng: rng,
       treasure: {
@@ -325,10 +328,16 @@ export function rollRandomTreasure(
         secretJobId: jid,
         goldAmount: 0,
         sellValue: 1200,
-        headline: isDragon ? '✨激レア！ ドラゴンのさとり' : '✨激レア！ はぐれのさとり',
+        headline: isDragon
+          ? '✨激レア！ ドラゴンのさとり'
+          : isKillerMachine
+            ? '🤖激レア！ キラーの設計図'
+            : '✨激レア！ はぐれのさとり',
         description: isDragon
           ? '【超希少の転職書】使うと隠し職「ドラゴン」（全与ダメ+38%・被ダメ-10%・会心+20%・毎ターンHP18%回復）へ即転職！'
-          : '【超希少の転職書】使うと隠し職「はぐれメタル」（全被ダメ-55%・先攻+45%・EXP+65%・サラリー+25%）へ即転職！',
+          : isKillerMachine
+            ? '【超希少の設計図】使うと隠し職「キラーマシン」（通常/必殺二回攻撃・被ダメ-25%・AT+8/DF+12）へ即転職！'
+            : '【超希少の転職書】使うと隠し職「はぐれメタル」（全被ダメ-55%・先攻+45%・EXP+65%・サラリー+25%）へ即転職！',
       },
     };
   }
@@ -563,6 +572,20 @@ function applySecretJobFirstBonus(player: PlayerState, targetJobId: JobId): Play
       stats: { ...boosted.stats, hp: getEffectiveStats(boosted).maxHp },
     };
   }
+  if (targetJobId === 'KILLER_MACHINE') {
+    const boosted: PlayerState = {
+      ...player,
+      stats: {
+        ...player.stats,
+        at: player.stats.at + 8,
+        df: player.stats.df + 12,
+      },
+    };
+    return {
+      ...boosted,
+      stats: { ...boosted.stats, hp: getEffectiveStats(boosted).maxHp },
+    };
+  }
   return player;
 }
 
@@ -669,6 +692,22 @@ export function useFieldSpell(
   const spellIdx = caster.fieldSpells.indexOf(spellId);
   if (spellIdx < 0) return state;
 
+  if (spell.effect === 'WARP_TO_SHOP' && (!targetTileId || !state.tiles[targetTileId])) {
+    return state;
+  }
+  if (spell.effect === 'SUMMON_MONSTER') {
+    const tgt = targetTileId ? state.tiles[targetTileId] : null;
+    if (!tgt || tgt.type !== 'SHOP' || !tgt.ownerId || tgt.ownerId === caster.id) {
+      return state;
+    }
+  }
+  if (spell.effect === 'CURSE_SHOP') {
+    const tgt = targetTileId ? state.tiles[targetTileId] : null;
+    if (!tgt || (tgt.type !== 'SHOP' && tgt.type !== 'VACANT') || !tgt.ownerId) {
+      return state;
+    }
+  }
+
   const nextSpells = [...caster.fieldSpells];
   nextSpells.splice(spellIdx, 1);
 
@@ -687,13 +726,17 @@ export function useFieldSpell(
         ? 1.38
         : caster.jobId === 'HERO' || caster.jobId === 'SAGE'
           ? 1.25
-          : caster.jobId === 'MAGE'
-            ? 1.2
-            : caster.jobId === 'ARMAMENTALIST'
-              ? 1.15
-              : 1.0;
+          : caster.jobId === 'DARK_KNIGHT'
+            ? 1.22
+            : caster.jobId === 'MAGE' || caster.jobId === 'FORTUNE_TELLER'
+              ? 1.2
+              : caster.jobId === 'ARMAMENTALIST'
+                ? 1.15
+                : 1.0;
   let rng = nextState.rngState;
   const logs = [...nextState.logs];
+  const impactLines: string[] = [];
+  const affectedPlayerImpacts: { playerId: string; text: string; color: string }[] = [];
 
   const checkShield = (target: PlayerState): boolean => target.shieldCharges > 0;
 
@@ -719,6 +762,8 @@ export function useFieldSpell(
           actorId: caster.id,
           targetId: target.id,
           accentColor: '#64748b',
+          impactLines: [`${target.name}: 身代わり防御!`],
+          affectedPlayerImpacts: [{ playerId: target.id, text: '🛡 身代わり防御', color: '#60a5fa' }],
         });
         return nextState;
       }
@@ -731,13 +776,22 @@ export function useFieldSpell(
         const targetReduce =
           target.jobId === 'LIQUID_METAL_SLIME'
             ? 0.45
-            : target.jobId === 'HERO'
-              ? 0.8
-              : target.jobId === 'DRAGON'
-                ? 0.9
-                : 1.0;
+            : target.jobId === 'KILLER_MACHINE'
+              ? 0.75
+              : target.jobId === 'HERO'
+                ? 0.8
+                : target.jobId === 'RANGER'
+                  ? 0.85
+                  : target.jobId === 'DRAGON' || target.jobId === 'FORTUNE_TELLER'
+                    ? 0.9
+                    : 1.0;
         const dmg = Math.max(5, Math.floor(rawDmg * targetReduce));
         const newHp = Math.max(1, target.stats.hp - dmg);
+        impactLines.push(`${target.name}: HP -${dmg} (残${newHp})`);
+        affectedPlayerImpacts.push({ playerId: target.id, text: `💔 -${dmg} HP`, color: '#f87171' });
+        if (spell.effect === 'SEAL_MAGIC' && target.shieldCharges > 0) {
+          impactLines.push(`${target.name}: 護符解除`);
+        }
         nextState = {
           ...nextState,
           players: nextState.players.map((p) =>
@@ -755,14 +809,22 @@ export function useFieldSpell(
           ],
         };
       } else if (spell.effect === 'BIND_DICE') {
+        const bindTurns =
+          target.jobId === 'RANGER' ? Math.max(1, Math.floor(spell.power / 2)) : spell.power;
+        impactLines.push(`${target.name}: ダイス最大3 (${bindTurns}ターン)`);
+        affectedPlayerImpacts.push({
+          playerId: target.id,
+          text: `⛓ 移動制限${bindTurns}T`,
+          color: '#fb923c',
+        });
         nextState = {
           ...nextState,
           players: nextState.players.map((p) =>
-            p.id === target.id ? { ...p, diceLimitTurns: spell.power } : p,
+            p.id === target.id ? { ...p, diceLimitTurns: bindTurns } : p,
           ),
           logs: [
             ...logs,
-            `${caster.name}の【${spell.name}】！ ${target.name}は${spell.power}ターン移動が制限された！`,
+            `${caster.name}の【${spell.name}】！ ${target.name}は${bindTurns}ターン移動が制限された！`,
           ],
         };
       } else if (spell.effect === 'STEAL_ITEM') {
@@ -773,6 +835,9 @@ export function useFieldSpell(
           const tItems = [...target.items];
           tItems.splice(tItems.indexOf(stolenId), 1);
           const itemName = ITEM_BY_ID[stolenId]?.name ?? 'アイテム';
+          impactLines.push(`${target.name} → ${caster.name}: 「${itemName}」強奪`);
+          affectedPlayerImpacts.push({ playerId: target.id, text: `🎒 -${itemName}`, color: '#f87171' });
+          affectedPlayerImpacts.push({ playerId: caster.id, text: `🎒 +${itemName}`, color: '#34d399' });
           nextState = {
             ...nextState,
             rngState: rng,
@@ -787,6 +852,7 @@ export function useFieldSpell(
             ],
           };
         } else {
+          impactLines.push(`${target.name}: 所持アイテムなし`);
           nextState = {
             ...nextState,
             logs: [...logs, `${caster.name}は【${spell.name}】を唱えたが、相手はアイテムを持っていなかった。`],
@@ -796,6 +862,8 @@ export function useFieldSpell(
         const pickedTile = pickOne(rng, nextState.tileOrder);
         rng = pickedTile.nextState;
         const tileName = nextState.tiles[pickedTile.value]?.name ?? 'どこか';
+        impactLines.push(`${target.name}: 「${tileName}」へ強制転移`);
+        affectedPlayerImpacts.push({ playerId: target.id, text: `🌀 強制ワープ`, color: '#c084fc' });
         nextState = {
           ...nextState,
           rngState: rng,
@@ -811,6 +879,9 @@ export function useFieldSpell(
         };
       } else if (spell.effect === 'DRAIN_CASH') {
         const stolenCash = Math.floor(target.cash * (spell.power / 100));
+        impactLines.push(`${target.name}: -${stolenCash}G / ${caster.name}: +${stolenCash}G`);
+        affectedPlayerImpacts.push({ playerId: target.id, text: `💸 -${stolenCash}G`, color: '#f87171' });
+        affectedPlayerImpacts.push({ playerId: caster.id, text: `💰 +${stolenCash}G`, color: '#fbbf24' });
         nextState = {
           ...nextState,
           players: nextState.players.map((p) => {
@@ -826,6 +897,9 @@ export function useFieldSpell(
       } else if (spell.effect === 'SWAP_POSITION') {
         const casterPos = caster.positionTileId;
         const targetPos = target.positionTileId;
+        impactLines.push(`${caster.name} ⇄ ${target.name} 位置入れ替え`);
+        affectedPlayerImpacts.push({ playerId: target.id, text: `🔄 場所入れ替え`, color: '#38bdf8' });
+        affectedPlayerImpacts.push({ playerId: caster.id, text: `🔄 場所入れ替え`, color: '#38bdf8' });
         nextState = {
           ...nextState,
           players: nextState.players.map((p) => {
@@ -848,6 +922,9 @@ export function useFieldSpell(
     const topRival = ranked[0]?.p;
     if (topRival) {
       const cut = Math.min(600, Math.floor(topRival.cash * (spell.power / 100)));
+      impactLines.push(`${topRival.name}: -${cut}G / ${caster.name}: +${cut}G`);
+      affectedPlayerImpacts.push({ playerId: topRival.id, text: `💸 課税 -${cut}G`, color: '#f87171' });
+      affectedPlayerImpacts.push({ playerId: caster.id, text: `💰 +${cut}G`, color: '#fbbf24' });
       nextState = {
         ...nextState,
         players: nextState.players.map((p) => {
@@ -862,6 +939,8 @@ export function useFieldSpell(
       };
     }
   } else if (spell.effect === 'MAX_DICE') {
+    impactLines.push(`${caster.name}: 次サイコロ最大値固定`);
+    affectedPlayerImpacts.push({ playerId: caster.id, text: `🎲 最大値固定`, color: '#38bdf8' });
     nextState = {
       ...nextState,
       players: nextState.players.map((p) =>
@@ -875,24 +954,111 @@ export function useFieldSpell(
   } else if (spell.effect === 'CURSE_SHOP' && targetTileId) {
     const tile = nextState.tiles[targetTileId];
     if (tile && (tile.type === 'SHOP' || tile.type === 'VACANT') && tile.ownerId) {
+      const ownerP = nextState.players.find((p) => p.id === tile.ownerId);
+      const curseTurns = ownerP?.jobId === 'FORTUNE_TELLER' ? Math.max(1, spell.power - 1) : spell.power;
       const nextTiles = {
         ...nextState.tiles,
-        [targetTileId]: { ...tile, cursedTurns: spell.power },
+        [targetTileId]: { ...tile, cursedTurns: curseTurns },
       };
+      impactLines.push(`「${tile.name}」: ${curseTurns}T呪い (料金半減＆株価↓)`);
+      affectedPlayerImpacts.push({ playerId: tile.ownerId, text: `🕸 店舗呪い`, color: '#c084fc' });
       nextState = {
         ...nextState,
         tiles: nextTiles,
         logs: [
           ...logs,
-          `${caster.name}の【${spell.name}】！ 「${tile.name}」に${spell.power}ターンの呪いがかかった！`,
+          `${caster.name}の【${spell.name}】！ 「${tile.name}」に${curseTurns}ターンの呪いがかかった！`,
         ],
       };
       nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
     }
+  } else if (spell.effect === 'SUMMON_MONSTER' && targetTileId) {
+    const tile = nextState.tiles[targetTileId];
+    if (tile && tile.type === 'SHOP' && tile.ownerId && tile.ownerId !== caster.id) {
+      const prevOwner = nextState.players.find((p) => p.id === tile.ownerId);
+      const nextTiles = {
+        ...nextState.tiles,
+        [targetTileId]: {
+          ...tile,
+          ownerId: null,
+          shopValue: tile.basePrice ?? 250,
+          cursedTurns: 0,
+          raidedMonsterTier: 2 as const,
+        },
+      };
+      impactLines.push(
+        `「${tile.name}」(${prevOwner?.name ?? '他家'}): 所有権剥奪＆魔物占拠！`,
+      );
+      if (prevOwner) {
+        affectedPlayerImpacts.push({
+          playerId: prevOwner.id,
+          text: `👹 店舗強奪・魔物出現`,
+          color: '#f87171',
+        });
+      }
+      nextState = {
+        ...nextState,
+        tiles: nextTiles,
+        logs: [
+          ...logs,
+          `${caster.name}の【${spell.name}】！ 「${tile.name}」に魔物が召喚され、${prevOwner?.name ?? ''}の所有権が消滅した！`,
+        ],
+      };
+      nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
+    }
+  } else if (spell.effect === 'WARP_TO_SHOP' && targetTileId) {
+    const tile = nextState.tiles[targetTileId];
+    if (tile) {
+      impactLines.push(`${caster.name}: 「${tile.name}」へ転移！`);
+      affectedPlayerImpacts.push({ playerId: caster.id, text: `🪽 ワープ移動`, color: '#38bdf8' });
+      nextState = {
+        ...nextState,
+        players: nextState.players.map((p) =>
+          p.id === caster.id ? { ...p, positionTileId: tile.id, prevTileId: null } : p,
+        ),
+        logs: [
+          ...logs,
+          `${caster.name}の【${spell.name}】！ 「${tile.name}」へバシルーラでワープした！`,
+        ],
+      };
+    }
+  } else if (spell.effect === 'OOMPH_BUFF') {
+    impactLines.push(`${caster.name}: 闘気+25%火力 (${spell.power}ターン)`);
+    affectedPlayerImpacts.push({ playerId: caster.id, text: `🔥 闘気+25%`, color: '#f97316' });
+    nextState = {
+      ...nextState,
+      players: nextState.players.map((p) =>
+        p.id === caster.id
+          ? { ...p, attackBuffTurns: Math.max(p.attackBuffTurns ?? 0, spell.power) }
+          : p,
+      ),
+      logs: [
+        ...logs,
+        `${caster.name}は【${spell.name}】を唱えた！ ${spell.power}ターンの間バトル与ダメ+25%！`,
+      ],
+    };
+  } else if (spell.effect === 'GOLD_RAIN') {
+    const ownShopCount = nextState.tileOrder.filter(
+      (tid) => nextState.tiles[tid].type === 'SHOP' && nextState.tiles[tid].ownerId === caster.id,
+    ).length;
+    const gain = 200 + ownShopCount * spell.power;
+    impactLines.push(`${caster.name}: +${gain}G 獲得 (店舗${ownShopCount}軒)`);
+    affectedPlayerImpacts.push({ playerId: caster.id, text: `💰 +${gain}G`, color: '#fbbf24' });
+    nextState = {
+      ...nextState,
+      players: nextState.players.map((p) =>
+        p.id === caster.id ? { ...p, cash: p.cash + gain } : p,
+      ),
+      logs: [
+        ...logs,
+        `${caster.name}の【${spell.name}】！ 黄金の雨が降り注ぎ +${gain}G を獲得した！`,
+      ],
+    };
   } else if ((spell.effect === 'STOCK_BOOM' || spell.effect === 'STOCK_CRASH') && targetAreaId) {
     const area = nextState.areas[targetAreaId];
     if (area) {
       const delta = spell.effect === 'STOCK_BOOM' ? spell.power : -spell.power;
+      impactLines.push(`「${area.name}」株価 ${delta > 0 ? `+${delta}G` : `${delta}G`}`);
       nextState = {
         ...nextState,
         areas: {
@@ -913,6 +1079,8 @@ export function useFieldSpell(
         nextTiles[id] = { ...nextTiles[id], cursedTurns: 0 };
       }
     }
+    impactLines.push(`${caster.name}: 呪い＆デバフ全浄化`);
+    affectedPlayerImpacts.push({ playerId: caster.id, text: `✨ 全浄化`, color: '#34d399' });
     nextState = {
       ...nextState,
       tiles: nextTiles,
@@ -933,8 +1101,11 @@ export function useFieldSpell(
     detail: `${caster.name}が「${spell.name}」を発動！`,
     actorId: caster.id,
     targetId: targetPlayerId,
+    tileId: targetTileId,
     accentColor: '#8b5cf6',
     isCutin: true,
+    impactLines: impactLines.length > 0 ? impactLines : undefined,
+    affectedPlayerImpacts: affectedPlayerImpacts.length > 0 ? affectedPlayerImpacts : undefined,
   });
 
   return nextState;
@@ -1090,7 +1261,7 @@ export function useFieldItem(
 }
 
 export function shouldOfferDarkLord(state: GameState, playerId: string): boolean {
-  if (state.turn < 8) return false;
+  if (state.turn < 12) return false;
   const active = state.players.filter((p) => !p.isEliminated);
   if (active.length < 3) return false;
   if (active.some((p) => p.darkLordTurns > 0)) return false;
@@ -1106,7 +1277,7 @@ export function shouldOfferDarkLord(state: GameState, playerId: string): boolean
   const lowest = worths[0];
   const highest = worths[worths.length - 1];
   if (lowest.id !== playerId) return false;
-  return highest.worth > 0 && lowest.worth <= highest.worth * 0.55;
+  return highest.worth >= 4500 && lowest.worth <= highest.worth * 0.55;
 }
 
 export function createDefaultPlayerMatchStats(initialWorth = 1500): PlayerMatchStats {
@@ -1193,6 +1364,7 @@ export function acceptDarkLordContract(
       armorId: 'a_shin_maou_dark_armor',
       darkLordUsed: true,
       darkLordPowerUsed: false,
+      darkLordPowerUsesLeft: 2,
     };
     const effMax = getEffectiveStats(transformed).maxHp;
     return {
@@ -1205,7 +1377,7 @@ export function acceptDarkLordContract(
     id: `evt_${state.seq}_darklord_${playerId}`,
     type: 'DARK_LORD_RISE',
     title: `漆黒の契約発動！ 魔王 ${player.name} 降臨！`,
-    detail: `供物 ${tribute}G を捧げ、全ステ1.7倍＆「真魔豪龍剣」「真魔皇の黒鎧」装備＆2ダイス＆毎ターン回復＆奥義解放！（3ターン保証後50%で自然解除）`,
+    detail: `供物 ${tribute}G を捧げ、全ステ1.7倍＆「真魔豪龍剣」「真魔皇の黒鎧」装備＆2ダイス＆毎ターン回復＆魔王奥義(最大2回)解放！`,
     actorId: playerId,
     accentColor: '#9333ea',
     isCutin: true,

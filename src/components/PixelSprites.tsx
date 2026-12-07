@@ -262,15 +262,17 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     jobId === 'PRIEST' ||
     jobId === 'SAGE' ||
     jobId === 'BISHOP' ||
-    jobId === 'DRUID';
+    jobId === 'DRUID' ||
+    jobId === 'FORTUNE_TELLER';
   const isHeavyArmor =
     jobId === 'WARRIOR' ||
     jobId === 'KNIGHT' ||
     jobId === 'HERO' ||
     jobId === 'PALADIN' ||
-    jobId === 'ARMAMENTALIST';
+    jobId === 'ARMAMENTALIST' ||
+    jobId === 'DARK_KNIGHT';
   const isMartialJob = jobId === 'MARTIAL_ARTIST' || jobId === 'GODHAND';
-  const isShowyJob = jobId === 'GADABOUT' || jobId === 'SUPERSTAR';
+  const isShowyJob = jobId === 'GADABOUT' || jobId === 'SUPERSTAR' || jobId === 'DANCER';
 
   // 頭部土台 (y=4..10)
   drawRow(4, 4, 'OOOOOOOO');
@@ -519,6 +521,42 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     drawRow(2, 4, 'OVVGGVVO');
     drawRow(3, 3, 'OWGGGGGGWO');
     drawRow(4, 3, 'OVVBBBBVVO');
+  } else if (jobId === 'DANCER') {
+    // 踊り子のティアラ＆紅の花飾り
+    drawRow(2, 5, 'OR..GO');
+    drawRow(3, 4, 'OYYGGYYO');
+    drawRow(4, 3, 'ORGYWWYGRO');
+  } else if (jobId === 'PIRATE') {
+    // 海賊の三角帽＆ドクロ紋章
+    drawRow(1, 4, 'OCCCCCCCO');
+    drawRow(2, 3, 'OCcWWWCcO');
+    drawRow(3, 2, 'OCCCWGWCCCO');
+    drawRow(4, 3, 'OCCCCCCCCO');
+  } else if (jobId === 'RANGER') {
+    // レンジャーの羽根付き旅帽子
+    drawRow(1, 10, 'GG');
+    drawRow(2, 4, 'OCCCCCCCO');
+    drawRow(3, 3, 'OCcGGGGcCO');
+    drawRow(4, 3, 'OCCCCCCCCO');
+  } else if (jobId === 'MONSTER_MASTER') {
+    // まもの使いのツノ兜ターバン
+    drawRow(1, 3, 'OW....WO');
+    drawRow(2, 4, 'OCCCCCCCO');
+    drawRow(3, 3, 'OCGGGGGGCO');
+    drawRow(4, 3, 'ORRRRRRRRO');
+  } else if (jobId === 'FORTUNE_TELLER') {
+    // 占い師の神秘ターバン＆三日月
+    drawRow(1, 6, 'OGGO');
+    drawRow(2, 4, 'OVVVVVVVO');
+    drawRow(3, 3, 'OVGVVVVGVO');
+    drawRow(4, 3, 'OVVVBBVVVO');
+  } else if (jobId === 'DARK_KNIGHT') {
+    // 魔剣士の漆黒ツノ兜＆紅バイザー
+    drawRow(0, 3, 'OV....VO');
+    drawRow(1, 4, 'OVV..VVO');
+    drawRow(2, 4, 'OIIVVVVO');
+    drawRow(3, 3, 'OIIIRRIIIO');
+    drawRow(4, 3, 'OIIIIIIIIO');
   }
 
   // 3) 胴体＆マント（プレイヤーカラー C / c で誰が見てもわかる！）
@@ -582,10 +620,12 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     jobId === 'KNIGHT' ||
     jobId === 'HERO' ||
     jobId === 'ARMAMENTALIST' ||
-    jobId === 'PALADIN'
+    jobId === 'PALADIN' ||
+    jobId === 'DARK_KNIGHT' ||
+    jobId === 'PIRATE'
   ) {
-    // 右手に剣/魔法剣/聖槍・左手に盾
-    const bladeCh = jobId === 'ARMAMENTALIST' ? 'B' : 'W';
+    // 右手に剣/魔法剣/聖槍/魔大剣/カットラス・左手に盾
+    const bladeCh = jobId === 'ARMAMENTALIST' ? 'B' : jobId === 'DARK_KNIGHT' ? 'V' : 'W';
     put(14, 5, jobId === 'PALADIN' ? 'O' : '.');
     put(14, 6, jobId === 'PALADIN' ? 'W' : 'O');
     put(14, 7, bladeCh);
@@ -596,10 +636,10 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     put(14, 11, 'G');
     put(15, 11, 'G');
     put(14, 12, 'P');
-    if (jobId === 'KNIGHT' || jobId === 'HERO' || jobId === 'PALADIN') {
+    if (jobId === 'KNIGHT' || jobId === 'HERO' || jobId === 'PALADIN' || jobId === 'DARK_KNIGHT') {
       drawRow(10, 0, 'OWWO');
-      drawRow(11, 0, jobId === 'PALADIN' ? 'OGWO' : 'OGCO');
-      drawRow(12, 0, jobId === 'PALADIN' ? 'OWGO' : 'OCCO');
+      drawRow(11, 0, jobId === 'PALADIN' ? 'OGWO' : jobId === 'DARK_KNIGHT' ? 'OVRO' : 'OGCO');
+      drawRow(12, 0, jobId === 'PALADIN' ? 'OWGO' : jobId === 'DARK_KNIGHT' ? 'OVVO' : 'OCCO');
       drawRow(13, 0, 'OGGO');
     }
   } else if (
@@ -608,9 +648,10 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     jobId === 'SAGE' ||
     jobId === 'BISHOP' ||
     jobId === 'DRUID' ||
-    jobId === 'SUPERSTAR'
+    jobId === 'SUPERSTAR' ||
+    jobId === 'FORTUNE_TELLER'
   ) {
-    // 魔導杖・聖杖・精霊宝珠・スターステッキ
+    // 魔導杖・聖杖・精霊宝珠・スターステッキ・水晶杖
     put(14, 5, 'O');
     put(
       14,
@@ -619,7 +660,7 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
         ? 'G'
         : jobId === 'SUPERSTAR'
           ? 'Y'
-          : jobId === 'DRUID'
+          : jobId === 'DRUID' || jobId === 'FORTUNE_TELLER'
             ? 'V'
             : 'B',
     );
@@ -627,17 +668,32 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     put(15, 6, 'G');
     put(14, 7, 'G');
     for (let y = 8; y <= 14; y++) put(14, y, 'P');
-  } else if (jobId === 'THIEF' || jobId === 'NINJA' || jobId === 'BATTLEMASTER') {
-    // 双剣 / 刀 / 短剣
-    put(14, 8, 'W');
-    put(14, 9, 'W');
-    put(14, 10, 'W');
+  } else if (jobId === 'RANGER') {
+    // 翠風の弓
+    put(14, 6, 'O');
+    put(15, 7, 'P');
+    put(15, 8, 'P');
+    put(15, 9, 'P');
+    put(15, 10, 'P');
+    put(14, 11, 'O');
+    put(13, 8, 'G');
+  } else if (jobId === 'MONSTER_MASTER') {
+    // 魔獣のムチ
+    put(14, 8, 'L');
+    put(15, 9, 'L');
+    put(15, 10, 'R');
+    put(14, 11, 'G');
+  } else if (jobId === 'THIEF' || jobId === 'NINJA' || jobId === 'BATTLEMASTER' || jobId === 'DANCER') {
+    // 双剣 / 刀 / 短剣 / 戦扇
+    put(14, 8, jobId === 'DANCER' ? 'Y' : 'W');
+    put(14, 9, jobId === 'DANCER' ? 'G' : 'W');
+    put(14, 10, jobId === 'DANCER' ? 'Y' : 'W');
     put(14, 11, 'G');
     put(14, 12, 'P');
-    if (jobId === 'BATTLEMASTER' || jobId === 'NINJA') {
-      put(1, 8, 'W');
-      put(1, 9, 'W');
-      put(1, 10, 'W');
+    if (jobId === 'BATTLEMASTER' || jobId === 'NINJA' || jobId === 'DANCER') {
+      put(1, 8, jobId === 'DANCER' ? 'Y' : 'W');
+      put(1, 9, jobId === 'DANCER' ? 'G' : 'W');
+      put(1, 10, jobId === 'DANCER' ? 'Y' : 'W');
       put(1, 11, 'G');
     }
   } else if (jobId === 'MARTIAL_ARTIST' || jobId === 'GODHAND') {
@@ -714,6 +770,32 @@ export const CharacterPixelSprite: React.FC<CharacterPixelSpriteProps> = ({
     for (let y = 0; y < 18; y++) {
       for (let x = 0; x < 16; x++) {
         grid[y][x] = slimeRows[y][x];
+      }
+    }
+  } else if (jobId === 'KILLER_MACHINE') {
+    const kmRows = [
+      '......O..O......',
+      '.....OICICO.....',
+      '....OIIIIIIO....',
+      '....OIORROIO....',
+      '....OIIIIIIO....',
+      '..W..OCCCCO..W..',
+      '.WO.OICCCCIO.OW.',
+      '.WOOICGGGGCIoOW.',
+      '.WO.OCCcCCCO.OW.',
+      '..O..OCCCCO..O..',
+      '....OICCCCIO....',
+      '....OIIOOIIO....',
+      '....OII..IIO....',
+      '....OCC..CCO....',
+      '...OICO..OCIO...',
+      '...OOO....OOO...',
+      '................',
+      '................',
+    ];
+    for (let y = 0; y < 18; y++) {
+      for (let x = 0; x < 16; x++) {
+        grid[y][x] = kmRows[y][x];
       }
     }
   }
