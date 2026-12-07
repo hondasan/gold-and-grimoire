@@ -14,6 +14,7 @@ import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
 import { Board3DTiltPreset, Board3DView } from './Board3DView';
+import { BossArtwork } from './BossArtwork';
 import { CharPortrait } from './CharPortrait';
 import { MiniMap } from './MiniMap';
 import {
@@ -25,6 +26,8 @@ import {
   MonsterPixelSprite,
   ShopBuildingSprite,
 } from './PixelSprites';
+
+export type CameraMode = 'FOLLOW' | 'OVERVIEW' | 'FREE';
 
 export interface FloatingPopup {
   id: string;
@@ -175,15 +178,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
 }) => {
   const isLargeMap = state.tileOrder.length >= 36;
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewportBoxRef = useRef<HTMLDivElement | null>(null);
   const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
   const [tiltPreset, setTiltPreset] = useState<Board3DTiltPreset>('TILT');
   const [cameraCommand, setCameraCommand] = useState<{
     seq: number;
     kind: 'FIT' | 'FOCUS' | 'ZOOM_IN' | 'ZOOM_OUT';
   } | null>(null);
-  const [autoFollow, setAutoFollow] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 || isLargeMap : isLargeMap,
-  );
+  const [jumpTarget, setJumpTarget] = useState<{ seq: number; x: number; y: number } | null>(null);
+  const [cameraMode, setCameraMode] = useState<CameraMode>('FOLLOW');
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -281,33 +284,85 @@ export const BoardView: React.FC<BoardViewProps> = ({
     });
   };
 
-  // マップ切り替え時に大型マップ(36マス以上)またはスマホなら自動追従を初期ON
+  // マップ切り替え時は標準の手番自動追従(FOLLOW)へ初期化
   useEffect(() => {
-    const shouldFollow =
-      typeof window !== 'undefined' ? window.innerWidth < 768 || isLargeMap : isLargeMap;
-    setAutoFollow(shouldFollow);
-  }, [state.mapId, isLargeMap]);
+    setCameraMode('FOLLOW');
+  }, [state.mapId]);
 
-  // 自動追従カメラ（人間プレイヤーの手番・移動時のみ追従し、CPU番では勝手に視点を引き戻さない）
+  // 2Dモード用カメラ追従＆全体固定（FOLLOW時は人間・CPU双方を追従、OVERVIEW時は全体表示を最優先ロック）
   useEffect(() => {
-    if (!autoFollow || !currentPlayer || currentPlayer.isCpu) return;
-    focusPlayerCamera(currentPlayer.positionTileId, true);
-  }, [autoFollow, currentPlayer?.id, currentPlayer?.isCpu, currentPlayer?.positionTileId, W, H]);
-
-  // PC時や追従OFF時はリサイズに合わせて全体フィット
-  useEffect(() => {
-    if (!autoFollow) {
+    if (viewMode !== '2D') return;
+    if (cameraMode === 'OVERVIEW') {
       fitBoard();
-    } else if (currentPlayer && !currentPlayer.isCpu) {
+    } else if (cameraMode === 'FOLLOW' && currentPlayer) {
       focusPlayerCamera(currentPlayer.positionTileId, true);
     }
     const onResize = () => {
-      if (!autoFollow) fitBoard();
-      else if (currentPlayer && !currentPlayer.isCpu) focusPlayerCamera(currentPlayer.positionTileId, true);
+      if (cameraMode === 'OVERVIEW') fitBoard();
+      else if (cameraMode === 'FOLLOW' && currentPlayer) {
+        focusPlayerCamera(currentPlayer.positionTileId, true);
+      }
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [W, H, autoFollow]);
+  }, [
+    viewMode,
+    cameraMode,
+    currentPlayer?.id,
+    currentPlayer?.positionTileId,
+    W,
+    H,
+  ]);
+
+  // 2Dモード時のミニマップ視野枠同期
+  useEffect(() => {
+    if (viewMode !== '2D' || !viewportBoxRef.current || !containerRef.current) return;
+    const cw = containerRef.current.clientWidth || 1000;
+    const ch = containerRef.current.clientHeight || 680;
+    const leftBoard = -pan.x / scale;
+    const topBoard = -pan.y / scale;
+    const wBoard = cw / scale;
+    const hBoard = ch / scale;
+    viewportBoxRef.current.style.left = `${Math.max(0, Math.min(100, (leftBoard / W) * 100)).toFixed(1)}%`;
+    viewportBoxRef.current.style.top = `${Math.max(0, Math.min(100, (topBoard / H) * 100)).toFixed(1)}%`;
+    viewportBoxRef.current.style.width = `${Math.max(8, Math.min(100, (wBoard / W) * 100)).toFixed(1)}%`;
+    viewportBoxRef.current.style.height = `${Math.max(8, Math.min(100, (hBoard / H) * 100)).toFixed(1)}%`;
+  }, [viewMode, pan.x, pan.y, scale, W, H]);
+
+  const setModeOverview = () => {
+    setCameraMode('OVERVIEW');
+    if (viewMode === '2D') fitBoard();
+    else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FIT' }));
+  };
+
+  const setModeFollow = () => {
+    setCameraMode('FOLLOW');
+    if (viewMode === '2D' && currentPlayer) focusPlayerCamera(currentPlayer.positionTileId, true);
+    else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FOCUS' }));
+  };
+
+  const handleToggleCameraMode = () => {
+    if (cameraMode === 'OVERVIEW') setModeFollow();
+    else setModeOverview();
+  };
+
+  const handleJumpToBoardPos = (bx: number, by: number) => {
+    setCameraMode('FREE');
+    if (viewMode === '2D') {
+      const el = containerRef.current;
+      if (!el) return;
+      const cw = el.clientWidth;
+      const ch = el.clientHeight;
+      const nextScale = Math.max(scale, isLargeMap ? 0.78 : 0.88);
+      setScale(nextScale);
+      setPan({
+        x: cw / 2 - bx * nextScale,
+        y: ch / 2 - by * nextScale,
+      });
+    } else {
+      setJumpTarget((prev) => ({ seq: (prev?.seq ?? 0) + 1, x: bx, y: by }));
+    }
+  };
 
   const areaTagById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -436,7 +491,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
       };
       setDragging(false);
       dragStartRef.current = null;
-      setAutoFollow(false);
+      setCameraMode('FREE');
       return;
     }
 
@@ -472,8 +527,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
     if (!dragging || !dragStartRef.current) return;
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
-    if (Math.hypot(dx, dy) > 8 && autoFollow) {
-      setAutoFollow(false);
+    if (Math.hypot(dx, dy) > 8 && cameraMode !== 'FREE') {
+      setCameraMode('FREE');
     }
     setPan({ x: dragStartRef.current.panX + dx, y: dragStartRef.current.panY + dy });
   };
@@ -490,7 +545,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    setAutoFollow(false);
+    setCameraMode('FREE');
     const factor = e.deltaY < 0 ? 1.09 : 0.92;
     setScale((prev) => Math.max(0.28, Math.min(1.6, prev * factor)));
   };
@@ -570,10 +625,12 @@ export const BoardView: React.FC<BoardViewProps> = ({
           onSelectTargetTile={onSelectTargetTile}
           onInspectTile={(tile) => setInspectedTile(tile)}
           floatingPopups={floatingPopups}
-          autoFollow={autoFollow}
-          onChangeAutoFollow={setAutoFollow}
+          cameraMode={cameraMode}
+          onChangeCameraMode={setCameraMode}
           tiltPreset={tiltPreset}
           cameraCommand={cameraCommand}
+          jumpTarget={jumpTarget}
+          viewportBoxRef={viewportBoxRef}
           directionCandidateIds={directionCandidateIds}
           onWebGLFallback={() => setViewMode('2D')}
         />
@@ -886,29 +943,34 @@ export const BoardView: React.FC<BoardViewProps> = ({
                         : 'z-10'
               } ${isDimmedByArea ? 'opacity-40' : 'opacity-100'}`}
             >
-              {/* 所有者ミニドットバッジ */}
+              {/* 所有者明示バッジ（誰の物件か一目で判別） */}
               {owner && (
-                <div className="absolute -top-2.5 -left-2 z-20 rounded-full border-2 border-white shadow">
+                <div
+                  style={{ backgroundColor: owner.color }}
+                  className="font-dq absolute -top-3 left-1/2 -translate-x-1/2 z-25 px-1.5 py-0.2 rounded-full border border-white text-white text-[9px] font-black whitespace-nowrap shadow-md flex items-center gap-0.5"
+                >
                   <CharPortrait
                     characterId={owner.characterId}
                     jobId={owner.jobId}
                     playerColor={owner.color}
                     size="xs"
-                    className="!w-5 !h-5 rounded-full border-0"
+                    className="!w-3.5 !h-3.5 rounded-full border border-white/90"
                   />
+                  <span>{isOwnShop ? 'あなた' : owner.name.replace('(CPU)', '').slice(0, 3)}</span>
                 </div>
               )}
 
-              {/* フィールドボス降臨バッジ＆立ち絵 */}
+              {/* フィールドボス降臨バッジ＆大型イラスト */}
               {bossOnTile && (
-                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center">
-                  <span className="font-dq px-1.5 py-0.2 rounded-full bg-gradient-to-r from-rose-700 to-amber-500 border border-white text-[9px] font-black text-white whitespace-nowrap shadow-lg">
-                    👑BOSS {bossOnTile.name.slice(0, 6)}
+                <div className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center">
+                  <span className="font-dq px-1.5 py-0.2 rounded-full bg-gradient-to-r from-rose-700 to-amber-500 border border-white text-[9px] font-black text-white whitespace-nowrap shadow-lg mb-0.5">
+                    👑BOSS ♥{bossOnTile.stats.hp}
                   </span>
-                  <MonsterPixelSprite
-                    monsterId={bossOnTile.spriteDefId}
-                    size={isCompactZoom ? 34 : 42}
-                    className="drop-shadow-[0_4px_8px_rgba(0,0,0,0.9)]"
+                  <BossArtwork
+                    bossId={bossOnTile.bossId}
+                    spriteDefId={bossOnTile.spriteDefId}
+                    name={bossOnTile.name}
+                    size="board"
                   />
                 </div>
               )}
@@ -1237,35 +1299,25 @@ export const BoardView: React.FC<BoardViewProps> = ({
       </div>
       )}
 
-      {/* 盤面左下：金縁全体ミニマップ ＋ カメラ操作ボタン */}
+      {/* 盤面左下：商用レーダーミニマップ ＋ カメラ操作ボタン */}
       <div className="absolute bottom-3 left-3 z-20 flex items-end gap-2">
         <MiniMap
           state={state}
-          autoFollow={autoFollow}
-          onToggleCameraMode={() => {
-            if (autoFollow) {
-              setAutoFollow(false);
-              if (viewMode === '2D') fitBoard();
-              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FIT' }));
-            } else {
-              setAutoFollow(true);
-              if (viewMode === '2D' && currentPlayer) {
-                focusPlayerCamera(currentPlayer.positionTileId, true);
-              } else {
-                setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FOCUS' }));
-              }
-            }
-          }}
+          viewerPlayerId={viewerPlayerId}
+          cameraMode={cameraMode}
+          onToggleCameraMode={handleToggleCameraMode}
+          onJumpToBoardPos={handleJumpToBoardPos}
+          viewportBoxRef={viewportBoxRef}
         />
         <div className="flex flex-col gap-1.5">
           <button
             type="button"
             onClick={() => {
-              setAutoFollow(false);
+              setCameraMode('FREE');
               if (viewMode === '2D') setScale((s) => Math.min(1.65, s + 0.18));
               else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'ZOOM_IN' }));
             }}
-            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/50 hover:bg-slate-800"
+            className="p-2 rounded-xl bg-slate-900/95 text-amber-300 shadow-lg border border-amber-400/60 hover:bg-slate-800"
             title="拡大"
           >
             <ZoomIn className="w-4 h-4" />
@@ -1273,77 +1325,65 @@ export const BoardView: React.FC<BoardViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              setAutoFollow(false);
+              setCameraMode('FREE');
               if (viewMode === '2D') setScale((s) => Math.max(0.28, s - 0.18));
               else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'ZOOM_OUT' }));
             }}
-            className="p-2 rounded-xl bg-slate-900/90 text-amber-300 shadow-lg border border-amber-400/50 hover:bg-slate-800"
+            className="p-2 rounded-xl bg-slate-900/95 text-amber-300 shadow-lg border border-amber-400/60 hover:bg-slate-800"
             title="縮小"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (autoFollow) {
-                setAutoFollow(false);
-                if (viewMode === '2D') fitBoard();
-                else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FIT' }));
-              } else {
-                setAutoFollow(true);
-                if (viewMode === '2D' && currentPlayer) {
-                  focusPlayerCamera(currentPlayer.positionTileId, true);
-                } else {
-                  setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FOCUS' }));
-                }
-              }
-            }}
-            className={`p-2 rounded-xl shadow-lg border transition ${
-              autoFollow
-                ? 'bg-amber-400 text-slate-950 border-white hover:brightness-110'
-                : 'bg-slate-900/90 text-amber-300 border-amber-400/50 hover:bg-slate-800'
+            onClick={setModeOverview}
+            className={`px-2 py-1.5 rounded-xl shadow-lg border transition flex items-center gap-1 font-dq text-[10px] font-black ${
+              cameraMode === 'OVERVIEW'
+                ? 'bg-sky-400 text-slate-950 border-white ring-2 ring-sky-300'
+                : 'bg-slate-900/95 text-sky-200 border-sky-400/60 hover:bg-slate-800'
             }`}
-            title={autoFollow ? '全体表示に切り替え' : '手番キャラを追従拡大'}
+            title="盤面全体を見渡す（優先固定）"
           >
-            {autoFollow ? <Maximize2 className="w-4 h-4" /> : <Crosshair className="w-4 h-4" />}
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">全体を見る</span>
+          </button>
+          <button
+            type="button"
+            onClick={setModeFollow}
+            className={`px-2 py-1.5 rounded-xl shadow-lg border transition flex items-center gap-1 font-dq text-[10px] font-black ${
+              cameraMode === 'FOLLOW'
+                ? 'bg-amber-400 text-slate-950 border-white ring-2 ring-amber-300'
+                : 'bg-slate-900/95 text-amber-300 border-amber-400/60 hover:bg-slate-800'
+            }`}
+            title="手番キャラ（自分・CPU）をカメラ追従"
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">手番を追従</span>
           </button>
         </div>
       </div>
 
-      {/* スマホ用 右下追従切替ボタン */}
-      <div className="sm:hidden absolute bottom-3 right-3 z-20">
+      {/* スマホ用 右下追従／全体切替ボタン */}
+      <div className="sm:hidden absolute bottom-3 right-3 z-20 flex items-center gap-1">
         <button
           type="button"
-          onClick={() => {
-            if (autoFollow) {
-              setAutoFollow(false);
-              if (viewMode === '2D') fitBoard();
-              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FIT' }));
-            } else {
-              setAutoFollow(true);
-              if (viewMode === '2D' && currentPlayer) {
-                focusPlayerCamera(currentPlayer.positionTileId, true);
-              } else {
-                setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'FOCUS' }));
-              }
-            }
-          }}
+          onClick={handleToggleCameraMode}
           className={`px-2.5 py-1.5 rounded-xl font-black text-[11px] shadow-lg border transition flex items-center gap-1 ${
-            autoFollow
-              ? 'bg-amber-400 text-slate-950 border-white'
-              : 'bg-slate-900/95 text-amber-300 border-amber-400/60 hover:bg-slate-800'
+            cameraMode === 'OVERVIEW'
+              ? 'bg-sky-400 text-slate-950 border-white'
+              : 'bg-amber-400 text-slate-950 border-white'
           }`}
-          title="追従拡大と全体俯瞰を切り替え"
+          title="全体表示と手番追従を切り替え"
         >
-          {autoFollow ? (
-            <>
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>全体を見る</span>
-            </>
-          ) : (
+          {cameraMode === 'OVERVIEW' ? (
             <>
               <Crosshair className="w-3.5 h-3.5" />
               <span>手番を追従</span>
+            </>
+          ) : (
+            <>
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>全体を見る</span>
             </>
           )}
         </button>
@@ -1364,8 +1404,13 @@ export const BoardView: React.FC<BoardViewProps> = ({
           </div>
           {state.fieldBoss && state.fieldBoss.tileId === inspectedTile.id && (
             <div className="mb-2 p-2 rounded-xl bg-rose-950/85 border border-rose-400 space-y-1 text-rose-100">
-              <div className="flex items-center gap-2">
-                <MonsterPixelSprite monsterId={state.fieldBoss.spriteDefId} size={38} />
+              <div className="flex items-center gap-2.5">
+                <BossArtwork
+                  bossId={state.fieldBoss.bossId}
+                  spriteDefId={state.fieldBoss.spriteDefId}
+                  name={state.fieldBoss.name}
+                  size="card"
+                />
                 <div>
                   <div className="font-dq font-black text-xs text-amber-300">
                     👑 {state.fieldBoss.name}（{state.fieldBoss.title}）

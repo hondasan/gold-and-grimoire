@@ -775,6 +775,9 @@ export interface GameEvent {
   levelUpInfo?: LevelUpBannerInfo;
   impactLines?: string[];
   affectedPlayerImpacts?: { playerId: string; text: string; color: string }[];
+  bossId?: string;
+  bossName?: string;
+  bossSpriteDefId?: string;
 }
 
 export interface PlayerMatchStats {

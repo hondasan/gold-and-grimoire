@@ -1119,5 +1119,37 @@ describe('RPG & Battle Mechanics', () => {
     expect(afterSummon.tiles[shopId].ownerId).toBeNull();
     expect(afterSummon.tiles[shopId].raidedMonsterTier).toBe(2);
     expect(summonEvs[0]?.impactLines?.length).toBeGreaterThan(0);
+
+    // 6. フィールドボス帰還時は捨て台詞カットイン(bossId/detail/impactLines)＆lastBannerTextを表示
+    const bossLeaveBase: GameState = {
+      ...bossState,
+      phase: 'TURN_END',
+      currentPlayerIndex: bossState.players.length - 1,
+      fieldBoss: {
+        ...bossState.fieldBoss!,
+        turnsActive: 3,
+      },
+    };
+    let sawLeaveTaunt = false;
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const leaveRes = reduceGameState(
+        { ...bossLeaveBase, rngState: 700 + attempt * 97 },
+        { type: 'END_TURN', playerId: bossLeaveBase.players[bossLeaveBase.players.length - 1].id },
+      );
+      const lvEv = leaveRes.events.find((e) => e.type === 'FIELD_BOSS_LEAVE');
+      if (lvEv) {
+        expect(leaveRes.state.fieldBoss).toBeNull();
+        expect(lvEv.bossId).toBe(fb.id);
+        expect(lvEv.bossName).toBe(fb.name);
+        expect(lvEv.isCutin).toBe(true);
+        expect(fb.leaveQuotes.includes(lvEv.detail)).toBe(true);
+        expect((lvEv.impactLines?.length ?? 0)).toBeGreaterThan(0);
+        expect(leaveRes.state.lastBannerText).toContain(fb.name);
+        expect(leaveRes.state.lastBannerText).toContain(lvEv.detail);
+        sawLeaveTaunt = true;
+        break;
+      }
+    }
+    expect(sawLeaveTaunt).toBe(true);
   });
 });

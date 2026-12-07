@@ -27,6 +27,7 @@ import {
   GameAction,
   GameState,
 } from '../../types/game';
+import { BossArtwork } from '../BossArtwork';
 import { CharPortrait } from '../CharPortrait';
 import {
   CharacterPixelSprite,
@@ -467,6 +468,14 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                         size={64}
                       />
                     )
+                  ) : res.isFieldBoss ? (
+                    <BossArtwork
+                      bossId={res.defenderId}
+                      spriteDefId={res.monsterDefId ?? 'm_ancient_dragon'}
+                      name={res.monsterName ?? res.finalDefenderName}
+                      size="board"
+                      className={bDead ? 'opacity-30 grayscale scale-90 transition-all duration-300' : ''}
+                    />
                   ) : (
                     <MonsterPixelSprite
                       monsterId={res.monsterDefId ?? 'm_slime_knight'}
@@ -1284,13 +1293,23 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                       {latestBattleLog?.isCrit ? '⚡かいしん ' : ''}-{latestDmgToB}!
                     </div>
                   )}
-                  <MonsterPixelSprite
-                    monsterId={b.monster.spriteDefId ?? b.monster.defId}
-                    size={98}
-                    className={`drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)] ${
-                      clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-150' : ''
-                    }`}
-                  />
+                  {b.monster.isFieldBoss ? (
+                    <BossArtwork
+                      bossId={b.defenderId}
+                      spriteDefId={b.monster.spriteDefId ?? b.monster.defId}
+                      name={b.monster.name}
+                      size="battle"
+                      className={clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-125' : ''}
+                    />
+                  ) : (
+                    <MonsterPixelSprite
+                      monsterId={b.monster.spriteDefId ?? b.monster.defId}
+                      size={98}
+                      className={`drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)] ${
+                        clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-150' : ''
+                      }`}
+                    />
+                  )}
                   <div className="w-24 h-3 rounded-full bg-black/55 -mt-2" />
                 </div>
               </div>

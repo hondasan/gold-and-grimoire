@@ -5,7 +5,9 @@ import { getBranchPreviewTargets } from '../engine/board';
 import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
-import type { FloatingPopup } from './BoardView';
+import type { CameraMode, FloatingPopup } from './BoardView';
+import { BossArtwork } from './BossArtwork';
+import { CharPortrait } from './CharPortrait';
 import {
   CharacterPixelSprite,
   CoffinPixelSprite,
@@ -27,15 +29,21 @@ interface Board3DViewProps {
   onSelectTargetTile?: (tileId: string) => void;
   onInspectTile: (tile: TileState) => void;
   floatingPopups: FloatingPopup[];
-  autoFollow: boolean;
-  onChangeAutoFollow: (follow: boolean) => void;
+  cameraMode: CameraMode;
+  onChangeCameraMode: (mode: CameraMode) => void;
   tiltPreset: Board3DTiltPreset;
   cameraCommand: { seq: number; kind: 'FIT' | 'FOCUS' | 'ZOOM_IN' | 'ZOOM_OUT' } | null;
+  jumpTarget?: { seq: number; x: number; y: number } | null;
+  viewportBoxRef?: React.RefObject<HTMLDivElement | null>;
   directionCandidateIds: string[];
   onWebGLFallback?: () => void;
 }
 
 const WORLD_SCALE = 0.05;
+
+// モジュール全体でマップ背景テクスチャをキャッシュし、再読込によるチラつきを完全根絶
+const mapTextureCache = new Map<string, THREE.Texture>();
+const sharedTexLoader = new THREE.TextureLoader();
 
 const MARK_SYMBOL: Record<SuitMark, { sym: string; colorCls: string }> = {
   SPADE: { sym: '♠', colorCls: 'text-slate-100' },
@@ -94,92 +102,284 @@ function getPitchRad(preset: Board3DTiltPreset): number {
   return (48 * Math.PI) / 180;
 }
 
+function disposeGroupHierarchy(group: THREE.Object3D) {
+  while (group.children.length > 0) {
+    const child = group.children[0];
+    group.remove(child);
+    child.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      if (mesh.material) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => {
+          // mapTextureCacheで共有管理しているGroundテクスチャは破棄しない
+          const std = m as THREE.MeshStandardMaterial;
+          if (std.map && mapTextureCache.size > 0) {
+            let isCached = false;
+            mapTextureCache.forEach((cached) => {
+              if (cached === std.map) isCached = true;
+            });
+            if (!isCached) std.map.dispose();
+          }
+          m.dispose();
+        });
+      }
+    });
+  }
+}
+
+/** 決定論的疑似乱数（環境木・岩配置用） */
+function seededRand(seed: number): () => number {
+  let s = seed | 0 || 12345;
+  return () => {
+    s = (s * 1664525 + 1013904223) | 0;
+    return ((s >>> 0) % 10000) / 10000;
+  };
+}
+
+/** 3D トランプマーク造形（♥ ♦ ♠ ♣）を生成 */
+function createSuitMark3D(mark: SuitMark): { root: THREE.Group; spinner: THREE.Group } {
+  const root = new THREE.Group();
+
+  // 大理石＆金縁の台座
+  const marble = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.15, 1.32, 0.34, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.1 }),
+  );
+  marble.position.y = 0.17;
+  marble.castShadow = true;
+  const goldRim = new THREE.Mesh(
+    new THREE.TorusGeometry(1.18, 0.08, 8, 24),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.8 }),
+  );
+  goldRim.rotation.x = Math.PI / 2;
+  goldRim.position.y = 0.33;
+  root.add(marble, goldRim);
+
+  const spinner = new THREE.Group();
+  spinner.position.y = 1.48;
+
+  const shape = new THREE.Shape();
+  let mainColor = 0xf43f5e;
+  let emissiveColor = 0x881337;
+
+  if (mark === 'HEART') {
+    mainColor = 0xf43f5e;
+    emissiveColor = 0x9f1239;
+    shape.moveTo(0, -0.75);
+    shape.bezierCurveTo(0.95, -0.22, 1.02, 0.65, 0.45, 0.82);
+    shape.bezierCurveTo(0.15, 0.9, 0.02, 0.68, 0, 0.5);
+    shape.bezierCurveTo(-0.02, 0.68, -0.15, 0.9, -0.45, 0.82);
+    shape.bezierCurveTo(-1.02, 0.65, -0.95, -0.22, 0, -0.75);
+  } else if (mark === 'DIAMOND') {
+    mainColor = 0x38bdf8;
+    emissiveColor = 0x0369a1;
+    shape.moveTo(0, 0.92);
+    shape.lineTo(0.72, 0);
+    shape.lineTo(0, -0.92);
+    shape.lineTo(-0.72, 0);
+    shape.closePath();
+  } else if (mark === 'SPADE') {
+    mainColor = 0x1e293b;
+    emissiveColor = 0x0f172a;
+    shape.moveTo(0, 0.92);
+    shape.bezierCurveTo(0.9, 0.32, 0.98, -0.42, 0.38, -0.5);
+    shape.bezierCurveTo(0.16, -0.52, 0.1, -0.35, 0.08, -0.25);
+    shape.lineTo(0.32, -0.82);
+    shape.lineTo(-0.32, -0.82);
+    shape.lineTo(-0.08, -0.25);
+    shape.bezierCurveTo(-0.1, -0.35, -0.16, -0.52, -0.38, -0.5);
+    shape.bezierCurveTo(-0.98, -0.42, -0.9, 0.32, 0, 0.92);
+  } else {
+    // CLUB
+    mainColor = 0x10b981;
+    emissiveColor = 0x047857;
+    // 3枚の葉を立体球＋茎で表現するグループ
+    const clubMat = new THREE.MeshStandardMaterial({
+      color: mainColor,
+      emissive: emissiveColor,
+      emissiveIntensity: 0.35,
+      roughness: 0.28,
+      metalness: 0.25,
+    });
+    const lobeGeo = new THREE.SphereGeometry(0.42, 14, 12);
+    const topLobe = new THREE.Mesh(lobeGeo, clubMat);
+    topLobe.position.set(0, 0.44, 0);
+    topLobe.castShadow = true;
+    const leftLobe = new THREE.Mesh(lobeGeo, clubMat);
+    leftLobe.position.set(-0.42, -0.12, 0);
+    leftLobe.castShadow = true;
+    const rightLobe = new THREE.Mesh(lobeGeo, clubMat);
+    rightLobe.position.set(0.42, -0.12, 0);
+    rightLobe.castShadow = true;
+    const stem = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.72, 8), clubMat);
+    stem.position.set(0, -0.48, 0);
+    spinner.add(topLobe, leftLobe, rightLobe, stem);
+  }
+
+  if (mark !== 'CLUB') {
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.34,
+      bevelEnabled: true,
+      bevelThickness: 0.1,
+      bevelSize: 0.08,
+      bevelSegments: 3,
+    });
+    geo.center();
+    const mat = new THREE.MeshStandardMaterial({
+      color: mainColor,
+      emissive: emissiveColor,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+      metalness: mark === 'SPADE' ? 0.65 : 0.25,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    spinner.add(mesh);
+
+    if (mark === 'SPADE') {
+      // スペードは暗い盤面でも映えるよう金縁ハローを追加
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.95, 0.06, 8, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0xfacc15,
+          emissive: 0xca8a04,
+          emissiveIntensity: 0.4,
+          metalness: 0.85,
+          roughness: 0.2,
+        }),
+      );
+      spinner.add(halo);
+    }
+  }
+
+  root.add(spinner);
+  return { root, spinner };
+}
+
+/** 商用いたスト風 成長3D建築物を構築 */
 function buildShopStructure(
   tier: number,
   roofColorHex: string,
-): THREE.Group {
+): { group: THREE.Group; spinners: THREE.Object3D[] } {
   const g = new THREE.Group();
+  const spinners: THREE.Object3D[] = [];
   const wallMat = new THREE.MeshStandardMaterial({
-    color: tier >= 4 ? 0xfef3c7 : 0xf1f5f9,
-    roughness: 0.6,
+    color: tier >= 4 ? 0xfef3c7 : tier >= 2 ? 0xf8fafc : 0xf1f5f9,
+    roughness: 0.55,
     metalness: 0.08,
   });
   const roofMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(roofColorHex),
-    roughness: 0.45,
-    metalness: 0.15,
+    roughness: 0.42,
+    metalness: 0.18,
+  });
+  const windowMat = new THREE.MeshStandardMaterial({
+    color: 0xfde047,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.65,
+    roughness: 0.2,
   });
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
-    roughness: 0.25,
-    metalness: 0.75,
+    emissive: 0x713f12,
+    emissiveIntensity: 0.25,
+    roughness: 0.22,
+    metalness: 0.8,
   });
 
   if (tier <= 0) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 1.3), wallMat);
-    body.position.y = 0.375;
+    // 空き屋台・コテージ
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.78, 1.32), wallMat);
+    body.position.y = 0.39;
     body.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.22, 0.7, 4), roofMat);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.24, 0.72, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
-    roof.position.y = 1.05;
+    roof.position.y = 1.08;
     roof.castShadow = true;
-    g.add(body, roof);
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.45), roofMat);
+    awning.position.set(0, 0.46, 0.75);
+    awning.rotation.x = 0.28;
+    g.add(body, roof, awning);
   } else if (tier === 1) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 1.45), wallMat);
-    body.position.y = 0.525;
+    // 木造商店＋光る窓＋旗
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.82, 1.08, 1.48), wallMat);
+    body.position.y = 0.54;
     body.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.85, 4), roofMat);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.44, 0.86, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
-    roof.position.y = 1.42;
+    roof.position.y = 1.45;
     roof.castShadow = true;
-    g.add(body, roof);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.08), windowMat);
+    win.position.set(0, 0.58, 0.75);
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.5), goldMat);
+    awning.position.set(0, 0.36, 0.82);
+    awning.rotation.x = 0.32;
+    g.add(body, roof, win, awning);
   } else if (tier === 2) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.45, 1.65), wallMat);
-    body.position.y = 0.725;
+    // レンガ2階店＋煙突＋2階窓
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.52, 1.68), wallMat);
+    body.position.y = 0.76;
     body.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.62, 0.95, 4), roofMat);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.12, 1.76), roofMat);
+    trim.position.y = 0.82;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.64, 0.96, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
-    roof.position.y = 1.9;
+    roof.position.y = 1.98;
     roof.castShadow = true;
-    g.add(body, roof);
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.85, 0.32), wallMat);
+    chimney.position.set(-0.62, 1.95, -0.35);
+    const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.36, 0.08), windowMat);
+    win1.position.set(-0.45, 1.15, 0.85);
+    const win2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.36, 0.08), windowMat);
+    win2.position.set(0.45, 1.15, 0.85);
+    g.add(body, trim, roof, chimney, win1, win2);
   } else if (tier === 3) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.75, 1.85), wallMat);
-    body.position.y = 0.875;
+    // 双塔の大商店＋大看板旗
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.82, 1.86), wallMat);
+    body.position.y = 0.91;
     body.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.15, 4), roofMat);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.78, 1.15, 4), roofMat);
     roof.rotation.y = Math.PI / 4;
-    roof.position.y = 2.28;
+    roof.position.y = 2.34;
     roof.castShadow = true;
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 1.4, 8), goldMat);
-    spire.position.set(0.85, 1.25, -0.55);
-    spire.castShadow = true;
-    g.add(body, roof, spire);
+    const spireL = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 1.65, 8), goldMat);
+    spireL.position.set(-0.92, 1.35, -0.58);
+    const spireR = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 1.65, 8), goldMat);
+    spireR.position.set(0.92, 1.35, -0.58);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 0.08), windowMat);
+    win.position.set(0, 1.25, 0.95);
+    g.add(body, roof, spireL, spireR, win);
   } else {
-    // Tier 4 Royal Castle
-    const keep = new THREE.Mesh(new THREE.BoxGeometry(2.45, 2.05, 2.0), wallMat);
-    keep.position.y = 1.025;
+    // Tier 4 王宮ショップ（城壁＋4隅小塔＋回転黄金王冠）
+    const keep = new THREE.Mesh(new THREE.BoxGeometry(2.48, 2.15, 2.05), wallMat);
+    keep.position.y = 1.075;
     keep.castShadow = true;
-    const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(1.7, 1.35, 4), roofMat);
+    const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.38, 4), roofMat);
     mainRoof.rotation.y = Math.PI / 4;
-    mainRoof.position.y = 2.68;
+    mainRoof.position.y = 2.78;
     mainRoof.castShadow = true;
-    const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), goldMat);
-    crown.position.y = 3.55;
-    const towerOffsets: [number, number][] = [
-      [-1.1, -0.8],
-      [1.1, -0.8],
-    ];
-    for (const [tx, tz] of towerOffsets) {
-      const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.75, 8), wallMat);
-      tw.position.set(tx, 0.9, tz);
+    const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), goldMat);
+    crown.position.y = 3.72;
+    spinners.push(crown);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.48, 0.08), windowMat);
+    win.position.set(0, 1.38, 1.04);
+    for (const [tx, tz] of [
+      [-1.12, -0.82],
+      [1.12, -0.82],
+      [-1.12, 0.82],
+      [1.12, 0.82],
+    ]) {
+      const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 1.85, 8), wallMat);
+      tw.position.set(tx, 0.94, tz);
       tw.castShadow = true;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.65, 8), roofMat);
-      cap.position.set(tx, 2.08, tz);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.65, 8), roofMat);
+      cap.position.set(tx, 2.18, tz);
       g.add(tw, cap);
     }
-    g.add(keep, mainRoof, crown);
+    g.add(keep, mainRoof, crown, win);
   }
-  return g;
+  return { group: g, spinners };
 }
 
 export const Board3DView: React.FC<Board3DViewProps> = ({
@@ -194,10 +394,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   onSelectTargetTile,
   onInspectTile,
   floatingPopups,
-  autoFollow,
-  onChangeAutoFollow,
+  cameraMode,
+  onChangeCameraMode,
   tiltPreset,
   cameraCommand,
+  jumpTarget,
+  viewportBoxRef,
   directionCandidateIds,
   onWebGLFallback,
 }) => {
@@ -281,17 +483,29 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   }, [state.players]);
 
   // Camera state stored in refs for zero-React-render 60fps animation & projection
-  const camCurrentRef = useRef({ tx: 0, tz: 0, dist: 52, pitch: getPitchRad(tiltPreset) });
-  const camTargetRef = useRef({ tx: 0, tz: 0, dist: 52, pitch: getPitchRad(tiltPreset) });
-  const threeObjectsRef = useRef<{
+  const camCurrentRef = useRef({ tx: 0, tz: 0, dist: 50, pitch: getPitchRad(tiltPreset) });
+  const camTargetRef = useRef({ tx: 0, tz: 0, dist: 50, pitch: getPitchRad(tiltPreset) });
+
+  const sceneCtxRef = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     renderer: THREE.WebGLRenderer;
-    boardGroup: THREE.Group;
+    staticWorldGroup: THREE.Group;
+    tileBuildingsGroup: THREE.Group;
+    highlightRingGroup: THREE.Group;
+    boss3DGroup: THREE.Group;
+    tileBuildingMap: Map<string, { group: THREE.Group; sig: string }>;
+    highlightRingMap: Map<string, THREE.Mesh>;
     tileHitMeshes: THREE.Mesh[];
+    spinners: THREE.Object3D[];
+    markSpinners: THREE.Object3D[];
+    bossSpinners: THREE.Object3D[];
+    clouds: { mesh: THREE.Object3D; speed: number; minX: number; maxX: number }[];
+    oceanGeo: THREE.PlaneGeometry | null;
+    oceanBaseY: Float32Array | null;
+    bossSig: string;
   } | null>(null);
 
-  // Projected overlay DOM refs (updated directly in rAF)
   const tileElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const areaElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const playerElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -299,41 +513,59 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   const popupElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const stateRef = useRef(state);
   stateRef.current = state;
-  const worldDimRef = useRef({ W, H });
-  worldDimRef.current = { W, H };
+  const worldDimRef = useRef({ W, H, worldW, worldH });
+  worldDimRef.current = { W, H, worldW, worldH };
 
   const computeFitDistance = () => {
     const el = hostRef.current;
     const cw = el?.clientWidth || 1000;
     const ch = el?.clientHeight || 680;
     const aspect = cw / Math.max(1, ch);
-    const neededSpan = Math.max(worldW / Math.max(0.7, aspect), worldH) * 0.92;
-    return Math.max(26, Math.min(82, neededSpan));
+    const neededSpan = Math.max(worldW / Math.max(0.7, aspect), worldH) * 0.94;
+    return Math.max(28, Math.min(82, neededSpan));
   };
 
-  // Sync tilt preset
   useEffect(() => {
     camTargetRef.current.pitch = getPitchRad(tiltPreset);
   }, [tiltPreset]);
 
-  // Auto-follow human turn movement or fit board
+  // カメラモード反応：「FOLLOW」は人間もCPUも手番を自動追従、「OVERVIEW」は全体固定優先、「FREE」は位置保持
   useEffect(() => {
-    if (!autoFollow) {
+    if (cameraMode === 'OVERVIEW') {
       camTargetRef.current.tx = 0;
       camTargetRef.current.tz = 0;
       camTargetRef.current.dist = computeFitDistance();
       return;
     }
-    if (!currentPlayer || currentPlayer.isCpu) return;
-    const t = state.tiles[currentPlayer.positionTileId];
-    if (!t) return;
-    const [wx, wz] = boardToWorld(t.x, t.y, W, H);
+    if (cameraMode === 'FOLLOW' && currentPlayer) {
+      const t = state.tiles[currentPlayer.positionTileId];
+      if (!t) return;
+      const [wx, wz] = boardToWorld(t.x, t.y, W, H);
+      camTargetRef.current.tx = wx;
+      camTargetRef.current.tz = wz;
+      camTargetRef.current.dist = isLargeMap ? 32 : 28;
+    }
+  }, [
+    cameraMode,
+    currentPlayer?.id,
+    currentPlayer?.positionTileId,
+    W,
+    H,
+    isLargeMap,
+  ]);
+
+  // ミニマップクリックによる指定座標ジャンプ
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const [wx, wz] = boardToWorld(jumpTarget.x, jumpTarget.y, W, H);
     camTargetRef.current.tx = wx;
     camTargetRef.current.tz = wz;
-    camTargetRef.current.dist = isLargeMap ? 33 : 29;
-  }, [autoFollow, currentPlayer?.id, currentPlayer?.isCpu, currentPlayer?.positionTileId, W, H, isLargeMap]);
+    if (camTargetRef.current.dist > 46) {
+      camTargetRef.current.dist = isLargeMap ? 34 : 30;
+    }
+  }, [jumpTarget, W, H, isLargeMap]);
 
-  // External camera button commands
+  // ズーム+/-や全体ボタンなどの明示コマンド
   useEffect(() => {
     if (!cameraCommand) return;
     if (cameraCommand.kind === 'FIT') {
@@ -346,7 +578,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const [wx, wz] = boardToWorld(t.x, t.y, W, H);
         camTargetRef.current.tx = wx;
         camTargetRef.current.tz = wz;
-        camTargetRef.current.dist = isLargeMap ? 33 : 29;
+        camTargetRef.current.dist = isLargeMap ? 32 : 28;
       }
     } else if (cameraCommand.kind === 'ZOOM_IN') {
       camTargetRef.current.dist = Math.max(18, camTargetRef.current.dist * 0.82);
@@ -355,7 +587,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     }
   }, [cameraCommand]);
 
-  // Initialize Three.js WebGLRenderer & animation/projection loop once
+  // Three.js WebGLRenderer ＆ 60fpsアニメーション・投影ループ（マウント時1回のみ初期化）
   useEffect(() => {
     const container = hostRef.current;
     const canvas = canvasRef.current;
@@ -383,50 +615,64 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.1;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x091122);
-    scene.fog = new THREE.FogExp2(0x091122, 0.0055);
+    scene.background = new THREE.Color(0x0b1630);
+    scene.fog = new THREE.FogExp2(0x0b1630, 0.0042);
 
     const cw = Math.max(1, container.clientWidth);
     const ch = Math.max(1, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(42, cw / ch, 0.5, 260);
+    const camera = new THREE.PerspectiveCamera(42, cw / ch, 2.0, 260);
     renderer.setSize(cw, ch, false);
 
-    // Studio Lighting (DQ diorama warm key + cool fill)
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.15);
+    // HD-2D ジオラマ風ライティング
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.25);
     scene.add(hemi);
 
-    const dir = new THREE.DirectionalLight(0xfff4d6, 1.65);
-    dir.position.set(24, 48, 28);
-    dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
-    dir.shadow.camera.near = 5;
-    dir.shadow.camera.far = 140;
-    dir.shadow.camera.left = -45;
-    dir.shadow.camera.right = 45;
-    dir.shadow.camera.top = 45;
-    dir.shadow.camera.bottom = -45;
-    dir.shadow.bias = -0.0005;
-    scene.add(dir);
+    const sun = new THREE.DirectionalLight(0xfff6dd, 1.75);
+    sun.position.set(26, 52, 30);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 6;
+    sun.shadow.camera.far = 150;
+    sun.shadow.camera.left = -48;
+    sun.shadow.camera.right = 48;
+    sun.shadow.camera.top = 48;
+    sun.shadow.camera.bottom = -48;
+    sun.shadow.bias = -0.0008;
+    scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x60a5fa, 0.55);
-    rim.position.set(-28, 20, -24);
-    scene.add(rim);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
+    rimLight.position.set(-30, 22, -26);
+    scene.add(rimLight);
 
-    const boardGroup = new THREE.Group();
-    scene.add(boardGroup);
+    const staticWorldGroup = new THREE.Group();
+    const tileBuildingsGroup = new THREE.Group();
+    const highlightRingGroup = new THREE.Group();
+    const boss3DGroup = new THREE.Group();
+    scene.add(staticWorldGroup, tileBuildingsGroup, highlightRingGroup, boss3DGroup);
 
-    threeObjectsRef.current = {
+    sceneCtxRef.current = {
       scene,
       camera,
       renderer,
-      boardGroup,
+      staticWorldGroup,
+      tileBuildingsGroup,
+      highlightRingGroup,
+      boss3DGroup,
+      tileBuildingMap: new Map(),
+      highlightRingMap: new Map(),
       tileHitMeshes: [],
+      spinners: [],
+      markSpinners: [],
+      bossSpinners: [],
+      clouds: [],
+      oceanGeo: null,
+      oceanBaseY: null,
+      bossSig: '',
     };
 
-    // Init fit distance on mount
     const fitD = computeFitDistance();
     camCurrentRef.current.dist = fitD;
     camTargetRef.current.dist = fitD;
@@ -444,14 +690,19 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     const projVec = new THREE.Vector3();
     const tmpVec = new THREE.Vector3();
     let rafId = 0;
+    let timeSec = 0;
 
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
+      timeSec += 0.016;
+      const ctx = sceneCtxRef.current;
+      if (!ctx) return;
+
       const cur = camCurrentRef.current;
       const tgt = camTargetRef.current;
-      cur.tx += (tgt.tx - cur.tx) * 0.16;
-      cur.tz += (tgt.tz - cur.tz) * 0.16;
-      cur.dist += (tgt.dist - cur.dist) * 0.16;
+      cur.tx += (tgt.tx - cur.tx) * 0.14;
+      cur.tz += (tgt.tz - cur.tz) * 0.14;
+      cur.dist += (tgt.dist - cur.dist) * 0.14;
       cur.pitch += (tgt.pitch - cur.pitch) * 0.14;
 
       const camY = cur.dist * Math.sin(cur.pitch);
@@ -460,13 +711,56 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       camera.lookAt(cur.tx, 0.4, cur.tz);
       camera.updateMatrixWorld();
 
+      // 60fps環境アニメ（海波・雲・王冠・トランプマーク・ボス魔法陣）
+      for (const s of ctx.spinners) {
+        s.rotation.y += 0.02;
+      }
+      ctx.markSpinners.forEach((m, idx) => {
+        m.rotation.y += 0.018;
+        m.position.y = 1.48 + Math.sin(timeSec * 2.4 + idx * 1.1) * 0.14;
+      });
+      ctx.bossSpinners.forEach((b, idx) => {
+        b.rotation.z += idx % 2 === 0 ? 0.015 : -0.022;
+      });
+      for (const c of ctx.clouds) {
+        c.mesh.position.x += c.speed;
+        if (c.mesh.position.x > c.maxX) c.mesh.position.x = c.minX;
+      }
+      if (ctx.oceanGeo && ctx.oceanBaseY) {
+        const posAttr = ctx.oceanGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < posAttr.count; i++) {
+          const ox = posAttr.getX(i);
+          const oz = posAttr.getY(i);
+          posAttr.setZ(i, ctx.oceanBaseY[i] + Math.sin(ox * 0.18 + timeSec * 1.6) * 0.16 + Math.cos(oz * 0.22 + timeSec * 1.3) * 0.14);
+        }
+        posAttr.needsUpdate = true;
+      }
+
       renderer.render(scene, camera);
 
-      // Project 2D billboard sprites & readable high-contrast badges onto viewport
+      // 2Dビルボードスプライト・ラベル投影（DOMスタイル直接更新でReact再レンダーゼロ）
       const vw = container.clientWidth;
       const vh = container.clientHeight;
       const st = stateRef.current;
       const dim = worldDimRef.current;
+
+      // ミニマップ用カメラ視野枠を同期更新
+      if (viewportBoxRef?.current) {
+        const halfHWorld = cur.dist * Math.tan((42 * Math.PI) / 360) * 1.05;
+        const halfWWorld = halfHWorld * (vw / Math.max(1, vh));
+        const cxBoard = cur.tx / WORLD_SCALE + dim.W / 2;
+        const cyBoard = cur.tz / WORLD_SCALE + dim.H / 2;
+        const vwBoard = (halfWWorld * 2) / WORLD_SCALE;
+        const vhBoard = (halfHWorld * 2) / WORLD_SCALE;
+        const leftPct = Math.max(0, Math.min(100, ((cxBoard - vwBoard / 2) / dim.W) * 100));
+        const topPct = Math.max(0, Math.min(100, ((cyBoard - vhBoard / 2) / dim.H) * 100));
+        const wPct = Math.max(8, Math.min(100, (vwBoard / dim.W) * 100));
+        const hPct = Math.max(8, Math.min(100, (vhBoard / dim.H) * 100));
+        viewportBoxRef.current.style.left = `${leftPct.toFixed(1)}%`;
+        viewportBoxRef.current.style.top = `${topPct.toFixed(1)}%`;
+        viewportBoxRef.current.style.width = `${wPct.toFixed(1)}%`;
+        viewportBoxRef.current.style.height = `${hPct.toFixed(1)}%`;
+      }
 
       const projectPoint = (wx: number, wy: number, wz: number) => {
         tmpVec.set(wx, wy, wz);
@@ -474,8 +768,14 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const sx = (projVec.x * 0.5 + 0.5) * vw;
         const sy = (-projVec.y * 0.5 + 0.5) * vh;
         const camDist = camera.position.distanceTo(tmpVec);
-        const sc = Math.max(0.6, Math.min(1.25, 36 / Math.max(12, camDist)));
-        const visible = projVec.z >= -1 && projVec.z <= 1 && sx > -140 && sx < vw + 140 && sy > -140 && sy < vh + 140;
+        const sc = Math.max(0.62, Math.min(1.22, 36 / Math.max(12, camDist)));
+        const visible =
+          projVec.z >= -1 &&
+          projVec.z <= 1 &&
+          sx > -140 &&
+          sx < vw + 140 &&
+          sy > -140 &&
+          sy < vh + 140;
         return { sx, sy, sc, visible };
       };
 
@@ -485,7 +785,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const area = st.areas[aid];
         if (!area) continue;
         const [wx, wz] = boardToWorld(area.labelX, area.labelY, dim.W, dim.H);
-        const { sx, sy, sc, visible } = projectPoint(wx, 0.28, wz);
+        const { sx, sy, sc, visible } = projectPoint(wx, 0.3, wz);
         if (!visible) {
           el.style.opacity = '0';
         } else {
@@ -500,7 +800,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const t = st.tiles[tid];
         if (!t) continue;
         const [wx, wz] = boardToWorld(t.x, t.y, dim.W, dim.H);
-        const { sx, sy, sc, visible } = projectPoint(wx, 0.55, wz);
+        const yOffset = t.type === 'MARK' ? 0.85 : 0.6;
+        const { sx, sy, sc, visible } = projectPoint(wx, yOffset, wz);
         if (!visible) {
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
@@ -530,12 +831,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const offsetWorldX = sibs.length === 1 ? 0 : (sibIdx - (sibs.length - 1) / 2) * 1.45;
         const offsetWorldZ = sibs.length > 2 && sibIdx % 2 === 1 ? 0.65 : 0;
         const [wx, wz] = boardToWorld(t.x, t.y, dim.W, dim.H);
-        const { sx, sy, sc, visible } = projectPoint(wx + offsetWorldX, 1.35, wz + offsetWorldZ);
+        const { sx, sy, sc, visible } = projectPoint(wx + offsetWorldX, 1.4, wz + offsetWorldZ);
         if (!visible) {
           el.style.opacity = '0';
         } else {
           el.style.opacity = '1';
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -75%) scale(${Math.max(0.75, sc).toFixed(3)})`;
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -75%) scale(${Math.max(0.76, sc).toFixed(3)})`;
         }
       }
 
@@ -551,7 +852,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           const dx = nx - cx;
           const dz = nz - cz;
           const len = Math.max(0.1, Math.hypot(dx, dz));
-          const { sx, sy, sc, visible } = projectPoint(cx + (dx / len) * 2.8, 1.15, cz + (dz / len) * 2.8);
+          const { sx, sy, sc, visible } = projectPoint(cx + (dx / len) * 2.8, 1.2, cz + (dz / len) * 2.8);
           if (!visible) {
             el.style.opacity = '0';
           } else {
@@ -568,7 +869,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const t = st.tiles[tid];
         if (!t) continue;
         const [wx, wz] = boardToWorld(t.x, t.y, dim.W, dim.H);
-        const { sx, sy, visible } = projectPoint(wx, 2.75, wz);
+        const { sx, sy, visible } = projectPoint(wx, 2.85, wz);
         if (visible) {
           el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
         }
@@ -580,78 +881,150 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       window.cancelAnimationFrame(rafId);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       ro.disconnect();
+      disposeGroupHierarchy(staticWorldGroup);
+      disposeGroupHierarchy(tileBuildingsGroup);
+      disposeGroupHierarchy(highlightRingGroup);
+      disposeGroupHierarchy(boss3DGroup);
       renderer.dispose();
-      threeObjectsRef.current = null;
+      sceneCtxRef.current = null;
     };
   }, []);
 
-  // Rebuild 3D board diorama geometry whenever tiles/owners/boss/highlights change
+  // 1. 静的ワールド構築（マップID・盤面サイズ変更時のみ実行 → ゼロちらつき）
   useEffect(() => {
-    const ctx = threeObjectsRef.current;
+    const ctx = sceneCtxRef.current;
     if (!ctx) return;
-    const { boardGroup } = ctx;
 
-    // Clean up old meshes cleanly
-    while (boardGroup.children.length > 0) {
-      const child = boardGroup.children[0];
-      boardGroup.remove(child);
-      child.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        if (mesh.material) {
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          mats.forEach((m) => m.dispose());
-        }
-      });
-    }
+    disposeGroupHierarchy(ctx.staticWorldGroup);
+    disposeGroupHierarchy(ctx.tileBuildingsGroup);
+    disposeGroupHierarchy(ctx.highlightRingGroup);
+    ctx.tileBuildingMap.clear();
+    ctx.highlightRingMap.clear();
     ctx.tileHitMeshes = [];
+    ctx.spinners = [];
+    ctx.markSpinners = [];
+    ctx.clouds = [];
+    ctx.oceanGeo = null;
+    ctx.oceanBaseY = null;
 
-    // 1. Thick tabletop diorama base + map background plane
-    const baseBox = new THREE.Mesh(
-      new THREE.BoxGeometry(worldW + 4.5, 2.2, worldH + 4.5),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75, metalness: 0.25 }),
+    const g = ctx.staticWorldGroup;
+
+    // A) 周囲の揺らぐファンタジー大海
+    const oceanGeo = new THREE.PlaneGeometry(worldW * 3.1, worldH * 3.1, 30, 22);
+    const posAttr = oceanGeo.attributes.position as THREE.BufferAttribute;
+    const baseY = new Float32Array(posAttr.count);
+    for (let i = 0; i < posAttr.count; i++) baseY[i] = posAttr.getZ(i);
+    ctx.oceanGeo = oceanGeo;
+    ctx.oceanBaseY = baseY;
+
+    const ocean = new THREE.Mesh(
+      oceanGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0x0e4f78,
+        roughness: 0.25,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.88,
+      }),
     );
-    baseBox.position.y = -1.14;
-    baseBox.receiveShadow = true;
-    boardGroup.add(baseBox);
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.y = -1.65;
+    g.add(ocean);
 
-    const trimBox = new THREE.Mesh(
-      new THREE.BoxGeometry(worldW + 5.1, 0.32, worldH + 5.1),
-      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.35, metalness: 0.72 }),
+    // B) 多層クリフ島土台（深層岩盤 ＋ 苔縁 ＋ 金装飾リム）
+    const rockBase = new THREE.Mesh(
+      new THREE.BoxGeometry(worldW + 4.8, 2.4, worldH + 4.8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.15 }),
     );
-    trimBox.position.y = -0.18;
-    boardGroup.add(trimBox);
+    rockBase.position.y = -1.24;
+    rockBase.receiveShadow = true;
 
+    const mossDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(worldW + 2.2, 0.32, worldH + 2.2),
+      new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.85, metalness: 0.05 }),
+    );
+    mossDeck.position.y = -0.17;
+    mossDeck.receiveShadow = true;
+
+    const goldTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(worldW + 5.2, 0.36, worldH + 5.2),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.32, metalness: 0.75 }),
+    );
+    goldTrim.position.y = -0.22;
+    g.add(rockBase, mossDeck, goldTrim);
+
+    // C) キャッシュ済みマップ背景プレーン
     const groundMat = new THREE.MeshStandardMaterial({
       color: 0x1e3a2f,
       roughness: 0.9,
-      metalness: 0.05,
+      metalness: 0.04,
     });
-    const texLoader = new THREE.TextureLoader();
     const mapUrl = `${import.meta.env.BASE_URL}assets/maps/${state.mapId}.jpg`;
-    texLoader.load(
-      mapUrl,
-      (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        groundMat.map = tex;
-        groundMat.color.setHex(0xffffff);
-        groundMat.needsUpdate = true;
-      },
-      undefined,
-      () => {
-        // fallback green slate tint already active
-      },
-    );
+    const cachedTex = mapTextureCache.get(state.mapId);
+    if (cachedTex) {
+      groundMat.map = cachedTex;
+      groundMat.color.setHex(0xffffff);
+      groundMat.needsUpdate = true;
+    } else {
+      sharedTexLoader.load(
+        mapUrl,
+        (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          mapTextureCache.set(state.mapId, tex);
+          groundMat.map = tex;
+          groundMat.color.setHex(0xffffff);
+          groundMat.needsUpdate = true;
+        },
+        undefined,
+        () => {},
+      );
+    }
     const groundPlane = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldH), groundMat);
     groundPlane.rotation.x = -Math.PI / 2;
-    groundPlane.position.y = 0.01;
+    groundPlane.position.y = 0.02;
     groundPlane.receiveShadow = true;
-    boardGroup.add(groundPlane);
+    g.add(groundPlane);
 
-    // 2. 3D stone roads between adjacent tiles
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
-    const roadBorderMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 });
+    // D) 流れる雲（遠景）
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.95,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const rngCloud = seededRand(901 + state.tileOrder.length * 13);
+    for (let i = 0; i < 8; i++) {
+      const cGroup = new THREE.Group();
+      const puff1 = new THREE.Mesh(new THREE.SphereGeometry(1.6 + rngCloud() * 0.9, 8, 6), cloudMat);
+      const puff2 = new THREE.Mesh(new THREE.SphereGeometry(1.2 + rngCloud() * 0.6, 8, 6), cloudMat);
+      puff2.position.set(1.4, -0.2, 0.3);
+      const puff3 = new THREE.Mesh(new THREE.SphereGeometry(1.1 + rngCloud() * 0.5, 8, 6), cloudMat);
+      puff3.position.set(-1.3, -0.25, -0.2);
+      cGroup.add(puff1, puff2, puff3);
+      cGroup.scale.set(1.5, 0.55, 1.1);
+      const minX = -worldW * 0.85;
+      const maxX = worldW * 0.85;
+      cGroup.position.set(
+        minX + rngCloud() * (maxX - minX),
+        9.5 + rngCloud() * 4.5,
+        -worldH * 0.7 + rngCloud() * worldH * 1.4,
+      );
+      g.add(cGroup);
+      ctx.clouds.push({ mesh: cGroup, speed: 0.015 + rngCloud() * 0.02, minX, maxX });
+    }
+
+    // E) 3D石畳街道 ＋ 縁石 ＋ 暖色街灯
+    const roadTopMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78 });
+    const roadCurbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
+    const lampBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.95,
+    });
+
+    const roadSegments: { x1: number; z1: number; x2: number; z2: number }[] = [];
     for (const id of state.tileOrder) {
       const t = state.tiles[id];
       const [x1, z1] = boardToWorld(t.x, t.y, W, H);
@@ -660,27 +1033,94 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const n = state.tiles[nid];
         if (!n) continue;
         const [x2, z2] = boardToWorld(n.x, n.y, W, H);
+        roadSegments.push({ x1, z1, x2, z2 });
+
         const len = Math.hypot(x2 - x1, z2 - z1);
         const angle = Math.atan2(x2 - x1, z2 - z1);
-
-        const roadRim = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.1, len), roadBorderMat);
-        roadRim.position.set((x1 + x2) / 2, 0.06, (z1 + z2) / 2);
-        roadRim.rotation.y = angle;
-        const roadTop = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.12, len), roadMat);
-        roadTop.position.set((x1 + x2) / 2, 0.08, (z1 + z2) / 2);
-        roadTop.rotation.y = angle;
-        roadTop.receiveShadow = true;
-        boardGroup.add(roadRim, roadTop);
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.08, len), roadCurbMat);
+        curb.position.set((x1 + x2) / 2, 0.06, (z1 + z2) / 2);
+        curb.rotation.y = angle;
+        const top = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, len), roadTopMat);
+        top.position.set((x1 + x2) / 2, 0.095, (z1 + z2) / 2);
+        top.rotation.y = angle;
+        top.receiveShadow = true;
+        g.add(curb, top);
       }
     }
 
-    // 3. Warp Portal glowing energy arcs
+    // F) 安全距離を保った3D木々・岩・街灯プロップ配置
+    const rngProp = seededRand(state.mapId.split('').reduce((s, c) => s + c.charCodeAt(0) * 37, 7));
+    const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+    const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 });
+    const leafLightMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.75 });
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.55,
+      roughness: 0.2,
+    });
+
+    const tileWorlds = state.tileOrder.map((tid) => {
+      const [wx, wz] = boardToWorld(state.tiles[tid].x, state.tiles[tid].y, W, H);
+      return { wx, wz };
+    });
+
+    const isSafeSpot = (px: number, pz: number, minDist: number) => {
+      for (const tw of tileWorlds) {
+        if (Math.hypot(px - tw.wx, pz - tw.wz) < minDist) return false;
+      }
+      for (const seg of roadSegments) {
+        const vx = seg.x2 - seg.x1;
+        const vz = seg.z2 - seg.z1;
+        const l2 = vx * vx + vz * vz || 1;
+        const t = Math.max(0, Math.min(1, ((px - seg.x1) * vx + (pz - seg.z1) * vz) / l2));
+        const projX = seg.x1 + t * vx;
+        const projZ = seg.z1 + t * vz;
+        if (Math.hypot(px - projX, pz - projZ) < 2.2) return false;
+      }
+      return true;
+    };
+
+    let placedTrees = 0;
+    let placedLamps = 0;
+    for (let attempt = 0; attempt < 260 && placedTrees < 42; attempt++) {
+      const px = (rngProp() - 0.5) * (worldW - 2.4);
+      const pz = (rngProp() - 0.5) * (worldH - 2.4);
+      if (!isSafeSpot(px, pz, 3.6)) continue;
+
+      if (placedLamps < 10 && attempt % 7 === 0) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 1.35, 6), lampPostMat);
+        post.position.set(px, 0.68, pz);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), lampBulbMat);
+        bulb.position.set(px, 1.42, pz);
+        g.add(post, bulb);
+        placedLamps += 1;
+      } else if (rngProp() < 0.14) {
+        const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.42 + rngProp() * 0.25, 0), crystalMat);
+        cr.scale.set(0.7, 1.45, 0.7);
+        cr.position.set(px, 0.45, pz);
+        g.add(cr);
+      } else {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.7, 6), treeTrunkMat);
+        trunk.position.set(px, 0.36, pz);
+        const sc = 0.8 + rngProp() * 0.55;
+        const cone1 = new THREE.Mesh(new THREE.ConeGeometry(0.72 * sc, 1.15 * sc, 7), leafDarkMat);
+        cone1.position.set(px, 0.92 * sc, pz);
+        cone1.castShadow = true;
+        const cone2 = new THREE.Mesh(new THREE.ConeGeometry(0.52 * sc, 0.88 * sc, 7), leafLightMat);
+        cone2.position.set(px, 1.48 * sc, pz);
+        cone2.castShadow = true;
+        g.add(trunk, cone1, cone2);
+        placedTrees += 1;
+      }
+    }
+
+    // G) ワープ光の弧
     const seenWarps = new Set<string>();
     for (const id of state.tileOrder) {
       const t = state.tiles[id];
-      if (t.type !== 'WARP' || !t.warpTargetId) continue;
+      if (t.type !== 'WARP' || !t.warpTargetId || !state.tiles[t.warpTargetId]) continue;
       const target = state.tiles[t.warpTargetId];
-      if (!target) continue;
       const pairKey = [t.id, target.id].sort().join('_');
       if (seenWarps.has(pairKey)) continue;
       seenWarps.add(pairKey);
@@ -691,70 +1131,299 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       const midZ = (z1 + z2) / 2;
       const span = Math.hypot(x2 - x1, z2 - z1);
       const curve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(x1, 0.6, z1),
-        new THREE.Vector3(midX, Math.min(9, 2.5 + span * 0.14), midZ),
-        new THREE.Vector3(x2, 0.6, z2),
+        new THREE.Vector3(x1, 0.75, z1),
+        new THREE.Vector3(midX, Math.min(9.5, 2.8 + span * 0.14), midZ),
+        new THREE.Vector3(x2, 0.75, z2),
       );
-      const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.12, 8, false);
       const warpCol = new THREE.Color(t.warpColor ?? '#38bdf8');
-      const tubeMat = new THREE.MeshStandardMaterial({
-        color: warpCol,
-        emissive: warpCol,
-        emissiveIntensity: 0.55,
-        transparent: true,
-        opacity: 0.72,
-      });
-      boardGroup.add(new THREE.Mesh(tubeGeo, tubeMat));
+      const arc = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 26, 0.11, 8, false),
+        new THREE.MeshStandardMaterial({
+          color: warpCol,
+          emissive: warpCol,
+          emissiveIntensity: 0.65,
+          transparent: true,
+          opacity: 0.78,
+        }),
+      );
+      g.add(arc);
     }
 
-    // 4. 3D Tile Pedestals + Shops + Landmark Structures
+    // H) 全マスの静的石台座 ＋ 事前確保ハイライトリングプール ＋ 当たり判定プレート
     const pw = tileSize.w * WORLD_SCALE * 0.92;
     const ph = tileSize.h * WORLD_SCALE * 0.92;
     const pedestalBaseMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.7,
-      metalness: 0.2,
+      metalness: 0.22,
     });
+    const hitInvisibleMat = new THREE.MeshBasicMaterial({ visible: false });
 
     for (const tid of state.tileOrder) {
       const tile = state.tiles[tid];
       const [wx, wz] = boardToWorld(tile.x, tile.y, W, H);
+
+      const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.34, ph), pedestalBaseMat);
+      baseMesh.position.set(wx, 0.29, wz);
+      baseMesh.castShadow = true;
+      baseMesh.receiveShadow = true;
+      g.add(baseMesh);
+
+      const hitMesh = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.5, ph), hitInvisibleMat);
+      hitMesh.position.set(wx, 0.48, wz);
+      hitMesh.userData = { tileId: tile.id };
+      ctx.tileHitMeshes.push(hitMesh);
+      g.add(hitMesh);
+
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(Math.max(pw, ph) * 0.54, Math.max(pw, ph) * 0.68, 28),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(wx, 0.6, wz);
+      ring.visible = false;
+      ctx.highlightRingGroup.add(ring);
+      ctx.highlightRingMap.set(tid, ring);
+
+      // MARK タイルは静的構築時に3Dトランプ造形を配置（所有者不変のため再構築不要！）
+      if (tile.type === 'MARK' && tile.mark) {
+        const { root: suitRoot, spinner: suitSpinner } = createSuitMark3D(tile.mark);
+        suitRoot.position.set(wx, 0.52, wz);
+        g.add(suitRoot);
+        ctx.markSpinners.push(suitSpinner);
+      }
+    }
+  }, [state.mapId, state.tileOrder.length, W, H, worldW, worldH, tileSize.w, tileSize.h]);
+
+  // 2. マス建物・色キャップの差分更新（変化があったマスだけ再構築 → 歩行・他操作で無関係タイルは一切触らない）
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+
+    const pw = tileSize.w * WORLD_SCALE * 0.92;
+    const ph = tileSize.h * WORLD_SCALE * 0.92;
+
+    for (const tid of state.tileOrder) {
+      const tile = state.tiles[tid];
       const owner = tile.ownerId ? state.players.find((p) => p.id === tile.ownerId) : null;
       const area = tile.areaId ? state.areas[tile.areaId] : null;
       const topHex = getTileBaseHex(tile, owner?.color, area?.color);
+      const shopPrice = tile.shopValue ?? tile.basePrice ?? 250;
+      const tier =
+        tile.type === 'SHOP' ? getShopBuildingTier(owner?.id, shopPrice, tile.basePrice ?? 250) : 0;
+      const sig = `${owner?.id ?? ''}|${topHex}|${tier}|${tile.facilityType ?? ''}|${(tile.cursedTurns ?? 0) > 0}|${tile.raidedMonsterTier ?? 0}`;
 
+      const prev = ctx.tileBuildingMap.get(tid);
+      if (prev && prev.sig === sig) continue;
+
+      if (prev) {
+        ctx.tileBuildingsGroup.remove(prev.group);
+        disposeGroupHierarchy(prev.group);
+      }
+
+      const [wx, wz] = boardToWorld(tile.x, tile.y, W, H);
+      const tg = new THREE.Group();
+      tg.position.set(wx, 0, wz);
+
+      // 色付き天板キャップ
+      const capMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(pw * 0.9, 0.14, ph * 0.9),
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color(topHex),
+          roughness: 0.5,
+          metalness: 0.12,
+        }),
+      );
+      capMesh.position.y = 0.49;
+      capMesh.receiveShadow = true;
+      tg.add(capMesh);
+
+      if (tile.type === 'SHOP') {
+        const { group: house, spinners } = buildShopStructure(tier, owner?.color ?? '#92400e');
+        house.position.set(0, 0.56, -ph * 0.1);
+        house.scale.setScalar(0.86);
+        tg.add(house);
+        spinners.forEach((s) => ctx.spinners.push(s));
+
+        // 所有者がいる店舗には所有者カラーの大型3Dフラッグ＆発光フレームを添えて一目で誰の物件か判別可能に
+        if (owner) {
+          const ownerCol = new THREE.Color(owner.color);
+          const ownerFrame = new THREE.Mesh(
+            new THREE.BoxGeometry(pw * 0.98, 0.08, ph * 0.98),
+            new THREE.MeshStandardMaterial({
+              color: ownerCol,
+              emissive: ownerCol,
+              emissiveIntensity: 0.4,
+              roughness: 0.3,
+            }),
+          );
+          ownerFrame.position.y = 0.55;
+          const pole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.06, 2.5 + tier * 0.25, 6),
+            new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8, roughness: 0.2 }),
+          );
+          pole.position.set(pw * 0.34, 1.7 + tier * 0.12, -ph * 0.3);
+          const flag = new THREE.Mesh(
+            new THREE.BoxGeometry(1.15, 0.65, 0.08),
+            new THREE.MeshStandardMaterial({
+              color: ownerCol,
+              emissive: ownerCol,
+              emissiveIntensity: 0.35,
+              roughness: 0.35,
+            }),
+          );
+          flag.position.set(pw * 0.34 + 0.58, 2.58 + tier * 0.22, -ph * 0.3);
+          tg.add(ownerFrame, pole, flag);
+        }
+      } else if (tile.type === 'BANK') {
+        const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+        const goldMat = new THREE.MeshStandardMaterial({
+          color: 0xfacc15,
+          emissive: 0x854d0e,
+          emissiveIntensity: 0.25,
+          roughness: 0.22,
+          metalness: 0.85,
+        });
+        const steps = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.24, 2.25), marbleMat);
+        steps.position.y = 0.68;
+        const temple = new THREE.Mesh(new THREE.BoxGeometry(2.45, 1.32, 1.85), marbleMat);
+        temple.position.y = 1.44;
+        temple.castShadow = true;
+        const dome = new THREE.Mesh(
+          new THREE.SphereGeometry(0.98, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+          goldMat,
+        );
+        dome.position.y = 2.1;
+        dome.castShadow = true;
+        const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.12, 16), goldMat);
+        coin.rotation.x = Math.PI / 2;
+        coin.position.y = 3.5;
+        ctx.spinners.push(coin);
+        tg.add(steps, temple, dome, coin);
+      } else if (tile.type === 'CASINO') {
+        const tower = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.85, 1.2, 1.85, 6),
+          new THREE.MeshStandardMaterial({
+            color: 0xc026d3,
+            emissive: 0x701a75,
+            emissiveIntensity: 0.42,
+            roughness: 0.3,
+          }),
+        );
+        tower.position.y = 1.48;
+        tower.castShadow = true;
+        const star = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.58, 0),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.78, roughness: 0.18 }),
+        );
+        star.position.y = 2.75;
+        ctx.spinners.push(star);
+        tg.add(tower, star);
+      } else if (tile.type === 'TREASURE') {
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(1.35, 0.82, 0.95),
+          new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.45 }),
+        );
+        box.position.y = 0.96;
+        box.castShadow = true;
+        const lid = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.48, 0.48, 1.35, 10, 1, false, 0, Math.PI),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.75, roughness: 0.25 }),
+        );
+        lid.rotation.z = Math.PI / 2;
+        lid.position.y = 1.37;
+        tg.add(box, lid);
+      } else if (tile.type === 'WARP') {
+        const gateCol = new THREE.Color(tile.warpColor ?? '#38bdf8');
+        const torus = new THREE.Mesh(
+          new THREE.TorusGeometry(1.02, 0.17, 10, 24),
+          new THREE.MeshStandardMaterial({
+            color: gateCol,
+            emissive: gateCol,
+            emissiveIntensity: 0.55,
+          }),
+        );
+        torus.position.set(0, 1.45, -0.3);
+        ctx.spinners.push(torus);
+        tg.add(torus);
+      } else if (tile.type === 'HOLIDAY') {
+        const trunk = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.18, 1.65, 6),
+          new THREE.MeshStandardMaterial({ color: 0x92400e }),
+        );
+        trunk.position.set(0.55, 1.38, -0.3);
+        const frond = new THREE.Mesh(
+          new THREE.ConeGeometry(0.95, 0.55, 6),
+          new THREE.MeshStandardMaterial({ color: 0x22c55e }),
+        );
+        frond.position.set(0.55, 2.25, -0.3);
+        const parasol = new THREE.Mesh(
+          new THREE.ConeGeometry(0.95, 0.42, 8),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8 }),
+        );
+        parasol.position.set(-0.4, 1.55, 0.15);
+        tg.add(trunk, frond, parasol);
+      } else if (tile.type === 'VACANT' && owner && tile.facilityType) {
+        const facColor =
+          tile.facilityType === 'ARCANE_TOWER'
+            ? 0x7c3aed
+            : tile.facilityType === 'GUILD_BRANCH'
+              ? 0xd97706
+              : 0x475569;
+        const tower = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.62, 0.92, 1.95, 8),
+          new THREE.MeshStandardMaterial({ color: facColor, roughness: 0.45 }),
+        );
+        tower.position.y = 1.48;
+        tower.castShadow = true;
+        const ownerCol = new THREE.Color(owner.color);
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.05, 0.06, 2.4, 6),
+          new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8 }),
+        );
+        pole.position.set(pw * 0.32, 1.65, -ph * 0.28);
+        const flag = new THREE.Mesh(
+          new THREE.BoxGeometry(1.05, 0.58, 0.08),
+          new THREE.MeshStandardMaterial({ color: ownerCol, emissive: ownerCol, emissiveIntensity: 0.35 }),
+        );
+        flag.position.set(pw * 0.32 + 0.52, 2.45, -ph * 0.28);
+        tg.add(tower, pole, flag);
+      }
+
+      if ((tile.cursedTurns ?? 0) > 0) {
+        const curseRing = new THREE.Mesh(
+          new THREE.TorusGeometry(1.45, 0.08, 8, 20),
+          new THREE.MeshStandardMaterial({ color: 0xa855f7, emissive: 0x9333ea, emissiveIntensity: 0.8 }),
+        );
+        curseRing.rotation.x = Math.PI / 2;
+        curseRing.position.y = 0.72;
+        tg.add(curseRing);
+      }
+
+      ctx.tileBuildingsGroup.add(tg);
+      ctx.tileBuildingMap.set(tid, { group: tg, sig });
+    }
+  }, [state.tileOrder, state.tiles, state.players, state.areas, W, H, tileSize.w, tileSize.h]);
+
+  // 3. ハイライトリングのO(1)高速切替（再生成ゼロ！）
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+
+    for (const tid of state.tileOrder) {
+      const ring = ctx.highlightRingMap.get(tid);
+      if (!ring) continue;
+      const tile = state.tiles[tid];
       const isAreaLit = Boolean(highlightedAreaId && tile.areaId === highlightedAreaId);
       const isBranchNext = Boolean(
-        canChooseBranch && state.stepMove?.validNextTileIds.includes(tile.id),
+        canChooseBranch && state.stepMove?.validNextTileIds.includes(tid),
       );
-      const isPreviewTarget = previewTargetSet.has(tile.id);
+      const isPreviewTarget = previewTargetSet.has(tid);
       const isTargetCandidate = Boolean(selectingTargetTile);
-      const isBoss = Boolean(state.fieldBoss && state.fieldBoss.tileId === tile.id);
+      const isBoss = Boolean(state.fieldBoss && state.fieldBoss.tileId === tid);
       const isRaided = Boolean(tile.raidedMonsterTier);
 
-      const topColor = new THREE.Color(topHex);
-      const topMat = new THREE.MeshStandardMaterial({
-        color: topColor,
-        roughness: 0.55,
-        metalness: 0.12,
-        emissive: isAreaLit || isBranchNext ? topColor : new THREE.Color(0x000000),
-        emissiveIntensity: isAreaLit ? 0.35 : isBranchNext ? 0.3 : 0,
-      });
-
-      const baseMesh = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.36, ph), pedestalBaseMat);
-      baseMesh.position.set(wx, 0.2, wz);
-      baseMesh.castShadow = true;
-      baseMesh.receiveShadow = true;
-
-      const capMesh = new THREE.Mesh(new THREE.BoxGeometry(pw * 0.92, 0.14, ph * 0.92), topMat);
-      capMesh.position.set(wx, 0.42, wz);
-      capMesh.receiveShadow = true;
-      capMesh.userData = { tileId: tile.id };
-      ctx.tileHitMeshes.push(capMesh);
-      boardGroup.add(baseMesh, capMesh);
-
-      // Highlight aura ring for special states
-      const ringColorHex = isBoss
+      const hex = isBoss
         ? 0xf43f5e
         : isRaided
           ? 0xef4444
@@ -767,109 +1436,68 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 : (tile.cursedTurns ?? 0) > 0
                   ? 0xa855f7
                   : null;
-      if (ringColorHex !== null) {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(Math.max(pw, ph) * 0.52, Math.max(pw, ph) * 0.64, 24),
-          new THREE.MeshBasicMaterial({
-            color: ringColorHex,
-            side: THREE.DoubleSide,
-          }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(wx, 0.52, wz);
-        boardGroup.add(ring);
-      }
 
-      // 3D Miniature Buildings on SHOP / BANK / CASINO / ARMORY / ARCANE_SHOP / VACANT
-      if (tile.type === 'SHOP') {
-        const shopPrice = tile.shopValue ?? tile.basePrice ?? 250;
-        const tier = getShopBuildingTier(owner?.id, shopPrice, tile.basePrice ?? 250);
-        const house = buildShopStructure(tier, owner?.color ?? '#92400e');
-        house.position.set(wx, 0.49, wz - ph * 0.12);
-        house.scale.setScalar(0.86);
-        boardGroup.add(house);
-      } else if (tile.type === 'BANK') {
-        const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
-        const goldDomeMat = new THREE.MeshStandardMaterial({
-          color: 0xfacc15,
-          roughness: 0.25,
-          metalness: 0.8,
-        });
-        const temple = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.35, 1.9), marbleMat);
-        temple.position.set(wx, 1.15, wz);
-        temple.castShadow = true;
-        const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(1.0, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-          goldDomeMat,
-        );
-        dome.position.set(wx, 1.82, wz);
-        dome.castShadow = true;
-        boardGroup.add(temple, dome);
-      } else if (tile.type === 'CASINO') {
-        const casinoTower = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.8, 1.15, 1.8, 6),
-          new THREE.MeshStandardMaterial({
-            color: 0xc026d3,
-            emissive: 0x701a75,
-            emissiveIntensity: 0.35,
-            roughness: 0.35,
-          }),
-        );
-        casinoTower.position.set(wx, 1.38, wz);
-        casinoTower.castShadow = true;
-        const star = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.55, 0),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.2 }),
-        );
-        star.position.set(wx, 2.55, wz);
-        boardGroup.add(casinoTower, star);
-      } else if (tile.type === 'WARP') {
-        const gateCol = new THREE.Color(tile.warpColor ?? '#38bdf8');
-        const torus = new THREE.Mesh(
-          new THREE.TorusGeometry(0.95, 0.16, 8, 20),
-          new THREE.MeshStandardMaterial({
-            color: gateCol,
-            emissive: gateCol,
-            emissiveIntensity: 0.45,
-          }),
-        );
-        torus.position.set(wx, 1.32, wz - 0.3);
-        boardGroup.add(torus);
-      } else if (tile.type === 'VACANT' && tile.ownerId && tile.facilityType) {
-        const facColor =
-          tile.facilityType === 'ARCANE_TOWER'
-            ? 0x7c3aed
-            : tile.facilityType === 'GUILD_BRANCH'
-              ? 0xd97706
-              : 0x475569;
-        const tower = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.6, 0.9, 1.9, 8),
-          new THREE.MeshStandardMaterial({ color: facColor, roughness: 0.45 }),
-        );
-        tower.position.set(wx, 1.4, wz);
-        tower.castShadow = true;
-        boardGroup.add(tower);
+      if (hex !== null) {
+        ring.visible = true;
+        (ring.material as THREE.MeshBasicMaterial).color.setHex(hex);
+      } else {
+        ring.visible = false;
       }
     }
   }, [
-    state.mapId,
     state.tileOrder,
     state.tiles,
-    state.players,
-    state.areas,
     state.fieldBoss,
     highlightedAreaId,
     canChooseBranch,
     state.stepMove,
     previewTargetSet,
     selectingTargetTile,
-    W,
-    H,
-    worldW,
-    worldH,
-    tileSize.w,
-    tileSize.h,
   ]);
+
+  // 4. フィールドボス専用 3D回転魔法陣＆闇オーラ柱
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+    const sig = state.fieldBoss ? `${state.fieldBoss.bossId}@${state.fieldBoss.tileId}` : '';
+    if (ctx.bossSig === sig) return;
+    ctx.bossSig = sig;
+    ctx.bossSpinners = [];
+    disposeGroupHierarchy(ctx.boss3DGroup);
+
+    if (!state.fieldBoss) return;
+    const bt = state.tiles[state.fieldBoss.tileId];
+    if (!bt) return;
+    const [wx, wz] = boardToWorld(bt.x, bt.y, W, H);
+
+    const outerCircle = new THREE.Mesh(
+      new THREE.RingGeometry(2.55, 2.85, 36),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }),
+    );
+    outerCircle.rotation.x = -Math.PI / 2;
+    outerCircle.position.set(wx, 0.62, wz);
+
+    const innerCircle = new THREE.Mesh(
+      new THREE.RingGeometry(1.75, 2.02, 6),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
+    );
+    innerCircle.rotation.x = -Math.PI / 2;
+    innerCircle.position.set(wx, 0.64, wz);
+
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 2.2, 5.2, 20, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xe11d48,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+      }),
+    );
+    pillar.position.set(wx, 3.2, wz);
+
+    ctx.boss3DGroup.add(outerCircle, innerCircle, pillar);
+    ctx.bossSpinners.push(outerCircle, innerCircle);
+  }, [state.fieldBoss?.bossId, state.fieldBoss?.tileId, state.tiles, W, H]);
 
   // Drag / Pinch / Wheel pan-zoom + Raycast click handlers
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -889,7 +1517,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       pinchRef.current = { dist: Math.max(10, dist), camDist: camTargetRef.current.dist };
       dragRef.current = null;
-      onChangeAutoFollow(false);
+      onChangeCameraMode('FREE');
       return;
     }
     if ((e.target as HTMLElement).closest('button[data-tile], button[data-dir], button[data-token]')) {
@@ -920,7 +1548,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     const dy = e.clientY - dragRef.current.startY;
     if (Math.hypot(dx, dy) > 6) {
       dragRef.current.moved = true;
-      if (autoFollow) onChangeAutoFollow(false);
+      if (cameraMode !== 'FREE') onChangeCameraMode('FREE');
     }
     const sensitivity = camTargetRef.current.dist * 0.00145;
     camTargetRef.current.tx = Math.max(
@@ -939,15 +1567,15 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     const drag = dragRef.current;
     dragRef.current = null;
 
-    if (drag && !drag.moved && threeObjectsRef.current && hostRef.current) {
+    if (drag && !drag.moved && sceneCtxRef.current && hostRef.current) {
       const rect = hostRef.current.getBoundingClientRect();
       const ndc = new THREE.Vector2(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
         -((e.clientY - rect.top) / rect.height) * 2 + 1,
       );
       const ray = new THREE.Raycaster();
-      ray.setFromCamera(ndc, threeObjectsRef.current.camera);
-      const hits = ray.intersectObjects(threeObjectsRef.current.tileHitMeshes, false);
+      ray.setFromCamera(ndc, sceneCtxRef.current.camera);
+      const hits = ray.intersectObjects(sceneCtxRef.current.tileHitMeshes, false);
       const hitTid = hits[0]?.object?.userData?.tileId as string | undefined;
       if (hitTid && state.tiles[hitTid]) {
         const tile = state.tiles[hitTid];
@@ -963,7 +1591,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    if (autoFollow) onChangeAutoFollow(false);
+    if (cameraMode !== 'FREE') onChangeCameraMode('FREE');
     const nextDist = camTargetRef.current.dist * (e.deltaY < 0 ? 0.91 : 1.09);
     camTargetRef.current.dist = Math.max(18, Math.min(88, nextDist));
   };
@@ -976,11 +1604,11 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       onWheel={handleWheel}
-      className="relative w-full h-full overflow-hidden bg-[#091122] select-none touch-none"
+      className="relative w-full h-full overflow-hidden bg-[#0b1630] select-none touch-none"
     >
       <canvas ref={canvasRef} className="block w-full h-full" />
 
-      {/* 3D空間上のタイルに同期追従する高コントラスト2D情報タグ＆敵スプライト */}
+      {/* 3D空間上のタイルに同期追従する高コントラスト2D情報タグ＆キャラクター・ボスイラスト */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
         {state.areaOrder.map((aid, idx) => {
           const area = state.areas[aid];
@@ -1099,16 +1727,30 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               }}
               className="pointer-events-auto absolute top-0 left-0 flex flex-col items-center gap-0.5 will-change-transform group"
             >
-              {/* フィールドボス立ち絵＆HPバッジ */}
+              {/* フィールドボス：大きく洗練された描き下ろし風大型イラスト＋HPバー付きプレート */}
               {bossOnTile && (
-                <div className="flex flex-col items-center -mb-1">
-                  <span className="font-dq px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-700 to-amber-600 border border-white text-[10px] font-black text-white whitespace-nowrap shadow-xl animate-pulse">
-                    👑BOSS {bossOnTile.name.slice(0, 6)} ♥{bossOnTile.stats.hp}
-                  </span>
-                  <MonsterPixelSprite
-                    monsterId={bossOnTile.spriteDefId}
-                    size={42}
-                    className="drop-shadow-[0_6px_10px_rgba(0,0,0,0.95)]"
+                <div className="flex flex-col items-center -mb-1 z-30">
+                  <div className="w-24 rounded-lg bg-[#050812]/95 border-2 border-amber-300 px-1.5 py-0.5 shadow-2xl mb-1">
+                    <div className="font-dq text-[10px] font-black text-amber-300 truncate text-center leading-none">
+                      {bossOnTile.name}
+                    </div>
+                    <div className="mt-0.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden border border-white/25">
+                      <div
+                        className="h-full bg-gradient-to-r from-rose-500 to-amber-400"
+                        style={{
+                          width: `${(bossOnTile.stats.hp / Math.max(1, bossOnTile.stats.maxHp)) * 100}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="font-dq text-[9px] font-black text-white text-center tabular-nums leading-tight">
+                      ♥ {bossOnTile.stats.hp}/{bossOnTile.stats.maxHp}
+                    </div>
+                  </div>
+                  <BossArtwork
+                    bossId={bossOnTile.bossId}
+                    spriteDefId={bossOnTile.spriteDefId}
+                    name={bossOnTile.name}
+                    size="board"
                   />
                 </div>
               )}
@@ -1117,7 +1759,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               {!bossOnTile && (tile.type === 'MONSTER' || Boolean(tile.raidedMonsterTier)) && (
                 <MonsterPixelSprite
                   monsterId={monsterTierSpriteId}
-                  size={30}
+                  size={32}
                   className="-mb-1 drop-shadow-[0_4px_6px_rgba(0,0,0,0.9)]"
                 />
               )}
@@ -1129,55 +1771,68 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 </div>
               )}
 
-              {/* くっきり高コントラスト数値プレート */}
+              {/* くっきり高コントラスト数値プレート（所有物件は顔アイコン＋名前帯で一目で判別） */}
               {area && areaTag ? (
                 <div
-                  className={`rounded-lg bg-[#050812]/92 px-1.5 py-0.5 border-2 shadow-lg flex flex-col items-center min-w-[66px] transition group-hover:scale-105 ${
+                  style={owner ? { borderColor: owner.color } : undefined}
+                  className={`rounded-lg bg-[#050812]/94 overflow-hidden border-2 shadow-xl flex flex-col items-center min-w-[76px] transition group-hover:scale-105 ${
                     tile.raidedMonsterTier
                       ? 'border-rose-500 ring-2 ring-rose-400'
                       : isBranchNext
-                        ? 'border-amber-300 ring-2 ring-amber-400'
-                        : isRivalShop
-                          ? 'border-rose-400'
-                          : isOwnShop
-                            ? 'border-amber-300'
-                            : canAffordEmpty
-                              ? 'border-emerald-400'
-                              : 'border-slate-500/80'
+                        ? 'ring-2 ring-amber-400'
+                        : !owner
+                          ? canAffordEmpty
+                            ? 'border-emerald-400'
+                            : 'border-slate-500/85'
+                          : ''
                   }`}
                 >
-                  <div className="w-full flex items-center justify-between gap-1 text-[10px] font-dq font-black leading-none mb-0.5">
-                    <span className="px-1 rounded bg-slate-800 text-amber-300">{areaTag}</span>
-                    {tile.raidedMonsterTier ? (
-                      <span className="text-rose-300">👹占拠</span>
-                    ) : owner ? (
-                      <span className="flex items-center gap-0.5">
-                        <span
-                          className="inline-block w-2 h-2 rounded-full border border-white"
-                          style={{ backgroundColor: owner.color }}
+                  {owner ? (
+                    <div
+                      style={{ backgroundColor: owner.color }}
+                      className="w-full px-1.5 py-0.5 flex items-center justify-between gap-1 text-[10px] font-dq font-black text-white itadaki-num-shadow leading-none"
+                    >
+                      <span className="flex items-center gap-1 min-w-0">
+                        <CharPortrait
+                          characterId={owner.characterId}
+                          jobId={owner.jobId}
+                          playerColor={owner.color}
+                          size="xs"
+                          className="!w-4 !h-4 rounded-full border border-white shrink-0"
                         />
-                        <span className="text-amber-200">
-                          {buildingTier === 4 ? '👑' : '★'.repeat(buildingTier)}
+                        <span className="truncate max-w-[46px]">
+                          {isOwnShop ? 'あなた' : owner.name.replace('(CPU)', '').slice(0, 4)}
                         </span>
                       </span>
-                    ) : (
-                      <span className={canAffordEmpty ? 'text-emerald-300' : 'text-slate-400'}>
-                        {canAffordEmpty ? '買可' : '空店'}
+                      <span className="text-amber-200 shrink-0">
+                        {buildingTier === 4 ? '👑' : '★'.repeat(buildingTier)}
                       </span>
-                    )}
-                    {(tile.cursedTurns ?? 0) > 0 && <Flame className="w-3 h-3 text-purple-300" />}
-                  </div>
-                  <div className="font-dq font-black text-[12px] leading-none tabular-nums whitespace-nowrap flex items-center gap-1">
+                    </div>
+                  ) : (
+                    <div className="w-full px-1.5 pt-0.5 flex items-center justify-between gap-1 text-[10px] font-dq font-black leading-none">
+                      <span className="px-1 rounded bg-slate-800 text-amber-300">{areaTag}</span>
+                      {tile.raidedMonsterTier ? (
+                        <span className="text-rose-300">👹占拠</span>
+                      ) : (
+                        <span className={canAffordEmpty ? 'text-emerald-300' : 'text-slate-400'}>
+                          {canAffordEmpty ? '買可' : '空店'}
+                        </span>
+                      )}
+                      {(tile.cursedTurns ?? 0) > 0 && <Flame className="w-3 h-3 text-purple-300" />}
+                    </div>
+                  )}
+                  <div className="w-full px-1.5 py-0.5 font-dq font-black text-[12px] leading-tight tabular-nums whitespace-nowrap flex items-center justify-between gap-1">
                     {owner ? (
                       <>
+                        <span className="px-0.5 rounded bg-slate-800 text-amber-300 text-[9px]">{areaTag}</span>
                         <span className="text-slate-200">{shopPrice}</span>
-                        <span className="text-slate-500">/</span>
                         <span className={isRivalShop ? 'text-rose-300' : 'text-amber-300'}>
                           {isRivalShop ? `払${fee}` : `料${fee}`}
                         </span>
+                        {(tile.cursedTurns ?? 0) > 0 && <Flame className="w-3 h-3 text-purple-300" />}
                       </>
                     ) : (
-                      <span className={canAffordEmpty ? 'text-emerald-300' : 'text-white'}>
+                      <span className={`mx-auto ${canAffordEmpty ? 'text-emerald-300' : 'text-white'}`}>
                         {shopPrice}G
                       </span>
                     )}
@@ -1240,7 +1895,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           );
         })}
 
-        {/* 2Dドット絵キャラクター群（3D盤面上に常に正面でクッキリ描画） */}
+        {/* 2Dドット絵キャラクター群（外枠transformは投影専用、内側ラッパーで跳ねアニメしチラつきゼロ） */}
         {state.players.map((p) => {
           if (p.isEliminated) return null;
           const isCurrent = p.id === currentPlayer?.id;
@@ -1260,51 +1915,53 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               onClick={() => {
                 if (clickableToRoll) onRollDice();
               }}
-              className={`absolute top-0 left-0 flex flex-col items-center will-change-transform ${
+              className={`absolute top-0 left-0 will-change-transform ${
                 clickableToRoll ? 'pointer-events-auto cursor-pointer z-30' : 'pointer-events-none z-20'
-              } ${isHopping ? 'animate-token-hop' : ''}`}
+              }`}
               title={clickableToRoll ? 'クリックしてサイコロを振る' : `${p.name} Lv.${p.level}`}
             >
-              {clickableToRoll && (
-                <div className="animate-overhead-dice -mb-1 w-9 h-9 rounded-xl bg-gradient-to-br from-white via-slate-100 to-slate-300 border-2 border-slate-900 shadow-[0_6px_14px_rgba(0,0,0,0.85)] flex items-center justify-center">
-                  <span className="w-3 h-3 rounded-full bg-rose-600 border border-rose-800" />
-                </div>
-              )}
-              {isCurrent && state.phase === 'MOVING' && state.stepMove && (
-                <div className="font-dq px-2 py-0.5 rounded-full bg-amber-400 border-2 border-white text-slate-950 font-black text-[11px] shadow-md whitespace-nowrap mb-0.5">
-                  あと{state.stepMove.remainingSteps}歩
-                </div>
-              )}
-              <div
-                className={`relative flex flex-col items-center ${
-                  isCurrent
-                    ? 'scale-115 drop-shadow-[0_0_12px_rgba(251,191,36,0.95)]'
-                    : 'drop-shadow-[0_4px_6px_rgba(0,0,0,0.9)]'
-                }`}
-              >
-                {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? (
-                  <CoffinPixelSprite size={isCurrent ? 42 : 36} ribbonColor={p.color} floatingSoul />
-                ) : (
-                  <CharacterPixelSprite
-                    characterId={p.characterId}
-                    jobId={p.jobId}
-                    playerColor={p.color}
-                    isDarkLord={p.darkLordTurns > 0}
-                    animated
-                    size={isCurrent ? 46 : 40}
-                  />
+              <div className={`flex flex-col items-center ${isHopping ? 'animate-token-hop-inner' : ''}`}>
+                {clickableToRoll && (
+                  <div className="animate-overhead-dice -mb-1 w-9 h-9 rounded-xl bg-gradient-to-br from-white via-slate-100 to-slate-300 border-2 border-slate-900 shadow-[0_6px_14px_rgba(0,0,0,0.85)] flex items-center justify-center">
+                    <span className="w-3 h-3 rounded-full bg-rose-600 border border-rose-800" />
+                  </div>
+                )}
+                {isCurrent && state.phase === 'MOVING' && state.stepMove && (
+                  <div className="font-dq px-2 py-0.5 rounded-full bg-amber-400 border-2 border-white text-slate-950 font-black text-[11px] shadow-md whitespace-nowrap mb-0.5">
+                    あと{state.stepMove.remainingSteps}歩
+                  </div>
                 )}
                 <div
-                  className="w-7 h-2 rounded-full border border-white/95 -mt-1"
+                  className={`relative flex flex-col items-center ${
+                    isCurrent
+                      ? 'scale-115 drop-shadow-[0_0_12px_rgba(251,191,36,0.95)]'
+                      : 'drop-shadow-[0_4px_6px_rgba(0,0,0,0.9)]'
+                  }`}
+                >
+                  {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? (
+                    <CoffinPixelSprite size={isCurrent ? 42 : 36} ribbonColor={p.color} floatingSoul />
+                  ) : (
+                    <CharacterPixelSprite
+                      characterId={p.characterId}
+                      jobId={p.jobId}
+                      playerColor={p.color}
+                      isDarkLord={p.darkLordTurns > 0}
+                      animated
+                      size={isCurrent ? 46 : 40}
+                    />
+                  )}
+                  <div
+                    className="w-7 h-2 rounded-full border border-white/95 -mt-1"
+                    style={{ backgroundColor: p.color }}
+                  />
+                </div>
+                <div
                   style={{ backgroundColor: p.color }}
-                />
-              </div>
-              <div
-                style={{ backgroundColor: p.color }}
-                className="font-dq -mt-0.5 px-2 py-0.5 rounded-full border border-white text-white font-black text-[10px] leading-tight whitespace-nowrap shadow-lg flex items-center gap-1"
-              >
-                <span>{shortName}</span>
-                <span className="text-amber-200 tabular-nums">Lv{p.level}</span>
+                  className="font-dq -mt-0.5 px-2 py-0.5 rounded-full border border-white text-white font-black text-[10px] leading-tight whitespace-nowrap shadow-lg flex items-center gap-1"
+                >
+                  <span>{shortName}</span>
+                  <span className="text-amber-200 tabular-nums">Lv{p.level}</span>
+                </div>
               </div>
             </button>
           );
@@ -1359,7 +2016,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           return null;
         })}
 
-        {/* フローティング数値ポップ */}
+        {/* フローティング数値ポップ（外側投影専用＋内側アニメで飛びチラつきゼロ） */}
         {floatingPopups.map((pop) => (
           <div
             key={pop.id}
@@ -1367,10 +2024,14 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
             ref={(el) => {
               popupElRefs.current[pop.id] = el;
             }}
-            style={{ color: pop.color }}
-            className="absolute top-0 left-0 z-40 pointer-events-none animate-float-up font-dq font-black text-sm sm:text-base whitespace-nowrap bg-slate-950/95 px-2.5 py-0.5 rounded-full border-2 border-amber-400 shadow-lg"
+            className="absolute top-0 left-0 z-40 pointer-events-none will-change-transform"
           >
-            {pop.text}
+            <div
+              style={{ color: pop.color }}
+              className="animate-float-up-inner font-dq font-black text-sm sm:text-base whitespace-nowrap bg-slate-950/95 px-2.5 py-0.5 rounded-full border-2 border-amber-400 shadow-lg"
+            >
+              {pop.text}
+            </div>
           </div>
         ))}
       </div>

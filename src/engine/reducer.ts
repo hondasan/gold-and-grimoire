@@ -683,6 +683,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
   }
 
   let nextFieldBoss = state.fieldBoss ?? null;
+  let bossLeaveBanner: string | null = null;
   if (roundAdvanced) {
     if (!nextFieldBoss && nextTurn >= 6) {
       const spawnRoll = randInt(nextRng, 1, 100);
@@ -730,6 +731,9 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
             accentColor: '#ef4444',
             isCutin: true,
             tileId: tilePick.value,
+            bossId: b.id,
+            bossName: b.name,
+            bossSpriteDefId: b.spriteDefId,
           });
           logs.push(`【BOSS出現】${spawnTile?.name ?? ''}に${b.name}が現れた！ ${quotePick.value}`);
         }
@@ -740,18 +744,26 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
       const leaveRoll = randInt(nextRng, 1, 100);
       nextRng = leaveRoll.nextState;
       if (nextActiveTurns >= 3 && leaveRoll.value <= 40) {
-        const leaveMsg =
-          def?.leaveQuotes[0] ?? `${nextFieldBoss.name}は戦場を去った…。`;
+        const leavePool = def?.leaveQuotes?.length ? def.leaveQuotes : [`「興が冷めた…また相まみえよう！」`];
+        const leavePick = pickOne(nextRng, leavePool);
+        nextRng = leavePick.nextState;
+        const leaveMsg = leavePick.value;
         events.push({
           id: `evt_${state.seq}_fb_leave`,
           type: 'FIELD_BOSS_LEAVE',
-          title: `💨 ${nextFieldBoss.name} が帰還した`,
+          title: `💨 ${nextFieldBoss.name} が捨て台詞を残して帰還！`,
           detail: leaveMsg,
           actorId: activeP.id,
-          accentColor: '#64748b',
+          accentColor: '#6366f1',
           isCutin: true,
+          tileId: nextFieldBoss.tileId,
+          bossId: nextFieldBoss.bossId,
+          bossName: nextFieldBoss.name,
+          bossSpriteDefId: nextFieldBoss.spriteDefId,
+          impactLines: [`${nextFieldBoss.name} は戦場を去った！`],
         });
-        logs.push(`【BOSS帰還】${leaveMsg}`);
+        logs.push(`【BOSS帰還】${nextFieldBoss.name}：「${leaveMsg}」 戦場を去った！`);
+        bossLeaveBanner = `💨 ${nextFieldBoss.name}：「${leaveMsg}」`;
         nextFieldBoss = null;
       } else if (def) {
         const actPick = pickOne(nextRng, def.actionQuotes);
@@ -824,6 +836,9 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
           accentColor: '#dc2626',
           isCutin: true,
           tileId: nextFieldBoss.tileId,
+          bossId: nextFieldBoss.bossId,
+          bossName: nextFieldBoss.name,
+          bossSpriteDefId: nextFieldBoss.spriteDefId,
           impactLines: bossImpacts.length > 0 ? bossImpacts : undefined,
           affectedPlayerImpacts: bossPlayerImpacts.length > 0 ? bossPlayerImpacts : undefined,
         });
@@ -844,7 +859,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
     areas: nextAreas,
     fieldBoss: nextFieldBoss,
     logs,
-    lastBannerText: `${activeP.name} のターン！ サイコロを振ろう`,
+    lastBannerText: bossLeaveBanner ?? `${activeP.name} のターン！ サイコロを振ろう`,
     rolledDice: null,
     stepMove: null,
     bankPass: null,

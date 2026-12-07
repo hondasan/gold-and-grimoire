@@ -1218,6 +1218,9 @@ export function resolveBattleExchange(
           accentColor: '#f59e0b',
           isCutin: true,
           tileId: player.positionTileId,
+          bossId: battle.monster.defId,
+          bossName: battle.monster.name,
+          bossSpriteDefId: battle.monster.spriteDefId ?? battle.monster.defId,
         });
       }
       if (rareLootName) {

@@ -3,6 +3,7 @@ import { Dices, Gauge, HelpCircle, Lightbulb, LogOut, Music, Trophy } from 'luci
 import { soundEngine } from './audio/soundEngine';
 import { ActionDock } from './components/ActionDock';
 import { BoardView, FloatingPopup } from './components/BoardView';
+import { BossArtwork } from './components/BossArtwork';
 import { CharPortrait } from './components/CharPortrait';
 import { DiceOverlay } from './components/DiceOverlay';
 import { HelpGuideModal } from './components/HelpGuideModal';
@@ -188,7 +189,9 @@ export function App() {
       );
     }
 
-    const big = [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
+    const bossLeaveEv = events.find((e) => e.type === 'FIELD_BOSS_LEAVE');
+    const big =
+      bossLeaveEv ?? [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
     const isViewingModal =
       showStockBoard || Boolean(inspectedPlayerId) || showHelpGuide;
     if (big && nextState.phase !== 'BATTLE' && nextState.phase !== 'PVP_REWARD' && !isViewingModal) {
@@ -204,12 +207,13 @@ export function App() {
         big.type === 'FIELD_BOSS_SPAWN';
       const isImpactNotice =
         big.type === 'FIELD_BOSS_ACTION' ||
+        big.type === 'FIELD_BOSS_LEAVE' ||
         big.type === 'SPELL_CAST' ||
         big.type === 'DARK_LORD_RISE' ||
         Boolean(big.impactLines && big.impactLines.length > 0);
       cutinTimerRef.current = window.setTimeout(
         () => setCutinEvent(null),
-        isImpactNotice ? 4200 : isCelebration ? 3200 : 2300,
+        big.type === 'FIELD_BOSS_LEAVE' ? 4500 : isImpactNotice ? 4200 : isCelebration ? 3200 : 2300,
       );
     }
   };
@@ -902,16 +906,27 @@ export function App() {
                   }}
                 />
               )}
-              {actor && (
+              {cutinEvent.bossId ? (
                 <div className="relative shrink-0">
-                  <CharPortrait
-                    characterId={actor.characterId}
-                    jobId={actor.jobId}
-                    playerColor={actor.color}
-                    size="md"
-                    animated={isCelebration}
+                  <BossArtwork
+                    bossId={cutinEvent.bossId}
+                    spriteDefId={cutinEvent.bossSpriteDefId}
+                    name={cutinEvent.bossName ?? cutinEvent.title}
+                    size="cutin"
                   />
                 </div>
+              ) : (
+                actor && (
+                  <div className="relative shrink-0">
+                    <CharPortrait
+                      characterId={actor.characterId}
+                      jobId={actor.jobId}
+                      playerColor={actor.color}
+                      size="md"
+                      animated={isCelebration}
+                    />
+                  </div>
+                )
               )}
               <div className="relative min-w-0 flex-1">
                 <div className="font-dq text-base sm:text-xl font-black tracking-wide text-amber-300 drop-shadow truncate">
