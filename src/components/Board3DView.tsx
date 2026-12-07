@@ -1,7 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Flame, Navigation } from 'lucide-react';
-import { getBranchPreviewTargets } from '../engine/board';
+import {
+  buildArcaneShopStructure3D,
+  buildArmoryStructure3D,
+  buildBankStructure3D,
+  buildCasinoStructure3D,
+  buildChanceStructure3D,
+  buildHolidayStructure3D,
+  buildMonsterStructure3D,
+  buildShopStructure3D,
+  buildStockStructure3D,
+  buildTreasureStructure3D,
+  buildVacantStructure3D,
+  buildWarpStructure3D,
+  FloatingItem,
+  getCobbleRoadTexture,
+} from './Board3DStructures';
+import { BranchDirectionSummary } from './branchPreviewUtils';
 import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
@@ -36,6 +52,9 @@ interface Board3DViewProps {
   jumpTarget?: { seq: number; x: number; y: number } | null;
   viewportBoxRef?: React.RefObject<HTMLDivElement | null>;
   directionCandidateIds: string[];
+  branchSummaries: BranchDirectionSummary[];
+  hoveredBranchTileId: string | null;
+  onHoverBranchTile: (tileId: string | null) => void;
   onWebGLFallback?: () => void;
 }
 
@@ -112,14 +131,19 @@ function disposeGroupHierarchy(group: THREE.Object3D) {
       if (mesh.material) {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         mats.forEach((m) => {
-          // mapTextureCacheで共有管理しているGroundテクスチャは破棄しない
+          // mapTextureCache・共有プロシージャルテクスチャは破棄しない
           const std = m as THREE.MeshStandardMaterial;
-          if (std.map && mapTextureCache.size > 0) {
-            let isCached = false;
-            mapTextureCache.forEach((cached) => {
-              if (cached === std.map) isCached = true;
-            });
-            if (!isCached) std.map.dispose();
+          if (std.map) {
+            let isShared = Boolean(std.map.userData?.shared);
+            if (!isShared && mapTextureCache.size > 0) {
+              mapTextureCache.forEach((cached) => {
+                if (cached === std.map) isShared = true;
+              });
+            }
+            if (!isShared) std.map.dispose();
+          }
+          if (std.emissiveMap && !std.emissiveMap.userData?.shared) {
+            std.emissiveMap.dispose();
           }
           m.dispose();
         });
@@ -257,131 +281,6 @@ function createSuitMark3D(mark: SuitMark): { root: THREE.Group; spinner: THREE.G
   return { root, spinner };
 }
 
-/** 商用いたスト風 成長3D建築物を構築 */
-function buildShopStructure(
-  tier: number,
-  roofColorHex: string,
-): { group: THREE.Group; spinners: THREE.Object3D[] } {
-  const g = new THREE.Group();
-  const spinners: THREE.Object3D[] = [];
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: tier >= 4 ? 0xfef3c7 : tier >= 2 ? 0xf8fafc : 0xf1f5f9,
-    roughness: 0.55,
-    metalness: 0.08,
-  });
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(roofColorHex),
-    roughness: 0.42,
-    metalness: 0.18,
-  });
-  const windowMat = new THREE.MeshStandardMaterial({
-    color: 0xfde047,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.65,
-    roughness: 0.2,
-  });
-  const goldMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0x713f12,
-    emissiveIntensity: 0.25,
-    roughness: 0.22,
-    metalness: 0.8,
-  });
-
-  if (tier <= 0) {
-    // 空き屋台・コテージ
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.78, 1.32), wallMat);
-    body.position.y = 0.39;
-    body.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.24, 0.72, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 1.08;
-    roof.castShadow = true;
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.45), roofMat);
-    awning.position.set(0, 0.46, 0.75);
-    awning.rotation.x = 0.28;
-    g.add(body, roof, awning);
-  } else if (tier === 1) {
-    // 木造商店＋光る窓＋旗
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.82, 1.08, 1.48), wallMat);
-    body.position.y = 0.54;
-    body.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.44, 0.86, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 1.45;
-    roof.castShadow = true;
-    const win = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.08), windowMat);
-    win.position.set(0, 0.58, 0.75);
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.5), goldMat);
-    awning.position.set(0, 0.36, 0.82);
-    awning.rotation.x = 0.32;
-    g.add(body, roof, win, awning);
-  } else if (tier === 2) {
-    // レンガ2階店＋煙突＋2階窓
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.52, 1.68), wallMat);
-    body.position.y = 0.76;
-    body.castShadow = true;
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.12, 1.76), roofMat);
-    trim.position.y = 0.82;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.64, 0.96, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 1.98;
-    roof.castShadow = true;
-    const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.85, 0.32), wallMat);
-    chimney.position.set(-0.62, 1.95, -0.35);
-    const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.36, 0.08), windowMat);
-    win1.position.set(-0.45, 1.15, 0.85);
-    const win2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.36, 0.08), windowMat);
-    win2.position.set(0.45, 1.15, 0.85);
-    g.add(body, trim, roof, chimney, win1, win2);
-  } else if (tier === 3) {
-    // 双塔の大商店＋大看板旗
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.82, 1.86), wallMat);
-    body.position.y = 0.91;
-    body.castShadow = true;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.78, 1.15, 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 2.34;
-    roof.castShadow = true;
-    const spireL = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 1.65, 8), goldMat);
-    spireL.position.set(-0.92, 1.35, -0.58);
-    const spireR = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 1.65, 8), goldMat);
-    spireR.position.set(0.92, 1.35, -0.58);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.42, 0.08), windowMat);
-    win.position.set(0, 1.25, 0.95);
-    g.add(body, roof, spireL, spireR, win);
-  } else {
-    // Tier 4 王宮ショップ（城壁＋4隅小塔＋回転黄金王冠）
-    const keep = new THREE.Mesh(new THREE.BoxGeometry(2.48, 2.15, 2.05), wallMat);
-    keep.position.y = 1.075;
-    keep.castShadow = true;
-    const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.38, 4), roofMat);
-    mainRoof.rotation.y = Math.PI / 4;
-    mainRoof.position.y = 2.78;
-    mainRoof.castShadow = true;
-    const crown = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), goldMat);
-    crown.position.y = 3.72;
-    spinners.push(crown);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.48, 0.08), windowMat);
-    win.position.set(0, 1.38, 1.04);
-    for (const [tx, tz] of [
-      [-1.12, -0.82],
-      [1.12, -0.82],
-      [-1.12, 0.82],
-      [1.12, 0.82],
-    ]) {
-      const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 1.85, 8), wallMat);
-      tw.position.set(tx, 0.94, tz);
-      tw.castShadow = true;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.65, 8), roofMat);
-      cap.position.set(tx, 2.18, tz);
-      g.add(tw, cap);
-    }
-    g.add(keep, mainRoof, crown, win);
-  }
-  return { group: g, spinners };
-}
-
 export const Board3DView: React.FC<Board3DViewProps> = ({
   state,
   viewerPlayerId,
@@ -401,12 +300,14 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   jumpTarget,
   viewportBoxRef,
   directionCandidateIds,
+  branchSummaries,
+  hoveredBranchTileId,
+  onHoverBranchTile,
   onWebGLFallback,
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const [hoveredBranchTileId, setHoveredBranchTileId] = useState<string | null>(null);
   const [hoppingPlayerId, setHoppingPlayerId] = useState<string | null>(null);
   const prevPositionsRef = useRef<Record<string, string>>({});
 
@@ -448,26 +349,55 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     return map;
   }, [state.players]);
 
-  const previewTargetSet = useMemo(() => {
-    if (!canChooseBranch || !hoveredBranchTileId || !currentPlayer || !state.stepMove) {
-      return new Set<string>();
-    }
-    const holidayMap: Record<string, boolean> = {};
-    for (const p of state.players) holidayMap[p.id] = p.holidayTurns > 0;
-    const targets = getBranchPreviewTargets(
-      state.tiles,
-      currentPlayer.positionTileId,
-      hoveredBranchTileId,
-      Math.max(0, state.stepMove.remainingSteps - 1),
-      currentPlayer.id,
-      holidayMap,
-    );
-    return new Set(targets);
-  }, [canChooseBranch, hoveredBranchTileId, currentPlayer, state.stepMove, state.players, state.tiles]);
+  const branchMeta = useMemo(() => {
+    const landingMap = new Map<
+      string,
+      {
+        badges: string;
+        primaryHex: string;
+        labels: string[];
+        isHovered: boolean;
+      }
+    >();
+    const dirColorMap = new Map<string, BranchDirectionSummary['color']>();
+    const allTargets = new Set<string>();
 
-  useEffect(() => {
-    if (!canChooseBranch) setHoveredBranchTileId(null);
-  }, [canChooseBranch]);
+    branchSummaries.forEach((bs) => {
+      dirColorMap.set(bs.nextTileId, bs.color);
+      const isDirHovered = hoveredBranchTileId === bs.nextTileId;
+      bs.landings.forEach((l) => {
+        allTargets.add(l.targetTileId);
+        const existing = landingMap.get(l.targetTileId);
+        if (!existing) {
+          landingMap.set(l.targetTileId, {
+            badges: bs.color.badge,
+            primaryHex: bs.color.hex,
+            labels: [l.shortLabel],
+            isHovered: isDirHovered,
+          });
+        } else {
+          if (!existing.badges.includes(bs.color.badge)) {
+            existing.badges += bs.color.badge;
+          }
+          if (!existing.labels.includes(l.shortLabel)) {
+            existing.labels.push(l.shortLabel);
+          }
+          if (isDirHovered) {
+            existing.isHovered = true;
+            existing.primaryHex = bs.color.hex;
+          }
+        }
+      });
+    });
+
+    const routeSig = canChooseBranch
+      ? `${currentPlayer?.positionTileId ?? ''}|${state.stepMove?.remainingSteps ?? 0}|${branchSummaries
+          .map((b) => `${b.nextTileId}:${b.targetTileIds.join(',')}`)
+          .join(';')}`
+      : '';
+
+    return { landingMap, dirColorMap, allTargets, routeSig };
+  }, [canChooseBranch, branchSummaries, hoveredBranchTileId, currentPlayer?.positionTileId, state.stepMove?.remainingSteps]);
 
   useEffect(() => {
     for (const p of state.players) {
@@ -494,16 +424,30 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     tileBuildingsGroup: THREE.Group;
     highlightRingGroup: THREE.Group;
     boss3DGroup: THREE.Group;
-    tileBuildingMap: Map<string, { group: THREE.Group; sig: string }>;
+    branchRouteGroup: THREE.Group;
+    tileBuildingMap: Map<
+      string,
+      { group: THREE.Group; sig: string; spinners: THREE.Object3D[]; floaters: FloatingItem[] }
+    >;
     highlightRingMap: Map<string, THREE.Mesh>;
+    branchDirVisuals: Map<
+      string,
+      {
+        tubeMats: THREE.MeshBasicMaterial[];
+        ringMats: THREE.MeshBasicMaterial[];
+        beaconMats: THREE.MeshBasicMaterial[];
+        beacons: THREE.Object3D[];
+        rings: THREE.Object3D[];
+      }
+    >;
     tileHitMeshes: THREE.Mesh[];
-    spinners: THREE.Object3D[];
     markSpinners: THREE.Object3D[];
     bossSpinners: THREE.Object3D[];
     clouds: { mesh: THREE.Object3D; speed: number; minX: number; maxX: number }[];
     oceanGeo: THREE.PlaneGeometry | null;
     oceanBaseY: Float32Array | null;
     bossSig: string;
+    branchRouteSig: string;
   } | null>(null);
 
   const tileElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -651,7 +595,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     const tileBuildingsGroup = new THREE.Group();
     const highlightRingGroup = new THREE.Group();
     const boss3DGroup = new THREE.Group();
-    scene.add(staticWorldGroup, tileBuildingsGroup, highlightRingGroup, boss3DGroup);
+    const branchRouteGroup = new THREE.Group();
+    scene.add(staticWorldGroup, tileBuildingsGroup, highlightRingGroup, boss3DGroup, branchRouteGroup);
 
     sceneCtxRef.current = {
       scene,
@@ -661,16 +606,18 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       tileBuildingsGroup,
       highlightRingGroup,
       boss3DGroup,
+      branchRouteGroup,
       tileBuildingMap: new Map(),
       highlightRingMap: new Map(),
+      branchDirVisuals: new Map(),
       tileHitMeshes: [],
-      spinners: [],
       markSpinners: [],
       bossSpinners: [],
       clouds: [],
       oceanGeo: null,
       oceanBaseY: null,
       bossSig: '',
+      branchRouteSig: '',
     };
 
     const fitD = computeFitDistance();
@@ -711,10 +658,15 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       camera.lookAt(cur.tx, 0.4, cur.tz);
       camera.updateMatrixWorld();
 
-      // 60fps環境アニメ（海波・雲・王冠・トランプマーク・ボス魔法陣）
-      for (const s of ctx.spinners) {
-        s.rotation.y += 0.02;
-      }
+      // 60fps環境アニメ（海波・雲・建物回転/浮遊・トランプマーク・ボス魔法陣）
+      ctx.tileBuildingMap.forEach((entry) => {
+        for (const s of entry.spinners) {
+          s.rotation.y += 0.02;
+        }
+        for (const f of entry.floaters) {
+          f.obj.position.y = f.baseY + Math.sin(timeSec * f.speed + (f.phase ?? 0)) * f.amp;
+        }
+      });
       ctx.markSpinners.forEach((m, idx) => {
         m.rotation.y += 0.018;
         m.position.y = 1.48 + Math.sin(timeSec * 2.4 + idx * 1.1) * 0.14;
@@ -885,6 +837,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       disposeGroupHierarchy(tileBuildingsGroup);
       disposeGroupHierarchy(highlightRingGroup);
       disposeGroupHierarchy(boss3DGroup);
+      disposeGroupHierarchy(branchRouteGroup);
       renderer.dispose();
       sceneCtxRef.current = null;
     };
@@ -898,10 +851,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     disposeGroupHierarchy(ctx.staticWorldGroup);
     disposeGroupHierarchy(ctx.tileBuildingsGroup);
     disposeGroupHierarchy(ctx.highlightRingGroup);
+    disposeGroupHierarchy(ctx.branchRouteGroup);
     ctx.tileBuildingMap.clear();
     ctx.highlightRingMap.clear();
+    ctx.branchDirVisuals.clear();
+    ctx.branchRouteSig = '';
     ctx.tileHitMeshes = [];
-    ctx.spinners = [];
     ctx.markSpinners = [];
     ctx.clouds = [];
     ctx.oceanGeo = null;
@@ -1014,8 +969,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       ctx.clouds.push({ mesh: cGroup, speed: 0.015 + rngCloud() * 0.02, minX, maxX });
     }
 
-    // E) 3D石畳街道 ＋ 縁石 ＋ 暖色街灯
-    const roadTopMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78 });
+    // E) 3D石畳街道（共有プロシージャル石畳テクスチャ付き） ＋ 縁石 ＋ 暖色街灯
+    const roadTopMat = new THREE.MeshStandardMaterial({
+      map: getCobbleRoadTexture(),
+      color: 0xf1f5f9,
+      roughness: 0.78,
+    });
     const roadCurbMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
     const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
     const lampBulbMat = new THREE.MeshStandardMaterial({
@@ -1040,8 +999,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const curb = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.08, len), roadCurbMat);
         curb.position.set((x1 + x2) / 2, 0.06, (z1 + z2) / 2);
         curb.rotation.y = angle;
-        const top = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, len), roadTopMat);
-        top.position.set((x1 + x2) / 2, 0.095, (z1 + z2) / 2);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.06, len), roadTopMat);
+        top.position.set((x1 + x2) / 2, 0.115, (z1 + z2) / 2);
         top.rotation.y = angle;
         top.receiveShadow = true;
         g.add(curb, top);
@@ -1177,10 +1136,16 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
 
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(Math.max(pw, ph) * 0.54, Math.max(pw, ph) * 0.68, 28),
-        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
+        new THREE.MeshBasicMaterial({
+          color: 0xfacc15,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        }),
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(wx, 0.6, wz);
+      ring.position.set(wx, 0.63, wz);
       ring.visible = false;
       ctx.highlightRingGroup.add(ring);
       ctx.highlightRingMap.set(tid, ring);
@@ -1227,7 +1192,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
 
       // 色付き天板キャップ
       const capMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(pw * 0.9, 0.14, ph * 0.9),
+        new THREE.BoxGeometry(pw * 0.9, 0.12, ph * 0.9),
         new THREE.MeshStandardMaterial({
           color: new THREE.Color(topHex),
           roughness: 0.5,
@@ -1238,12 +1203,16 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       capMesh.receiveShadow = true;
       tg.add(capMesh);
 
+      const tileSpinners: THREE.Object3D[] = [];
+      const tileFloaters: FloatingItem[] = [];
+
       if (tile.type === 'SHOP') {
-        const { group: house, spinners } = buildShopStructure(tier, owner?.color ?? '#92400e');
-        house.position.set(0, 0.56, -ph * 0.1);
-        house.scale.setScalar(0.86);
-        tg.add(house);
-        spinners.forEach((s) => ctx.spinners.push(s));
+        const built = buildShopStructure3D(tier, owner?.color ?? '#92400e', Boolean(owner));
+        built.group.position.set(0, 0.58, -ph * 0.08);
+        built.group.scale.setScalar(0.86);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
 
         // 所有者がいる店舗には所有者カラーの大型3Dフラッグ＆発光フレームを添えて一目で誰の物件か判別可能に
         if (owner) {
@@ -1257,12 +1226,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               roughness: 0.3,
             }),
           );
-          ownerFrame.position.y = 0.55;
+          ownerFrame.position.y = 0.53;
           const pole = new THREE.Mesh(
             new THREE.CylinderGeometry(0.05, 0.06, 2.5 + tier * 0.25, 6),
             new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8, roughness: 0.2 }),
           );
-          pole.position.set(pw * 0.34, 1.7 + tier * 0.12, -ph * 0.3);
+          pole.position.set(pw * 0.35, 1.72 + tier * 0.12, -ph * 0.3);
           const flag = new THREE.Mesh(
             new THREE.BoxGeometry(1.15, 0.65, 0.08),
             new THREE.MeshStandardMaterial({
@@ -1272,122 +1241,102 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               roughness: 0.35,
             }),
           );
-          flag.position.set(pw * 0.34 + 0.58, 2.58 + tier * 0.22, -ph * 0.3);
+          flag.position.set(pw * 0.35 + 0.58, 2.6 + tier * 0.22, -ph * 0.3);
           tg.add(ownerFrame, pole, flag);
         }
       } else if (tile.type === 'BANK') {
-        const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
-        const goldMat = new THREE.MeshStandardMaterial({
-          color: 0xfacc15,
-          emissive: 0x854d0e,
-          emissiveIntensity: 0.25,
-          roughness: 0.22,
-          metalness: 0.85,
-        });
-        const steps = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.24, 2.25), marbleMat);
-        steps.position.y = 0.68;
-        const temple = new THREE.Mesh(new THREE.BoxGeometry(2.45, 1.32, 1.85), marbleMat);
-        temple.position.y = 1.44;
-        temple.castShadow = true;
-        const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(0.98, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-          goldMat,
-        );
-        dome.position.y = 2.1;
-        dome.castShadow = true;
-        const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.12, 16), goldMat);
-        coin.rotation.x = Math.PI / 2;
-        coin.position.y = 3.5;
-        ctx.spinners.push(coin);
-        tg.add(steps, temple, dome, coin);
-      } else if (tile.type === 'CASINO') {
-        const tower = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.85, 1.2, 1.85, 6),
-          new THREE.MeshStandardMaterial({
-            color: 0xc026d3,
-            emissive: 0x701a75,
-            emissiveIntensity: 0.42,
-            roughness: 0.3,
-          }),
-        );
-        tower.position.y = 1.48;
-        tower.castShadow = true;
-        const star = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.58, 0),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.78, roughness: 0.18 }),
-        );
-        star.position.y = 2.75;
-        ctx.spinners.push(star);
-        tg.add(tower, star);
+        const built = buildBankStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.88);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
       } else if (tile.type === 'TREASURE') {
-        const box = new THREE.Mesh(
-          new THREE.BoxGeometry(1.35, 0.82, 0.95),
-          new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.45 }),
-        );
-        box.position.y = 0.96;
-        box.castShadow = true;
-        const lid = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.48, 0.48, 1.35, 10, 1, false, 0, Math.PI),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.75, roughness: 0.25 }),
-        );
-        lid.rotation.z = Math.PI / 2;
-        lid.position.y = 1.37;
-        tg.add(box, lid);
+        const built = buildTreasureStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.95);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
+      } else if (tile.type === 'CASINO') {
+        const built = buildCasinoStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.9);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
+      } else if (tile.type === 'ARMORY') {
+        const built = buildArmoryStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.9);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
+      } else if (tile.type === 'ARCANE_SHOP') {
+        const built = buildArcaneShopStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.9);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
+      } else if (tile.type === 'STOCK') {
+        const built = buildStockStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.9);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
+      } else if (tile.type === 'CHANCE') {
+        const built = buildChanceStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.92);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        tileFloaters.push(...built.floaters);
+      } else if (tile.type === 'MONSTER') {
+        const built = buildMonsterStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.92);
+        tg.add(built.group);
       } else if (tile.type === 'WARP') {
-        const gateCol = new THREE.Color(tile.warpColor ?? '#38bdf8');
-        const torus = new THREE.Mesh(
-          new THREE.TorusGeometry(1.02, 0.17, 10, 24),
-          new THREE.MeshStandardMaterial({
-            color: gateCol,
-            emissive: gateCol,
-            emissiveIntensity: 0.55,
-          }),
-        );
-        torus.position.set(0, 1.45, -0.3);
-        ctx.spinners.push(torus);
-        tg.add(torus);
+        const built = buildWarpStructure3D(tile.warpColor ?? '#38bdf8');
+        built.group.position.set(0, 0.58, 0);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
       } else if (tile.type === 'HOLIDAY') {
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.12, 0.18, 1.65, 6),
-          new THREE.MeshStandardMaterial({ color: 0x92400e }),
-        );
-        trunk.position.set(0.55, 1.38, -0.3);
-        const frond = new THREE.Mesh(
-          new THREE.ConeGeometry(0.95, 0.55, 6),
-          new THREE.MeshStandardMaterial({ color: 0x22c55e }),
-        );
-        frond.position.set(0.55, 2.25, -0.3);
-        const parasol = new THREE.Mesh(
-          new THREE.ConeGeometry(0.95, 0.42, 8),
-          new THREE.MeshStandardMaterial({ color: 0x38bdf8 }),
-        );
-        parasol.position.set(-0.4, 1.55, 0.15);
-        tg.add(trunk, frond, parasol);
-      } else if (tile.type === 'VACANT' && owner && tile.facilityType) {
-        const facColor =
-          tile.facilityType === 'ARCANE_TOWER'
-            ? 0x7c3aed
-            : tile.facilityType === 'GUILD_BRANCH'
-              ? 0xd97706
-              : 0x475569;
-        const tower = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.62, 0.92, 1.95, 8),
-          new THREE.MeshStandardMaterial({ color: facColor, roughness: 0.45 }),
-        );
-        tower.position.y = 1.48;
-        tower.castShadow = true;
-        const ownerCol = new THREE.Color(owner.color);
-        const pole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.05, 0.06, 2.4, 6),
-          new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8 }),
-        );
-        pole.position.set(pw * 0.32, 1.65, -ph * 0.28);
-        const flag = new THREE.Mesh(
-          new THREE.BoxGeometry(1.05, 0.58, 0.08),
-          new THREE.MeshStandardMaterial({ color: ownerCol, emissive: ownerCol, emissiveIntensity: 0.35 }),
-        );
-        flag.position.set(pw * 0.32 + 0.52, 2.45, -ph * 0.28);
-        tg.add(tower, pole, flag);
+        const built = buildHolidayStructure3D();
+        built.group.position.set(0, 0.58, 0);
+        tg.add(built.group);
+      } else if (tile.type === 'VACANT') {
+        const built = buildVacantStructure3D(tile.facilityType, owner?.color);
+        built.group.position.set(0, 0.58, 0);
+        built.group.scale.setScalar(0.9);
+        tg.add(built.group);
+        tileSpinners.push(...built.spinners);
+        if (owner && tile.facilityType) {
+          const ownerCol = new THREE.Color(owner.color);
+          const ownerFrame = new THREE.Mesh(
+            new THREE.BoxGeometry(pw * 0.98, 0.08, ph * 0.98),
+            new THREE.MeshStandardMaterial({
+              color: ownerCol,
+              emissive: ownerCol,
+              emissiveIntensity: 0.35,
+              roughness: 0.3,
+            }),
+          );
+          ownerFrame.position.y = 0.53;
+          const pole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.06, 2.4, 6),
+            new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8 }),
+          );
+          pole.position.set(pw * 0.32, 1.65, -ph * 0.28);
+          const flag = new THREE.Mesh(
+            new THREE.BoxGeometry(1.05, 0.58, 0.08),
+            new THREE.MeshStandardMaterial({ color: ownerCol, emissive: ownerCol, emissiveIntensity: 0.35 }),
+          );
+          flag.position.set(pw * 0.32 + 0.52, 2.45, -ph * 0.28);
+          tg.add(ownerFrame, pole, flag);
+        }
       }
 
       if ((tile.cursedTurns ?? 0) > 0) {
@@ -1401,7 +1350,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       }
 
       ctx.tileBuildingsGroup.add(tg);
-      ctx.tileBuildingMap.set(tid, { group: tg, sig });
+      ctx.tileBuildingMap.set(tid, {
+        group: tg,
+        sig,
+        spinners: tileSpinners,
+        floaters: tileFloaters,
+      });
     }
   }, [state.tileOrder, state.tiles, state.players, state.areas, W, H, tileSize.w, tileSize.h]);
 
@@ -1415,31 +1369,26 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       if (!ring) continue;
       const tile = state.tiles[tid];
       const isAreaLit = Boolean(highlightedAreaId && tile.areaId === highlightedAreaId);
-      const isBranchNext = Boolean(
-        canChooseBranch && state.stepMove?.validNextTileIds.includes(tid),
-      );
-      const isPreviewTarget = previewTargetSet.has(tid);
+      const branchDirColor = canChooseBranch ? branchMeta.dirColorMap.get(tid) : undefined;
+      const landingInfo = canChooseBranch ? branchMeta.landingMap.get(tid) : undefined;
       const isTargetCandidate = Boolean(selectingTargetTile);
       const isBoss = Boolean(state.fieldBoss && state.fieldBoss.tileId === tid);
       const isRaided = Boolean(tile.raidedMonsterTier);
 
-      const hex = isBoss
-        ? 0xf43f5e
-        : isRaided
-          ? 0xef4444
-          : isBranchNext || isAreaLit
-            ? 0xfacc15
-            : isPreviewTarget
-              ? 0x38bdf8
-              : isTargetCandidate
-                ? 0xc084fc
-                : (tile.cursedTurns ?? 0) > 0
-                  ? 0xa855f7
-                  : null;
+      let hex: number | null = null;
+      if (isBoss) hex = 0xf43f5e;
+      else if (isRaided) hex = 0xef4444;
+      else if (branchDirColor) hex = branchDirColor.threeHex;
+      else if (landingInfo) hex = new THREE.Color(landingInfo.primaryHex).getHex();
+      else if (isAreaLit) hex = 0xfacc15;
+      else if (isTargetCandidate) hex = 0xc084fc;
+      else if ((tile.cursedTurns ?? 0) > 0) hex = 0xa855f7;
 
       if (hex !== null) {
         ring.visible = true;
-        (ring.material as THREE.MeshBasicMaterial).color.setHex(hex);
+        const mat = ring.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(hex);
+        mat.opacity = landingInfo && !landingInfo.isHovered && hoveredBranchTileId ? 0.55 : 0.95;
       } else {
         ring.visible = false;
       }
@@ -1450,8 +1399,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     state.fieldBoss,
     highlightedAreaId,
     canChooseBranch,
-    state.stepMove,
-    previewTargetSet,
+    branchMeta,
+    hoveredBranchTileId,
     selectingTargetTile,
   ]);
 
@@ -1472,17 +1421,29 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
 
     const outerCircle = new THREE.Mesh(
       new THREE.RingGeometry(2.55, 2.85, 36),
-      new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      }),
     );
     outerCircle.rotation.x = -Math.PI / 2;
-    outerCircle.position.set(wx, 0.62, wz);
+    outerCircle.position.set(wx, 0.65, wz);
 
     const innerCircle = new THREE.Mesh(
       new THREE.RingGeometry(1.75, 2.02, 6),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      }),
     );
     innerCircle.rotation.x = -Math.PI / 2;
-    innerCircle.position.set(wx, 0.64, wz);
+    innerCircle.position.set(wx, 0.67, wz);
 
     const pillar = new THREE.Mesh(
       new THREE.CylinderGeometry(1.4, 2.2, 5.2, 20, 1, true),
@@ -1491,6 +1452,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         transparent: true,
         opacity: 0.16,
         side: THREE.DoubleSide,
+        depthWrite: false,
       }),
     );
     pillar.position.set(wx, 3.2, wz);
@@ -1498,6 +1460,145 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     ctx.boss3DGroup.add(outerCircle, innerCircle, pillar);
     ctx.bossSpinners.push(outerCircle, innerCircle);
   }, [state.fieldBoss?.bossId, state.fieldBoss?.tileId, state.tiles, W, H]);
+
+  // 5A. 分岐3Dルート線＆停止予定ビーコンの生成（分岐到達時に1回のみ生成 → ホバー時の再構築＆ちらつきゼロ）
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+    const fullSig = `${branchMeta.routeSig}|${W}x${H}`;
+    if (ctx.branchRouteSig === fullSig) return;
+    ctx.branchRouteSig = fullSig;
+    ctx.branchDirVisuals.clear();
+    disposeGroupHierarchy(ctx.branchRouteGroup);
+
+    if (!canChooseBranch || branchSummaries.length === 0) return;
+
+    for (const dir of branchSummaries) {
+      const col = new THREE.Color(dir.color.threeHex);
+      const tubeMats: THREE.MeshBasicMaterial[] = [];
+      const ringMats: THREE.MeshBasicMaterial[] = [];
+      const beaconMats: THREE.MeshBasicMaterial[] = [];
+      const beacons: THREE.Object3D[] = [];
+      const rings: THREE.Object3D[] = [];
+      const visitedSteps = new Set<string>();
+
+      for (const opt of dir.options) {
+        if (opt.path.length >= 2) {
+          const pts: THREE.Vector3[] = [];
+          for (let i = 0; i < opt.path.length; i++) {
+            const tile = state.tiles[opt.path[i]];
+            if (!tile) continue;
+            const [wx, wz] = boardToWorld(tile.x, tile.y, W, H);
+            const isTarget = i === opt.path.length - 1;
+            pts.push(new THREE.Vector3(wx, isTarget ? 1.15 : 1.05, wz));
+
+            if (i > 0 && !isTarget && !visitedSteps.has(tile.id)) {
+              visitedSteps.add(tile.id);
+              const orbMat = new THREE.MeshBasicMaterial({
+                color: col,
+                transparent: true,
+                opacity: 0.82,
+                depthWrite: false,
+              });
+              const orb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), orbMat);
+              orb.position.set(wx, 1.08, wz);
+              ctx.branchRouteGroup.add(orb);
+              tubeMats.push(orbMat);
+            }
+          }
+
+          if (pts.length >= 2) {
+            const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.25);
+            const tubeMat = new THREE.MeshBasicMaterial({
+              color: col,
+              transparent: true,
+              opacity: 0.78,
+              depthWrite: false,
+            });
+            const tube = new THREE.Mesh(
+              new THREE.TubeGeometry(curve, Math.max(12, pts.length * 8), 0.16, 8, false),
+              tubeMat,
+            );
+            ctx.branchRouteGroup.add(tube);
+            tubeMats.push(tubeMat);
+          }
+        }
+
+        const targetTile = state.tiles[opt.targetTileId];
+        if (targetTile) {
+          const [twx, twz] = boardToWorld(targetTile.x, targetTile.y, W, H);
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: col,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false,
+          });
+          const ring = new THREE.Mesh(new THREE.RingGeometry(1.7, 2.25, 28), ringMat);
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.set(twx, 0.69, twz);
+
+          const beaconMat = new THREE.MeshBasicMaterial({
+            color: col,
+            transparent: true,
+            opacity: 0.24,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const beacon = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.75, 1.45, 4.4, 16, 1, true),
+            beaconMat,
+          );
+          beacon.position.set(twx, 2.85, twz);
+
+          ctx.branchRouteGroup.add(ring, beacon);
+          ringMats.push(ringMat);
+          beaconMats.push(beaconMat);
+          rings.push(ring);
+          beacons.push(beacon);
+        }
+      }
+
+      ctx.branchDirVisuals.set(dir.nextTileId, {
+        tubeMats,
+        ringMats,
+        beaconMats,
+        beacons,
+        rings,
+      });
+    }
+  }, [canChooseBranch, branchSummaries, branchMeta.routeSig, state.tiles, W, H]);
+
+  // 5B. 分岐ホバー強調のインプレース更新（再生成ゼロでちらつき完全排除）
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx || ctx.branchDirVisuals.size === 0) return;
+
+    ctx.branchDirVisuals.forEach((vis, dirNextId) => {
+      const hasHover = Boolean(hoveredBranchTileId);
+      const isActive = hoveredBranchTileId === dirNextId;
+      const tubeOp = !hasHover ? 0.78 : isActive ? 0.96 : 0.22;
+      const ringOp = !hasHover ? 0.9 : isActive ? 1.0 : 0.25;
+      const beaconOp = !hasHover ? 0.24 : isActive ? 0.42 : 0.08;
+      const scaleVal = isActive ? 1.2 : 1.0;
+
+      vis.tubeMats.forEach((m) => {
+        m.opacity = tubeOp;
+      });
+      vis.ringMats.forEach((m) => {
+        m.opacity = ringOp;
+      });
+      vis.beaconMats.forEach((m) => {
+        m.opacity = beaconOp;
+      });
+      vis.beacons.forEach((b) => {
+        b.scale.set(scaleVal, 1, scaleVal);
+      });
+      vis.rings.forEach((r) => {
+        r.scale.set(scaleVal, scaleVal, 1);
+      });
+    });
+  }, [hoveredBranchTileId, branchMeta.routeSig]);
 
   // Drag / Pinch / Wheel pan-zoom + Raycast click handlers
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -1677,7 +1778,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           const isBranchNext = Boolean(
             canChooseBranch && state.stepMove?.validNextTileIds.includes(tile.id),
           );
-          const isPreviewTarget = previewTargetSet.has(tile.id);
+          const dirColor = isBranchNext ? branchMeta.dirColorMap.get(tile.id) : undefined;
+          const landingInfo = canChooseBranch ? branchMeta.landingMap.get(tile.id) : undefined;
           const isTargetCandidate = Boolean(selectingTargetTile);
 
           const standingRivals =
@@ -1696,16 +1798,6 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 : '互角'
             : '';
 
-          let previewCallout: string | null = null;
-          if (isPreviewTarget) {
-            if (bossOnTile) previewCallout = `👑BOSS ${bossOnTile.name}`;
-            else if (tile.raidedMonsterTier) previewCallout = `👹占拠魔物とバトル!`;
-            else if (primaryRival) previewCallout = `⚔VS Lv${primaryRival.level}(${pvpMatchLabel})`;
-            else if (isRivalShop && fee > 0) previewCallout = `💸払 ${fee}G`;
-            else if (tile.type === 'SHOP' && !owner) previewCallout = canAffordEmpty ? `🏪買 ${shopPrice}G` : `🔒資金不足`;
-            else if (tile.type === 'TREASURE') previewCallout = `🎁宝箱!`;
-          }
-
           return (
             <button
               key={`t3d_${tile.id}`}
@@ -1715,10 +1807,10 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               type="button"
               data-tile={tile.id}
               onMouseEnter={() => {
-                if (isBranchNext) setHoveredBranchTileId(tile.id);
+                if (isBranchNext) onHoverBranchTile(tile.id);
               }}
               onMouseLeave={() => {
-                if (isBranchNext) setHoveredBranchTileId(null);
+                if (isBranchNext) onHoverBranchTile(null);
               }}
               onClick={() => {
                 if (isBranchNext) onSelectBranchDirection(tile.id);
@@ -1886,9 +1978,28 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 </div>
               )}
 
-              {previewCallout && (
-                <div className="font-dq px-2 py-0.5 rounded-full bg-slate-950 border border-amber-400 text-amber-300 text-[10px] font-black whitespace-nowrap shadow-lg">
-                  {previewCallout}
+              {landingInfo && (
+                <div
+                  style={{ borderColor: landingInfo.primaryHex }}
+                  className={`font-dq px-2 py-0.5 rounded-full bg-slate-950/95 border-2 text-[10px] font-black whitespace-nowrap shadow-xl flex items-center gap-1 transition-transform ${
+                    landingInfo.isHovered ? 'scale-110 ring-2 ring-white/80' : ''
+                  }`}
+                >
+                  <span
+                    style={{ backgroundColor: landingInfo.primaryHex }}
+                    className="px-1 rounded-full text-slate-950 font-black leading-tight"
+                  >
+                    🎯{landingInfo.badges}停止予定
+                  </span>
+                  <span className="text-amber-200">{landingInfo.labels[0]}</span>
+                </div>
+              )}
+              {dirColor && !landingInfo && (
+                <div
+                  style={{ backgroundColor: dirColor.hex }}
+                  className="font-dq px-1.5 py-0.2 rounded-full border border-white text-slate-950 text-[9px] font-black whitespace-nowrap shadow"
+                >
+                  {dirColor.badge} こっちへ
                 </div>
               )}
             </button>
@@ -1967,12 +2078,13 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           );
         })}
 
-        {/* 進行方向・分岐矢印 */}
+        {/* 進行方向・分岐矢印（外側投影transformと内側パルスアニメを完全分離しチラつきゼロ） */}
         {directionCandidateIds.map((nid) => {
           const nt = state.tiles[nid];
           const curTile = currentPlayer ? state.tiles[currentPlayer.positionTileId] : null;
           if (!nt || !curTile) return null;
           const angleDeg = (Math.atan2(nt.y - curTile.y, nt.x - curTile.x) * 180) / Math.PI + 90;
+          const branchCol = branchMeta.dirColorMap.get(nid);
 
           if (canChooseBranch) {
             return (
@@ -1983,16 +2095,30 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 }}
                 type="button"
                 data-dir={nid}
-                onMouseEnter={() => setHoveredBranchTileId(nid)}
-                onMouseLeave={() => setHoveredBranchTileId(null)}
+                onMouseEnter={() => onHoverBranchTile(nid)}
+                onMouseLeave={() => onHoverBranchTile(null)}
                 onClick={() => onSelectBranchDirection(nid)}
-                className="pointer-events-auto absolute top-0 left-0 z-40 w-12 h-12 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 hover:brightness-110 border-2 border-white shadow-[0_0_20px_rgba(251,191,36,0.9)] flex items-center justify-center animate-arrow-pulse cursor-pointer"
+                className="pointer-events-auto absolute top-0 left-0 z-40 cursor-pointer will-change-transform"
                 title={`${nt.name} 方面へ進む`}
               >
-                <Navigation
-                  className="w-6 h-6 text-slate-950 fill-slate-950"
-                  style={{ transform: `rotate(${angleDeg}deg)` }}
-                />
+                <div
+                  style={
+                    branchCol
+                      ? { backgroundColor: branchCol.hex, boxShadow: `0 0 22px ${branchCol.hex}` }
+                      : undefined
+                  }
+                  className="animate-arrow-pulse w-12 h-12 rounded-full hover:brightness-110 border-2 border-white flex flex-col items-center justify-center relative"
+                >
+                  {branchCol && (
+                    <span className="font-dq -top-2.5 px-1.5 rounded-full bg-slate-950 text-white border border-white text-[10px] font-black leading-tight absolute shadow">
+                      {branchCol.badge}
+                    </span>
+                  )}
+                  <Navigation
+                    className="w-6 h-6 text-slate-950 fill-slate-950"
+                    style={{ transform: `rotate(${angleDeg}deg)` }}
+                  />
+                </div>
               </button>
             );
           }

@@ -6,6 +6,7 @@ import { BoardView, FloatingPopup } from './components/BoardView';
 import { BossArtwork } from './components/BossArtwork';
 import { CharPortrait } from './components/CharPortrait';
 import { DiceOverlay } from './components/DiceOverlay';
+import { EventFeed, FeedEntry } from './components/EventFeed';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { LevelUpBanner } from './components/LevelUpBanner';
 import { LobbyScreen } from './components/LobbyScreen';
@@ -74,6 +75,11 @@ export function App() {
   const [hoveredAreaId, setHoveredAreaId] = useState<string | null>(null);
   const [pinnedAreaId, setPinnedAreaId] = useState<string | null>(null);
   const [showHints, setShowHints] = useState(true);
+  const [feedEntries, setFeedEntries] = useState<FeedEntry[]>([]);
+  const [eventToast, setEventToast] = useState<GameEvent | null>(null);
+  const [focusTileRequest, setFocusTileRequest] = useState<{ seq: number; tileId: string } | null>(
+    null,
+  );
   const prevTurnKeyRef = useRef<string>('');
   const [tileSelectPrompt, setTileSelectPrompt] = useState<{
     prompt: string;
@@ -87,6 +93,7 @@ export function App() {
   } | null>(null);
   const cutinTimerRef = useRef<number | null>(null);
   const levelUpTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const resetInGameOverlays = () => {
     setShowStockBoard(false);
@@ -101,6 +108,9 @@ export function App() {
     setPlayerImpacts([]);
     setLevelUpBannerInfo(null);
     setCutinEvent(null);
+    setEventToast(null);
+    setFeedEntries([]);
+    setFocusTileRequest(null);
     setHoveredAreaId(null);
     setPinnedAreaId(null);
     setShowLogs(false);
@@ -116,6 +126,7 @@ export function App() {
       cleanupTransport();
       if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
       if (levelUpTimerRef.current !== null) window.clearTimeout(levelUpTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -194,7 +205,29 @@ export function App() {
       bossLeaveEv ?? [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
     const isViewingModal =
       showStockBoard || Boolean(inspectedPlayerId) || showHelpGuide;
+
+    // 実況タイムライン用（移動・ダイスのみのノイズ以外の全イベントを記録）
+    const feedable = events.filter(
+      (e) => e.type !== 'DICE_ROLLED' && e.type !== 'PLAYER_MOVED' && e.type !== 'BATTLE_CLASH',
+    );
+    if (feedable.length > 0) {
+      const added: FeedEntry[] = [...feedable].reverse().map((ev, idx) => {
+        const actor = ev.actorId ? nextState.players.find((p) => p.id === ev.actorId) : undefined;
+        return {
+          key: `${nextState.seq}_${ev.id}_${idx}`,
+          turn: nextState.turn,
+          event: ev,
+          actorName: actor ? (actor.isCpu ? actor.name.replace('(CPU)', '') : actor.name) : undefined,
+          actorColor: actor?.color,
+          actorCharId: actor?.characterId,
+          actorJobId: actor?.jobId,
+        };
+      });
+      setFeedEntries((prev) => [...added, ...prev].slice(0, 25));
+    }
+
     if (big && nextState.phase !== 'BATTLE' && nextState.phase !== 'PVP_REWARD' && !isViewingModal) {
+      setEventToast(null);
       setCutinEvent(big);
       if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
       const isCelebration =
@@ -215,6 +248,34 @@ export function App() {
         () => setCutinEvent(null),
         big.type === 'FIELD_BOSS_LEAVE' ? 4500 : isImpactNotice ? 4200 : isCelebration ? 3200 : 2300,
       );
+    } else if (
+      nextState.phase !== 'BATTLE' &&
+      nextState.phase !== 'PVP_REWARD' &&
+      !isViewingModal &&
+      !lvEv
+    ) {
+      const toastTypes = new Set([
+        'SHOP_BOUGHT',
+        'SHOP_INVESTED',
+        'SHOP_PAID',
+        'DIVIDEND_PAID',
+        'STOCK_MOVED',
+        'CHANCE_DRAWN',
+        'RARE_LOOT',
+        'CASINO_RESULT',
+        'VACANT_BUILT',
+        'JOB_CHANGED',
+        'BATTLE_END',
+        'ITEM_USED',
+        'MARK_GAINED',
+        'SALARY_PAID',
+      ]);
+      const toastEv = [...events].reverse().find((e) => toastTypes.has(e.type) && !e.isCutin);
+      if (toastEv) {
+        setEventToast(toastEv);
+        if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = window.setTimeout(() => setEventToast(null), 2600);
+      }
     }
   };
 
@@ -636,37 +697,71 @@ export function App() {
               }
             }}
             floatingPopups={floatingPopups}
+            focusTileRequest={focusTileRequest}
           />
 
-          {/* 右上（スマホは上部中央）：木目×金縁 RPG実況吹き出しウィンドウ（何が起きたか確実表示） */}
-          <div className="absolute top-2 right-2 sm:right-3 left-2 sm:left-auto z-20 pointer-events-none sm:max-w-[360px] flex flex-col items-center sm:items-end gap-1">
-            <div className="dq-wood-bubble rounded-xl px-3 py-2 flex items-center gap-2.5 max-w-full shadow-2xl">
-              <CharPortrait
-                characterId={currentPlayer.characterId}
-                jobId={currentPlayer.jobId}
-                playerColor={currentPlayer.color}
-                size="xs"
-                className="rounded-md border border-amber-300 shrink-0"
-              />
-              <div className="min-w-0">
-                <div className="font-dq font-black text-xs sm:text-sm text-amber-200 truncate">
-                  {gameState.lastBannerText}
-                </div>
-                {gameState.logs.length > 0 && (
-                  <div className="hidden sm:block text-[11px] text-amber-100/85 truncate">
-                    {gameState.logs[gameState.logs.length - 1]}
-                  </div>
-                )}
-              </div>
-            </div>
+          {/* 右上（スマホは上部中央）：折りたたみ可能・カード型ライブ実況タイムライン */}
+          <div className="absolute top-2 right-2 sm:right-3 left-2 sm:left-auto z-25 pointer-events-none flex flex-col items-center sm:items-end gap-1">
+            <EventFeed
+              currentPlayer={currentPlayer}
+              headlineText={gameState.lastBannerText}
+              entries={feedEntries}
+              onFocusTile={(tileId) =>
+                setFocusTileRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, tileId }))
+              }
+            />
             {actionHint &&
               !anySubModalOpen &&
               (gameState.phase === 'PRE_ROLL' || gameState.phase === 'MOVING') && (
-                <div className="dq-window px-3 py-0.5 rounded-lg text-amber-200 text-[11px] font-bold truncate max-w-[90vw] sm:max-w-full">
+                <div className="dq-window px-3 py-0.5 rounded-lg text-amber-200 text-[11px] font-bold truncate max-w-[90vw] sm:max-w-[356px]">
                   {actionHint}
                 </div>
               )}
           </div>
+
+          {/* 画面中央上部：中規模重要イベント用の非ブロッキング実況テロップ */}
+          {eventToast && !cutinEvent && !levelUpBannerInfo && (
+            <div className="fixed inset-x-0 top-14 sm:top-16 z-45 pointer-events-none flex justify-center px-3">
+              <div
+                onClick={() => setEventToast(null)}
+                style={eventToast.accentColor ? { borderColor: eventToast.accentColor } : undefined}
+                className="pointer-events-auto dq-window animate-pop-bounce rounded-2xl px-4 py-2 max-w-md w-full shadow-2xl flex items-center gap-3 cursor-pointer"
+              >
+                {(() => {
+                  const toastActor = eventToast.actorId
+                    ? gameState.players.find((p) => p.id === eventToast.actorId)
+                    : null;
+                  return toastActor ? (
+                    <CharPortrait
+                      characterId={toastActor.characterId}
+                      jobId={toastActor.jobId}
+                      playerColor={toastActor.color}
+                      size="xs"
+                      className="rounded-lg border border-amber-300 shrink-0"
+                    />
+                  ) : null;
+                })()}
+                <div className="min-w-0 flex-1">
+                  <div className="font-dq text-xs sm:text-sm font-black text-amber-300 truncate">
+                    {eventToast.title}
+                  </div>
+                  <div className="text-[11px] text-slate-100 truncate">{eventToast.detail}</div>
+                  {eventToast.impactLines && eventToast.impactLines.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {eventToast.impactLines.map((line, i) => (
+                        <span
+                          key={i}
+                          className="font-dq px-1.5 py-0.2 rounded bg-slate-900 border border-amber-400/60 text-amber-200 text-[10px] font-black tabular-nums"
+                        >
+                          {line}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* 盤面中央下の大型フローティングサイコロボタン（1行維持・Spaceキー対応・HUD非干渉） */}
           {isMyPreRoll && !anySubModalOpen && (

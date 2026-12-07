@@ -1276,6 +1276,16 @@ export function resolveBattleExchange(
       accentColor: won ? '#10b981' : '#64748b',
       floatingText: won ? `討伐 +${rewardGold}G!` : '敗北…',
       tileId: player.positionTileId,
+      impactLines: won
+        ? [
+            `+${rewardGold}G`,
+            `+${rewardExp} EXP`,
+            ...(droppedItemName ? [`🎁${droppedItemName}`] : []),
+          ]
+        : [`+${rewardExp} EXP`, '敗北…'],
+      affectedPlayerImpacts: won
+        ? [{ playerId: player.id, text: `討伐 +${rewardGold}G`, color: '#10b981' }]
+        : [{ playerId: player.id, text: '戦闘敗北', color: '#f43f5e' }],
     });
 
     if (humanInvolved) {
@@ -1389,6 +1399,15 @@ export function resolveBattleExchange(
       accentColor: winner.color,
       floatingText: `${winner.name} 勝利!`,
       tileId: winner.positionTileId,
+      impactLines: [
+        `勝者 ${winner.name}`,
+        ...(bountyCash > 0 ? [`賞金 +${bountyCash}G`] : []),
+        `+${bountyExp} EXP`,
+      ],
+      affectedPlayerImpacts: [
+        { playerId: winner.id, text: `⚔PvP勝利 +${bountyExp}EXP`, color: '#10b981' },
+        { playerId: loser.id, text: '⚔PvP敗北', color: '#f43f5e' },
+      ],
     });
 
     if (humanInvolved) {

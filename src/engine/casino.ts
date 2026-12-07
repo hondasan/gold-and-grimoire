@@ -295,6 +295,8 @@ export function playCasinoStep(
           detail: `${player.name}がハイ＆ローで ${bonus.finalPrize}G を獲得！`,
           actorId: playerId,
           accentColor: '#f59e0b',
+          impactLines: [`獲得 +${bonus.finalPrize}G`, '3連勝!'],
+          affectedPlayerImpacts: [{ playerId, text: `🎰 +${bonus.finalPrize}G`, color: '#f59e0b' }],
         });
         return {
           ...state,
@@ -339,6 +341,7 @@ export function playCasinoStep(
       detail: `${player.name}はハイ＆ローで外れてしまった`,
       actorId: playerId,
       accentColor: '#64748b',
+      impactLines: ['ハズレ (0G)'],
     });
     return {
       ...state,
@@ -381,6 +384,9 @@ export function playCasinoStep(
       detail: `出目: ${winning}`,
       actorId: playerId,
       accentColor: finalWon > 0 ? '#f59e0b' : '#64748b',
+      impactLines: [finalWon > 0 ? `獲得 +${finalWon}G` : 'ハズレ (0G)'],
+      affectedPlayerImpacts:
+        finalWon > 0 ? [{ playerId, text: `🎰 +${finalWon}G`, color: '#f59e0b' }] : undefined,
     });
 
     return {
@@ -463,6 +469,9 @@ export function playCasinoStep(
       detail: `${r1.label} / ${r2.label} / ${r3.label}`,
       actorId: playerId,
       accentColor: mult >= 6 ? '#facc15' : finalWon > 0 ? '#10b981' : '#64748b',
+      impactLines: [finalWon > 0 ? `獲得 +${finalWon}G` : 'ハズレ (0G)'],
+      affectedPlayerImpacts:
+        finalWon > 0 ? [{ playerId, text: `🎰 +${finalWon}G`, color: '#10b981' }] : undefined,
     });
 
     return {
@@ -529,6 +538,9 @@ export function playCasinoStep(
     detail: `1着: ${winner.label}`,
     actorId: playerId,
     accentColor: finalWon > 0 ? '#10b981' : '#64748b',
+    impactLines: [finalWon > 0 ? `獲得 +${finalWon}G` : 'ハズレ (0G)'],
+    affectedPlayerImpacts:
+      finalWon > 0 ? [{ playerId, text: `🎰 +${finalWon}G`, color: '#10b981' }] : undefined,
   });
 
   return {
@@ -581,6 +593,8 @@ export function cashOutCasino(
       detail: `${player.name}が堅実に ${prize}G を手に入れた！`,
       actorId: playerId,
       accentColor: '#10b981',
+      impactLines: [`獲得 +${prize}G`],
+      affectedPlayerImpacts: [{ playerId, text: `🎰 +${prize}G`, color: '#10b981' }],
     });
     return {
       ...state,

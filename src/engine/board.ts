@@ -27,21 +27,62 @@ export function getValidNextTiles(
   return valid.length > 0 ? valid : [...current.neighbors];
 }
 
-export function getBranchPreviewTargets(
+export function getBranchPreviewOptions(
   tiles: Record<string, TileState>,
   currentTileId: string,
   nextTileId: string,
   remainingSteps: number,
   playerId: string,
   playersHolidayMap: Record<string, boolean>,
-): string[] {
+): PathOption[] {
   const nextTile = tiles[nextTileId];
   if (!nextTile) return [];
+
+  const firstPassedBank = nextTile.type === 'BANK';
+  const firstPassedMarks =
+    nextTile.type === 'MARK' && nextTile.mark
+      ? [{ tileId: nextTile.id, mark: nextTile.mark }]
+      : [];
+  const firstPassedCheckpoints =
+    nextTile.type === 'VACANT' &&
+    nextTile.facilityType === 'CHECKPOINT' &&
+    nextTile.ownerId &&
+    nextTile.ownerId !== playerId &&
+    !playersHolidayMap[nextTile.ownerId] &&
+    (nextTile.cursedTurns ?? 0) === 0
+      ? [
+          {
+            tileId: nextTile.id,
+            ownerId: nextTile.ownerId,
+            fee: getCheckpointToll(nextTile),
+          },
+        ]
+      : [];
+
   if (remainingSteps <= 1) {
     if (nextTile.type === 'WARP' && nextTile.warpTargetId && tiles[nextTile.warpTargetId]) {
-      return [nextTile.warpTargetId];
+      const warpTarget = tiles[nextTile.warpTargetId];
+      return [
+        {
+          targetTileId: warpTarget.id,
+          path: [currentTileId, nextTileId, warpTarget.id],
+          passedBank: firstPassedBank || warpTarget.type === 'BANK',
+          passedMarks: firstPassedMarks,
+          passedCheckpoints: firstPassedCheckpoints,
+          usedWarp: true,
+        },
+      ];
     }
-    return [nextTileId];
+    return [
+      {
+        targetTileId: nextTileId,
+        path: [currentTileId, nextTileId],
+        passedBank: firstPassedBank,
+        passedMarks: firstPassedMarks,
+        passedCheckpoints: firstPassedCheckpoints,
+        usedWarp: false,
+      },
+    ];
   }
 
   // 通過時はワープせずそのまま先のマスへ進む
@@ -53,7 +94,39 @@ export function getBranchPreviewTargets(
     playerId,
     playersHolidayMap,
   );
-  return opts.map((o) => o.targetTileId);
+  return opts.map((opt) => {
+    const mergedMarks = [...firstPassedMarks];
+    for (const m of opt.passedMarks) {
+      if (!mergedMarks.some((em) => em.tileId === m.tileId)) {
+        mergedMarks.push(m);
+      }
+    }
+    return {
+      ...opt,
+      path: [currentTileId, ...opt.path],
+      passedBank: firstPassedBank || opt.passedBank,
+      passedMarks: mergedMarks,
+      passedCheckpoints: [...firstPassedCheckpoints, ...opt.passedCheckpoints],
+    };
+  });
+}
+
+export function getBranchPreviewTargets(
+  tiles: Record<string, TileState>,
+  currentTileId: string,
+  nextTileId: string,
+  remainingSteps: number,
+  playerId: string,
+  playersHolidayMap: Record<string, boolean>,
+): string[] {
+  return getBranchPreviewOptions(
+    tiles,
+    currentTileId,
+    nextTileId,
+    remainingSteps,
+    playerId,
+    playersHolidayMap,
+  ).map((o) => o.targetTileId);
 }
 
 export function getReachablePaths(

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Crosshair,
+  Eye,
   Flame,
   Map as MapIcon,
   Maximize2,
@@ -9,14 +10,15 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { getBranchPreviewTargets, getValidNextTiles } from '../engine/board';
+import { getValidNextTiles } from '../engine/board';
 import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
 import { Board3DTiltPreset, Board3DView } from './Board3DView';
 import { BossArtwork } from './BossArtwork';
+import { BranchDirectionSummary, buildBranchSummaries } from './branchPreviewUtils';
 import { CharPortrait } from './CharPortrait';
-import { MiniMap } from './MiniMap';
+import { MiniMap, MiniMapBranchMarker } from './MiniMap';
 import {
   CharacterPixelSprite,
   CoffinPixelSprite,
@@ -47,6 +49,7 @@ interface BoardViewProps {
   selectingTargetTile?: boolean;
   onSelectTargetTile?: (tileId: string) => void;
   floatingPopups: FloatingPopup[];
+  focusTileRequest?: { seq: number; tileId: string } | null;
 }
 
 const MARK_SYMBOL: Record<SuitMark, { sym: string; cls: string }> = {
@@ -175,6 +178,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   selectingTargetTile = false,
   onSelectTargetTile,
   floatingPopups,
+  focusTileRequest = null,
 }) => {
   const isLargeMap = state.tileOrder.length >= 36;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -420,22 +424,61 @@ export const BoardView: React.FC<BoardViewProps> = ({
     return [];
   }, [state.phase, state.stepMove, state.tiles, currentPlayer]);
 
-  const branchPreviewTargetSet = useMemo(() => {
-    if (!canChooseBranch || !hoveredBranchTileId || !currentPlayer || !state.stepMove) {
-      return new Set<string>();
-    }
-    const holidayMap: Record<string, boolean> = {};
-    for (const p of state.players) holidayMap[p.id] = p.holidayTurns > 0;
-    const targets = getBranchPreviewTargets(
-      state.tiles,
-      currentPlayer.positionTileId,
-      hoveredBranchTileId,
-      state.stepMove.remainingSteps,
-      currentPlayer.id,
-      holidayMap,
-    );
-    return new Set(targets);
-  }, [canChooseBranch, hoveredBranchTileId, currentPlayer, state.stepMove, state.players, state.tiles]);
+  const branchSummaries: BranchDirectionSummary[] = useMemo(() => {
+    if (!canChooseBranch) return [];
+    return buildBranchSummaries(state, currentPlayer, viewer ?? null);
+  }, [canChooseBranch, state, currentPlayer, viewer]);
+
+  const branchLandingMap = useMemo(() => {
+    const map = new Map<string, { badges: string; primaryHex: string; shortLabel: string; isHovered: boolean }>();
+    branchSummaries.forEach((bs) => {
+      const isDirHov = hoveredBranchTileId === bs.nextTileId;
+      bs.landings.forEach((l) => {
+        const prev = map.get(l.targetTileId);
+        if (!prev) {
+          map.set(l.targetTileId, {
+            badges: bs.color.badge,
+            primaryHex: bs.color.hex,
+            shortLabel: l.shortLabel,
+            isHovered: isDirHov,
+          });
+        } else {
+          if (!prev.badges.includes(bs.color.badge)) prev.badges += bs.color.badge;
+          if (isDirHov) {
+            prev.isHovered = true;
+            prev.primaryHex = bs.color.hex;
+          }
+        }
+      });
+    });
+    return map;
+  }, [branchSummaries, hoveredBranchTileId]);
+
+  const branchDirColorMap = useMemo(() => {
+    const map = new Map<string, BranchDirectionSummary['color']>();
+    branchSummaries.forEach((bs) => map.set(bs.nextTileId, bs.color));
+    return map;
+  }, [branchSummaries]);
+
+  const miniMapBranchMarkers: MiniMapBranchMarker[] = useMemo(() => {
+    const list: MiniMapBranchMarker[] = [];
+    branchLandingMap.forEach((v, tileId) => {
+      list.push({
+        tileId,
+        badges: v.badges,
+        colorHex: v.primaryHex,
+        highlighted: v.isHovered,
+      });
+    });
+    return list;
+  }, [branchLandingMap]);
+
+  useEffect(() => {
+    if (!focusTileRequest) return;
+    const t = state.tiles[focusTileRequest.tileId];
+    if (!t) return;
+    handleJumpToBoardPos(t.x, t.y);
+  }, [focusTileRequest?.seq]);
 
   const playersByTile = useMemo(() => {
     const map: Record<string, typeof state.players> = {};
@@ -632,6 +675,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
           jumpTarget={jumpTarget}
           viewportBoxRef={viewportBoxRef}
           directionCandidateIds={directionCandidateIds}
+          branchSummaries={branchSummaries}
+          hoveredBranchTileId={hoveredBranchTileId}
+          onHoverBranchTile={setHoveredBranchTileId}
           onWebGLFallback={() => setViewMode('2D')}
         />
       ) : (
@@ -725,6 +771,44 @@ export const BoardView: React.FC<BoardViewProps> = ({
               opacity={0.9}
             />
           ))}
+          {canChooseBranch &&
+            branchSummaries.map((dir) =>
+              dir.options.map((opt, oi) => {
+                if (opt.path.length < 2) return null;
+                const pts = opt.path
+                  .map((id) => state.tiles[id])
+                  .filter(Boolean)
+                  .map((t) => `${t.x},${t.y}`)
+                  .join(' ');
+                const isHov = hoveredBranchTileId === dir.nextTileId;
+                const op = !hoveredBranchTileId ? 0.88 : isHov ? 1 : 0.25;
+                const targetTile = state.tiles[opt.targetTileId];
+                return (
+                  <g key={`br_svg_${dir.nextTileId}_${oi}`} opacity={op}>
+                    <polyline
+                      points={pts}
+                      fill="none"
+                      stroke={dir.color.hex}
+                      strokeWidth={isHov ? 10 : 7}
+                      strokeDasharray="12 8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {targetTile && (
+                      <circle
+                        cx={targetTile.x}
+                        cy={targetTile.y}
+                        r={isHov ? 52 : 44}
+                        fill="none"
+                        stroke={dir.color.hex}
+                        strokeWidth={5}
+                        strokeDasharray="8 6"
+                      />
+                    )}
+                  </g>
+                );
+              }),
+            )}
         </svg>
 
         {/* エリア名＆株タグ＆独占プレート */}
@@ -773,7 +857,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const isOwnShop = Boolean(owner && viewer && owner.id === viewer.id);
           const isRivalShop = Boolean(owner && (!viewer || owner.id !== viewer.id));
           const isBranchNext = branchSet.has(tile.id);
-          const isPreviewTarget = branchPreviewTargetSet.has(tile.id);
+          const landingInfo = canChooseBranch ? branchLandingMap.get(tile.id) : undefined;
+          const isPreviewTarget = Boolean(landingInfo);
           const isTargetCandidate = Boolean(selectingTargetTile);
 
           const isAreaHighlighted = highlightedAreaId ? tile.areaId === highlightedAreaId : false;
@@ -871,23 +956,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const bossOnTile =
             state.fieldBoss && state.fieldBoss.tileId === tile.id ? state.fieldBoss : null;
 
-          let previewCallout: string | null = null;
-          if (isPreviewTarget) {
-            if (bossOnTile) {
-              previewCallout = `👑BOSS ${bossOnTile.name} (決戦!)`;
-            } else if (primaryRival) {
-              previewCallout = `⚔ VS ${primaryRival.name.replace('(CPU)', '').slice(0, 4)} Lv${primaryRival.level}(${pvpMatchLabel})`;
-            } else if (isRivalShop && fee > 0) {
-              previewCallout = `💸 払 ${fee}G`;
-            } else if (tile.type === 'SHOP' && !owner) {
-              previewCallout = canAffordEmptyShop ? `🏪 買 ${shopPrice}G` : `🔒 資金不足`;
-            } else if (tile.type === 'TREASURE') {
-              previewCallout = `🎁 宝箱!`;
-            } else if (tile.type === 'MONSTER') {
-              const mLv = getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state.turn);
-              previewCallout = `⚔ 敵Lv.${mLv}!`;
-            }
-          }
+          const previewCallout = landingInfo
+            ? `🎯${landingInfo.badges} ${landingInfo.shortLabel}`
+            : null;
 
           return (
             <button
@@ -984,9 +1055,17 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 </div>
               )}
 
-              {/* 分岐ホバー到達プレビューコールアウト */}
-              {previewCallout && (
-                <div className="font-dq absolute -bottom-6 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-slate-950 text-amber-300 border border-amber-400 text-[10px] font-black whitespace-nowrap shadow-lg">
+              {/* 分岐到達予定プレビューコールアウト（常時色分け表示） */}
+              {previewCallout && landingInfo && (
+                <div
+                  style={{
+                    borderColor: landingInfo.primaryHex,
+                    backgroundColor: '#050812',
+                  }}
+                  className={`font-dq absolute -bottom-7 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full text-amber-200 border-2 text-[10px] font-black whitespace-nowrap shadow-lg ${
+                    landingInfo.isHovered ? 'scale-110 ring-2 ring-white' : ''
+                  }`}
+                >
                   {previewCallout}
                 </div>
               )}
@@ -1244,6 +1323,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
             const arrowY = currentTile.y + uy * 56;
 
             if (canChooseBranch) {
+              const bColor = branchDirColorMap.get(nextId);
               return (
                 <button
                   key={`dir_${nextId}`}
@@ -1252,10 +1332,20 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   onMouseEnter={() => setHoveredBranchTileId(nextId)}
                   onMouseLeave={() => setHoveredBranchTileId(null)}
                   onClick={() => onSelectBranchDirection(nextId)}
-                  style={{ left: arrowX, top: arrowY }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-40 w-12 h-12 rounded-full bg-gradient-to-b from-amber-400 to-amber-600 hover:brightness-110 border-2 border-white shadow-[0_0_18px_rgba(251,191,36,0.85)] flex items-center justify-center animate-arrow-pulse cursor-pointer"
+                  style={{
+                    left: arrowX,
+                    top: arrowY,
+                    backgroundColor: bColor?.hex ?? '#f59e0b',
+                    boxShadow: `0 0 18px ${bColor?.hex ?? 'rgba(251,191,36,0.85)'}`,
+                  }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 z-40 w-12 h-12 rounded-full hover:brightness-110 border-2 border-white flex items-center justify-center animate-arrow-pulse cursor-pointer"
                   title={`${nextTile.name} 方面へ進む`}
                 >
+                  {bColor && (
+                    <span className="font-dq absolute -top-2.5 px-1.5 rounded-full bg-slate-950 text-white border border-white text-[10px] font-black leading-tight">
+                      {bColor.badge}
+                    </span>
+                  )}
                   <Navigation
                     className="w-6 h-6 text-slate-950 fill-slate-950"
                     style={{ transform: `rotate(${angleDeg}deg)` }}
@@ -1299,6 +1389,114 @@ export const BoardView: React.FC<BoardViewProps> = ({
       </div>
       )}
 
+      {/* 盤面下中央：分岐進路比較カード（オーバーレイ配置で盤面リサイズ誘発ゼロ） */}
+      {canChooseBranch && branchSummaries.length > 0 && state.stepMove && (
+        <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-35 w-full max-w-[680px] px-2 flex justify-center">
+          <div className="pointer-events-auto dq-window-gold rounded-2xl p-2 sm:p-2.5 shadow-2xl w-full">
+            <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
+              <span className="font-dq text-xs sm:text-sm font-black text-amber-300">
+                🧭 進路を選択（残り {state.stepMove.remainingSteps} 歩）
+              </span>
+              <span className="text-[10px] text-sky-200 hidden sm:inline">
+                ホバーでルート強調 / 👁 で到着先を確認
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
+              {branchSummaries.map((dir) => {
+                const isHov = hoveredBranchTileId === dir.nextTileId;
+                const firstLanding = dir.landings[0];
+                const firstTile = firstLanding ? state.tiles[firstLanding.targetTileId] : null;
+                return (
+                  <div
+                    key={`bcard_${dir.nextTileId}`}
+                    role="button"
+                    tabIndex={0}
+                    onMouseEnter={() => setHoveredBranchTileId(dir.nextTileId)}
+                    onMouseLeave={() => setHoveredBranchTileId(null)}
+                    onClick={() => onSelectBranchDirection(dir.nextTileId)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectBranchDirection(dir.nextTileId);
+                      }
+                    }}
+                    style={{ borderColor: dir.color.hex }}
+                    className={`rounded-xl border-2 bg-slate-950/92 px-2.5 py-1.5 text-left transition cursor-pointer flex flex-col gap-1 ${
+                      isHov ? 'bg-slate-900 ring-2 ring-white/80' : 'hover:bg-slate-900/90'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`font-dq w-5 h-5 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${dir.color.bgCls}`}
+                        >
+                          {dir.color.badge}
+                        </span>
+                        <span className="font-dq text-[11px] font-black text-slate-300 shrink-0">
+                          {dir.compass}
+                        </span>
+                        <span className="font-dq text-xs font-black text-white truncate">
+                          {dir.nextTileName}方面
+                        </span>
+                      </div>
+                      {firstTile && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHoveredBranchTileId(dir.nextTileId);
+                            handleJumpToBoardPos(firstTile.x, firstTile.y);
+                          }}
+                          title="到着予定マスへカメラを合わせる"
+                          className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/25 text-sky-200 shrink-0"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-0.5 pl-6">
+                      {dir.landings.slice(0, 3).map((l) => {
+                        const toneCls =
+                          l.tone === 'boss'
+                            ? 'text-rose-300'
+                            : l.tone === 'danger'
+                              ? 'text-rose-300'
+                              : l.tone === 'positive'
+                                ? 'text-emerald-300'
+                                : 'text-amber-200';
+                        return (
+                          <div
+                            key={`${dir.nextTileId}_${l.targetTileId}`}
+                            className="flex flex-wrap items-center gap-1 text-[11px] leading-tight"
+                          >
+                            <span className="font-dq font-black text-white">🎯{l.tileName}</span>
+                            <span className={`font-dq font-black ${toneCls}`}>{l.actionLabel}</span>
+                            {l.bonuses.map((b, bi) => (
+                              <span
+                                key={bi}
+                                className="px-1 py-0.2 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[9px] font-bold"
+                              >
+                                {b}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })}
+                      {dir.landings.length > 3 && (
+                        <span className="text-[10px] text-slate-400">
+                          他 {dir.landings.length - 3} 候補あり
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 盤面左下：商用レーダーミニマップ ＋ カメラ操作ボタン */}
       <div className="absolute bottom-3 left-3 z-20 flex items-end gap-2">
         <MiniMap
@@ -1308,6 +1506,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           onToggleCameraMode={handleToggleCameraMode}
           onJumpToBoardPos={handleJumpToBoardPos}
           viewportBoxRef={viewportBoxRef}
+          branchMarkers={miniMapBranchMarkers}
         />
         <div className="flex flex-col gap-1.5">
           <button

@@ -614,6 +614,8 @@ export function changePlayerJob(
     actorId: playerId,
     accentColor: JOBS[targetJobId].tier === 'SECRET' ? '#f59e0b' : player.color,
     isCutin: isSpecialTier,
+    impactLines: [`新職業: ${jobName}`],
+    affectedPlayerImpacts: [{ playerId, text: `転職 ${jobName}`, color: '#a855f7' }],
   });
 
   return {
@@ -1255,6 +1257,9 @@ export function useFieldItem(
     detail: `${player.name}が「${item.name}」を使った！`,
     actorId: playerId,
     accentColor: '#0ea5e9',
+    tileId: player.positionTileId,
+    impactLines: [item.name],
+    affectedPlayerImpacts: [{ playerId, text: `🎒${item.name}`, color: '#38bdf8' }],
   });
 
   return nextState;

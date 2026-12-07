@@ -1043,6 +1043,14 @@ function resolveLandingTile(
         accentColor: '#ef4444',
         floatingText: `-${fee}G`,
         tileId: tile.id,
+        impactLines: [
+          `${player.name} -${fee}G`,
+          ...(owner ? [`${owner.name} +${fee}G`] : []),
+        ],
+        affectedPlayerImpacts: [
+          { playerId, text: `-${fee}G 買い物料`, color: '#f43f5e' },
+          ...(owner ? [{ playerId: owner.id, text: `+${fee}G 売上`, color: '#10b981' }] : []),
+        ],
       });
       nextState = {
         ...nextState,
@@ -1133,6 +1141,7 @@ function resolveLandingTile(
 
       const fee = getShopFee(state, tile, player.cash, player);
       let nextState = state;
+      const facOwner = state.players.find((p) => p.id === tile.ownerId);
       if (fee > 0) {
         const paidRes = chargeOrLiquidate(
           state,
@@ -1144,6 +1153,27 @@ function resolveLandingTile(
         );
         nextState = paidRes.state;
         if (!paidRes.paid) return nextState;
+        events.push({
+          id: `evt_${state.seq}_vacant_fee`,
+          type: 'SHOP_PAID',
+          title: `施設利用料 ${fee}G 支払い`,
+          detail: `${player.name} → ${facOwner?.name ?? ''}（${tile.name}）`,
+          actorId: playerId,
+          targetId: tile.ownerId,
+          accentColor: '#ef4444',
+          floatingText: `-${fee}G`,
+          tileId: tile.id,
+          impactLines: [
+            `${player.name} -${fee}G`,
+            ...(facOwner ? [`${facOwner.name} +${fee}G`] : []),
+          ],
+          affectedPlayerImpacts: [
+            { playerId, text: `-${fee}G 施設料`, color: '#f43f5e' },
+            ...(facOwner
+              ? [{ playerId: facOwner.id, text: `+${fee}G 収入`, color: '#10b981' }]
+              : []),
+          ],
+        });
         nextState = {
           ...nextState,
           lastBannerText: `💸 ${player.name} が施設料 ${fee}G を支払い！`,
@@ -1200,6 +1230,8 @@ function resolveLandingTile(
         actorId: playerId,
         accentColor: '#eab308',
         isCutin: true,
+        tileId: tile.id,
+        impactLines: [cardPick.value.title],
       });
       return {
         ...state,
@@ -2150,6 +2182,14 @@ export function reduceGameState(
             accentColor: '#3b82f6',
             floatingText: `${MARK_SYMBOL[steppedTile.mark]} GET!`,
             tileId: steppedTile.id,
+            impactLines: [`${MARK_SYMBOL[steppedTile.mark]} マーク (${currentPlayer.marks.length + 1}/4)`],
+            affectedPlayerImpacts: [
+              {
+                playerId: currentPlayer.id,
+                text: `${MARK_SYMBOL[steppedTile.mark]} マーク獲得`,
+                color: '#38bdf8',
+              },
+            ],
           });
         }
       }
@@ -2214,11 +2254,18 @@ export function reduceGameState(
           events.push({
             id: `evt_${state.seq}_toll`,
             type: 'SHOP_PAID',
-            title: '関所通行料',
-            detail: `${toll}G 支払い`,
+            title: `関所通行料 ${toll}G`,
+            detail: `${currentPlayer.name} → ${owner.name}（${actualTile.name}）`,
             actorId: currentPlayer.id,
+            targetId: owner.id,
+            accentColor: '#ef4444',
             floatingText: `-${toll}G 関所`,
             tileId: actualTile.id,
+            impactLines: [`${currentPlayer.name} -${toll}G`, `${owner.name} +${toll}G`],
+            affectedPlayerImpacts: [
+              { playerId: currentPlayer.id, text: `-${toll}G 関所`, color: '#f43f5e' },
+              { playerId: owner.id, text: `+${toll}G 関所料`, color: '#10b981' },
+            ],
           });
           nextState = {
             ...nextState,
@@ -2282,6 +2329,10 @@ export function reduceGameState(
             isCutin: true,
             floatingText: `+${salaryPaid}G!`,
             tileId: actualTile.id,
+            impactLines: [`収入 +${salaryPaid}G`, `+${expGained} EXP`, '周回達成!'],
+            affectedPlayerImpacts: [
+              { playerId: currentPlayer.id, text: `給料 +${salaryPaid}G`, color: '#10b981' },
+            ],
           });
           nextState = grantExpAndLevelUp(nextState, currentPlayer.id, expGained, events);
         }
@@ -2484,6 +2535,10 @@ export function reduceGameState(
         accentColor: currentPlayer.color,
         floatingText: `購入 -${price}G`,
         tileId: tile.id,
+        impactLines: [`支払 -${price}G`, '店舗獲得!'],
+        affectedPlayerImpacts: [
+          { playerId: currentPlayer.id, text: `-${price}G 店舗購入`, color: '#10b981' },
+        ],
       });
 
       let updated: GameState = {
@@ -2568,6 +2623,10 @@ export function reduceGameState(
         accentColor: '#10b981',
         floatingText: `増資 +${investAmt}G!`,
         tileId: tile.id,
+        impactLines: [`支払 -${cost}G`, `価値 ${oldShopVal}→${newShopVal}G`, '株価UP!'],
+        affectedPlayerImpacts: [
+          { playerId: currentPlayer.id, text: `-${cost}G 増資(${oldShopVal}→${newShopVal}G)`, color: '#10b981' },
+        ],
       });
       if (evolvedRoyal) {
         events.push({
@@ -2617,6 +2676,7 @@ export function reduceGameState(
         [tile.id]: { ...tile, ownerId: currentPlayer.id, cursedTurns: 0 },
       };
 
+      const prevOwnerName = state.players.find((p) => p.id === prevOwnerId)?.name ?? '';
       events.push({
         id: `evt_${state.seq}_5x`,
         type: 'SHOP_5X_BUYOUT',
@@ -2628,6 +2688,14 @@ export function reduceGameState(
         isCutin: true,
         floatingText: '5倍買い!!',
         tileId: tile.id,
+        impactLines: [
+          `${currentPlayer.name} -${buyoutCost}G`,
+          ...(prevOwnerName ? [`${prevOwnerName} +${buyoutCost}G`] : []),
+        ],
+        affectedPlayerImpacts: [
+          { playerId: currentPlayer.id, text: `-${buyoutCost}G 5倍買い!`, color: '#f59e0b' },
+          { playerId: prevOwnerId, text: `+${buyoutCost}G 買収売却`, color: '#fbbf24' },
+        ],
       });
 
       let updatedState: GameState = {
@@ -2689,6 +2757,10 @@ export function reduceGameState(
         accentColor: currentPlayer.color,
         floatingText: `建築 -${cost}G`,
         tileId: tile.id,
+        impactLines: [`建設 -${cost}G`, facName],
+        affectedPlayerImpacts: [
+          { playerId: currentPlayer.id, text: `-${cost}G ${facName}`, color: currentPlayer.color },
+        ],
       });
 
       let updated: GameState = {
@@ -2742,11 +2814,27 @@ export function reduceGameState(
       }
 
       const nextPlayers = state.players.map((p) => (p.id === updated.id ? updated : p));
+      events.push({
+        id: `evt_${state.seq}_buy_eq_${item.id}`,
+        type: 'INFO',
+        title: `武具・魔法購入：${item.name}`,
+        detail: `${currentPlayer.name}が「${item.name}」を購入した！`,
+        actorId: currentPlayer.id,
+        accentColor: '#38bdf8',
+        impactLines: [
+          `支払 -${preview.netCost}G`,
+          ...(refund > 0 ? [`下取り +${refund}G`] : []),
+        ],
+        affectedPlayerImpacts: [
+          { playerId: currentPlayer.id, text: `-${preview.netCost}G ${item.name}`, color: '#38bdf8' },
+        ],
+      });
       return {
         state: {
           ...state,
           seq: state.seq + 1,
           players: nextPlayers,
+          lastBannerText: `🗡 ${currentPlayer.name} が「${item.name}」を購入！(実質 -${preview.netCost}G)`,
           logs: [
             ...state.logs,
             `${currentPlayer.name}は「${item.name}」(${item.price}G)を購入した！${
@@ -3615,6 +3703,18 @@ export function reduceGameState(
         );
         banner = `🎁 ${currentPlayer.name} は激レアのさとりを売却し ${gain}G を獲得！`;
         logs.push(`${currentPlayer.name}はさとりを換金し、${gain}G を手に入れた！`);
+        events.push({
+          id: `evt_${state.seq}_treasure_sell_job`,
+          type: 'RARE_LOOT',
+          title: `宝箱から換金！ +${gain}G`,
+          detail: `${currentPlayer.name}は激レアのさとりを ${gain}G で売却した`,
+          actorId: currentPlayer.id,
+          accentColor: '#f59e0b',
+          floatingText: `+${gain}G`,
+          tileId: currentPlayer.positionTileId,
+          impactLines: [`収入 +${gain}G`],
+          affectedPlayerImpacts: [{ playerId: currentPlayer.id, text: `宝箱 +${gain}G`, color: '#f59e0b' }],
+        });
       } else if (!tr.itemId || action.mode === 'SELL') {
         const gain = tr.itemId ? tr.sellValue : tr.goldAmount;
         nextState.players = nextState.players.map((p) =>
@@ -3622,6 +3722,18 @@ export function reduceGameState(
         );
         banner = `🎁 ${currentPlayer.name} は宝箱から ${gain}G を獲得！`;
         logs.push(`${currentPlayer.name}は宝箱を換金し、${gain}G を手に入れた！`);
+        events.push({
+          id: `evt_${state.seq}_treasure_gold`,
+          type: 'RARE_LOOT',
+          title: `宝箱発見！ +${gain}G`,
+          detail: `${currentPlayer.name}が宝箱から ${gain}G を獲得した`,
+          actorId: currentPlayer.id,
+          accentColor: '#f59e0b',
+          floatingText: `+${gain}G`,
+          tileId: currentPlayer.positionTileId,
+          impactLines: [`収入 +${gain}G`],
+          affectedPlayerImpacts: [{ playerId: currentPlayer.id, text: `宝箱 +${gain}G`, color: '#f59e0b' }],
+        });
       } else {
         const item = ITEM_BY_ID[tr.itemId];
         if (item) {
@@ -3652,6 +3764,20 @@ export function reduceGameState(
               refund > 0 ? ` (+${refund}G)` : ''
             }`,
           );
+          events.push({
+            id: `evt_${state.seq}_treasure_item`,
+            type: 'RARE_LOOT',
+            title: `宝箱「${item.name}」獲得！`,
+            detail: `${currentPlayer.name}が「${item.name}」を手に入れた！`,
+            actorId: currentPlayer.id,
+            accentColor: '#facc15',
+            floatingText: `${item.name}!`,
+            tileId: currentPlayer.positionTileId,
+            impactLines: [item.name, ...(refund > 0 ? [`下取り +${refund}G`] : [])],
+            affectedPlayerImpacts: [
+              { playerId: currentPlayer.id, text: `🎁${item.name}`, color: '#facc15' },
+            ],
+          });
         }
       }
 

@@ -292,16 +292,27 @@ export function buyStockShares(
       : p,
   );
 
-  if (appliedDelta > 0) {
-    events.push({
-      id: `evt_${state.seq}_stock_up`,
-      type: 'STOCK_MOVED',
-      title: `${area.name} 株価上昇！`,
-      detail: `${actualShares}株の大量購入で株価が ${area.stockPrice}G → ${updatedArea.stockPrice}G に上昇！`,
-      actorId: playerId,
-      accentColor: area.color,
-    });
-  }
+  events.push({
+    id: `evt_${state.seq}_stock_buy_${areaId}`,
+    type: 'STOCK_MOVED',
+    title:
+      appliedDelta > 0
+        ? `📈 ${area.name} 大量買いで株価上昇！`
+        : `📈 株購入：${area.name}`,
+    detail:
+      appliedDelta > 0
+        ? `${player.name}が${actualShares}株(${cost}G)購入し株価が ${area.stockPrice}G → ${updatedArea.stockPrice}G に上昇！`
+        : `${player.name}が「${area.name}」の株を ${actualShares}株(${cost}G)購入した`,
+    actorId: playerId,
+    accentColor: area.color,
+    impactLines:
+      appliedDelta > 0
+        ? [`${actualShares}株購入`, `支払 -${cost}G`, `株価 ${area.stockPrice}→${updatedArea.stockPrice}G`]
+        : [`${actualShares}株購入`, `支払 -${cost}G`],
+    affectedPlayerImpacts: [
+      { playerId, text: `${area.name} ${actualShares}株 -${cost}G`, color: '#38bdf8' },
+    ],
+  });
 
   return {
     ...state,
@@ -357,16 +368,27 @@ export function sellStockShares(
       : p,
   );
 
-  if (appliedDelta < 0) {
-    events.push({
-      id: `evt_${state.seq}_stock_down`,
-      type: 'STOCK_MOVED',
-      title: `${area.name} 株価下落…`,
-      detail: `${actualShares}株の大量売却により株価が ${area.stockPrice}G → ${updatedArea.stockPrice}G に下落！`,
-      actorId: playerId,
-      accentColor: '#ef4444',
-    });
-  }
+  events.push({
+    id: `evt_${state.seq}_stock_sell_${areaId}`,
+    type: 'STOCK_MOVED',
+    title:
+      appliedDelta < 0
+        ? `📉 ${area.name} 大量売りで株価下落…`
+        : `💰 株売却：${area.name}`,
+    detail:
+      appliedDelta < 0
+        ? `${player.name}が${actualShares}株(${proceeds}G)売却し株価が ${area.stockPrice}G → ${updatedArea.stockPrice}G に下落！`
+        : `${player.name}が「${area.name}」の株を ${actualShares}株(${proceeds}G)売却した`,
+    actorId: playerId,
+    accentColor: appliedDelta < 0 ? '#ef4444' : '#f59e0b',
+    impactLines:
+      appliedDelta < 0
+        ? [`${actualShares}株売却`, `収入 +${proceeds}G`, `株価 ${area.stockPrice}→${updatedArea.stockPrice}G`]
+        : [`${actualShares}株売却`, `収入 +${proceeds}G`],
+    affectedPlayerImpacts: [
+      { playerId, text: `株売却 +${proceeds}G`, color: '#f59e0b' },
+    ],
+  });
 
   return {
     ...state,
@@ -414,12 +436,22 @@ export function distributeDividends(
     payouts[p.id] ? { ...p, cash: p.cash + payouts[p.id] } : p,
   );
 
+  const divImpacts = holders
+    .filter((h) => (payouts[h.id] ?? 0) > 0)
+    .map((h) => ({
+      playerId: h.id,
+      text: `配当 +${payouts[h.id]}G`,
+      color: '#10b981',
+    }));
+
   events.push({
     id: `evt_${state.seq}_div_${areaId}`,
     type: 'DIVIDEND_PAID',
     title: `${area.name} 相乗り配当！`,
     detail: details.join(' / '),
     accentColor: area.color,
+    impactLines: details.slice(0, 3),
+    affectedPlayerImpacts: divImpacts,
   });
 
   return {

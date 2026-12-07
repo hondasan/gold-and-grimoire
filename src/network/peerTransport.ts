@@ -10,7 +10,7 @@ import {
   LobbySettings,
   StampMessage,
 } from '../types/game';
-import { getExpectedActorIds } from './localTransport';
+import { getExpectedActorIds, MAJOR_READ_EVENTS } from './localTransport';
 import {
   assignGuestToLobbyMembers,
   assignGuestToRunningGame,
@@ -103,6 +103,7 @@ export class PeerHostTransport implements GameTransport {
   private cpuTimer: number | null = null;
   private turnTimer: number | null = null;
   private speedMult: 0.7 | 1 | 2 = 1;
+  private lastHadMajorEvent = false;
   private destroyed = false;
 
   constructor(
@@ -439,6 +440,7 @@ export class PeerHostTransport implements GameTransport {
     if (!this.state || this.destroyed) return;
     const { state: nextState, events } = reduceGameState(this.state, action);
     if (nextState === this.state) return;
+    this.lastHadMajorEvent = events.some((e) => MAJOR_READ_EVENTS.has(e.type));
     this.state = nextState;
     this.broadcastGameState(events);
     this.scheduleAutomation();
@@ -472,7 +474,7 @@ export class PeerHostTransport implements GameTransport {
     const div = this.speedMult;
 
     if (this.state.phase === 'TURN_END') {
-      const delay = Math.floor(1150 / div);
+      const delay = Math.floor((this.lastHadMajorEvent ? 1600 : 1150) / div);
       this.cpuTimer = window.setTimeout(() => {
         if (!this.state || this.destroyed) return;
         this.applyValidatedAction({ type: 'END_TURN', playerId: actor.id });
@@ -497,12 +499,13 @@ export class PeerHostTransport implements GameTransport {
     }
 
     if (actor.isCpu || actor.isDisconnected) {
+      const extraReadMs = this.lastHadMajorEvent ? 420 : 0;
       const baseDelay =
-        this.state.phase === 'BATTLE'
+        (this.state.phase === 'BATTLE'
           ? 780
           : this.state.phase === 'MOVING' && (this.state.stepMove?.trail.length ?? 0) <= 1
             ? 950
-            : 650;
+            : 650) + extraReadMs;
       const delay = Math.floor(baseDelay / div);
       this.cpuTimer = window.setTimeout(() => {
         if (!this.state || this.destroyed) return;

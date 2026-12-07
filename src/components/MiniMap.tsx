@@ -3,6 +3,13 @@ import { Crosshair, Maximize2 } from 'lucide-react';
 import { GameState, SuitMark } from '../types/game';
 import type { CameraMode } from './BoardView';
 
+export interface MiniMapBranchMarker {
+  tileId: string;
+  badges: string;
+  colorHex: string;
+  highlighted: boolean;
+}
+
 interface MiniMapProps {
   state: GameState;
   viewerPlayerId?: string | null;
@@ -10,6 +17,7 @@ interface MiniMapProps {
   onToggleCameraMode: () => void;
   onJumpToBoardPos?: (x: number, y: number) => void;
   viewportBoxRef?: React.RefObject<HTMLDivElement | null>;
+  branchMarkers?: MiniMapBranchMarker[];
 }
 
 const MARK_BADGE: Record<SuitMark, { sym: string; colorCls: string }> = {
@@ -31,6 +39,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   onToggleCameraMode,
   onJumpToBoardPos,
   viewportBoxRef,
+  branchMarkers = [],
 }) => {
   const W = state.canvasWidth || 1200;
   const H = state.canvasHeight || 780;
@@ -187,6 +196,27 @@ export const MiniMap: React.FC<MiniMapProps> = ({
             </div>
           );
         })()}
+
+        {/* 分岐停止予定マーカー（画面外の着地先も一目で把握可能） */}
+        {branchMarkers.map((bm) => {
+          const bt = state.tiles[bm.tileId];
+          if (!bt) return null;
+          return (
+            <div
+              key={`mm_bm_${bm.tileId}`}
+              style={{
+                left: bt.x * sx - 9,
+                top: bt.y * sy - 9,
+                backgroundColor: bm.colorHex,
+              }}
+              className={`absolute w-[18px] h-[18px] rounded-full border-2 border-white text-slate-950 flex items-center justify-center text-[9px] font-black shadow-lg z-25 pointer-events-none ${
+                bm.highlighted ? 'scale-125 ring-2 ring-white animate-pulse' : 'animate-pulse'
+              }`}
+            >
+              {bm.badges.slice(0, 2)}
+            </div>
+          );
+        })}
 
         {/* 4プレイヤー現在地ドット（手番プレイヤーは白金波紋で最前面強調） */}
         {state.players.map((p) => {
