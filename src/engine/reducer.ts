@@ -67,9 +67,11 @@ import {
   getBattleEra,
   getEffectiveStats,
   grantExpAndLevelUp,
+  hasInheritPassive,
   previewEquipmentPurchase,
   recordNetWorthSnapshot,
   rollRandomTreasure,
+  sanitizeInheritPassives,
   shouldOfferDarkLord,
   tryApplyCurseToTile,
   unlockAndTransformSecretJob,
@@ -155,6 +157,71 @@ export function createInitialGameState(
     tileOrder.push(t.id);
   }
 
+  // マップ傾向プリセットの安全適用（店舗・銀行・マーク・ワープ・武具屋は絶対保護）
+  const preset = settings.mapCustomPreset ?? 'STANDARD';
+  if (preset !== 'STANDARD') {
+    const swappableSet = new Set([
+      'CHANCE',
+      'MONSTER',
+      'TREASURE',
+      'CASINO',
+      'HOLIDAY',
+      'VACANT',
+    ]);
+    const swappableIds = tileOrder.filter((id) => swappableSet.has(tiles[id].type));
+    const candidates = swappableIds.filter((id) => {
+      const tp = tiles[id].type;
+      if (preset === 'TREASURE_RICH') return tp !== 'TREASURE';
+      if (preset === 'MONSTER_RICH') return tp !== 'MONSTER';
+      return tp !== 'CASINO' && tp !== 'CHANCE';
+    });
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const r = randInt(rng, 0, i);
+      rng = r.nextState;
+      const tmp = candidates[i];
+      candidates[i] = candidates[r.value];
+      candidates[r.value] = tmp;
+    }
+    const replaceCount = Math.min(
+      candidates.length,
+      Math.min(4, Math.max(2, Math.floor(swappableIds.length * 0.5))),
+    );
+    for (let i = 0; i < replaceCount; i++) {
+      const tid = candidates[i];
+      if (preset === 'TREASURE_RICH') {
+        tiles[tid] = {
+          ...tiles[tid],
+          type: 'TREASURE',
+          name: '幸運の宝箱',
+          monsterTier: undefined,
+        };
+      } else if (preset === 'MONSTER_RICH') {
+        tiles[tid] = {
+          ...tiles[tid],
+          type: 'MONSTER',
+          name: '魔物の巣窟',
+          monsterTier: i % 2 === 0 ? 1 : 2,
+        };
+      } else if (preset === 'CHAOS_RICH') {
+        if (i % 2 === 0) {
+          tiles[tid] = {
+            ...tiles[tid],
+            type: 'CASINO',
+            name: '出張カジノ',
+            monsterTier: undefined,
+          };
+        } else {
+          tiles[tid] = {
+            ...tiles[tid],
+            type: 'CHANCE',
+            name: '運命の広場',
+            monsterTier: undefined,
+          };
+        }
+      }
+    }
+  }
+
   const areas: Record<string, AreaState> = {};
   const areaOrder: string[] = [];
   for (const a of mapDef.areas) {
@@ -193,7 +260,10 @@ export function createInitialGameState(
       customTitle: null,
       customTitleTurns: 0,
       jobId: job,
-      masteredJobs: [job],
+      masteredJobs: [],
+      jobExpByJobId: { [job]: 0 },
+      jobLevelByJobId: { [job]: 1 },
+      equippedInheritJobIds: [],
       unlockedSecretJobs: [],
       level: 1,
       exp: 0,
@@ -639,6 +709,8 @@ function advanceTurn(state: GameState, events: GameEvent[]): GameState {
   }
   if (activeP.jobId === 'BISHOP' || activeP.jobId === 'HERO') regenRatio += 0.15;
   if (activeP.jobId === 'DRAGON') regenRatio += 0.12;
+  if (hasInheritPassive(activeP, 'PRIEST')) regenRatio += 0.05;
+  if (hasInheritPassive(activeP, 'DRAGON')) regenRatio += 0.06;
   if (activeP.darkLordTurns > 0) regenRatio += 0.12;
   if (armor?.effect === 'REGEN') regenRatio += 0.08;
   if (regenRatio > 0) {
@@ -2335,7 +2407,7 @@ export function reduceGameState(
             .filter((t) => t.ownerId === currentPlayer.id)
             .reduce((s, t) => s + (t.shopValue ?? t.basePrice ?? 250), 0);
           const salaryJobBonus =
-            updatedPlayer.jobId === 'LIQUID_METAL_SLIME'
+            (updatedPlayer.jobId === 'LIQUID_METAL_SLIME'
               ? 1.1
               : updatedPlayer.jobId === 'HERO'
                 ? 1.2
@@ -2343,7 +2415,7 @@ export function reduceGameState(
                   ? 1.15
                   : updatedPlayer.jobId === 'SUPERSTAR'
                     ? 1.1
-                    : 1.0;
+                    : 1.0) * (hasInheritPassive(updatedPlayer, 'BISHOP') ? 1.08 : 1.0);
           const darkPenalty = updatedPlayer.darkLordTurns > 0 ? 0.75 : 1.0;
           const salaryCrownMult =
             getArmor(updatedPlayer.armorId)?.effect === 'SALARY_CROWN' ? 1.15 : 1.0;
@@ -2524,6 +2596,29 @@ export function reduceGameState(
       }
       const nextState = changePlayerJob(state, action.playerId, action.jobId, events);
       return { state: { ...nextState, seq: state.seq + 1 }, events };
+    }
+
+    case 'SET_INHERIT_PASSIVES': {
+      if (state.phase !== 'PRE_ROLL' && state.phase !== 'PASSING_BANK') {
+        return { state, events };
+      }
+      if (action.playerId !== currentPlayer.id) return { state, events };
+      const sanitized = sanitizeInheritPassives(currentPlayer, action.jobIds);
+      const prev = currentPlayer.equippedInheritJobIds ?? [];
+      const same =
+        prev.length === sanitized.length && prev.every((id, i) => id === sanitized[i]);
+      if (same) return { state, events };
+      const nextPlayers = state.players.map((p) =>
+        p.id === currentPlayer.id ? { ...p, equippedInheritJobIds: sanitized } : p,
+      );
+      return {
+        state: {
+          ...state,
+          seq: state.seq + 1,
+          players: nextPlayers,
+        },
+        events,
+      };
     }
 
     case 'FINISH_BANK_PASS': {
@@ -3750,6 +3845,144 @@ export function reduceGameState(
       let nextState: GameState = { ...state, treasure: null };
       const logs = [...nextState.logs];
       let banner = '';
+
+      if (tr.trapType) {
+        if (tr.trapDodged) {
+          banner = `ワナ見切り！ ${currentPlayer.name}は ワナを見切った！`;
+          logs.push(`ワナだ！！ ${currentPlayer.name}は ワナを見切った！`);
+          events.push({
+            id: `evt_${state.seq}_treasure_trap_dodged`,
+            type: 'INFO',
+            title: 'ワナを見切った！',
+            detail: tr.description,
+            actorId: currentPlayer.id,
+            accentColor: '#34d399',
+            floatingText: '回避!',
+            tileId: currentPlayer.positionTileId,
+          });
+        } else if (tr.trapType === 'LOSE_GOLD') {
+          const lost = Math.min(currentPlayer.cash, tr.trapValue ?? 100);
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, cash: Math.max(0, p.cash - lost) } : p,
+          );
+          banner = `ワナ発動！ ${currentPlayer.name}は ${lost}G 失った…`;
+          logs.push(`${currentPlayer.name}は毒矢のワナで ${lost}G を失った！`);
+          events.push({
+            id: `evt_${state.seq}_treasure_trap_gold`,
+            type: 'INFO',
+            title: `宝箱のワナ！ -${lost}G`,
+            detail: tr.description,
+            actorId: currentPlayer.id,
+            accentColor: '#f43f5e',
+            floatingText: `-${lost}G`,
+            tileId: currentPlayer.positionTileId,
+          });
+        } else if (tr.trapType === 'LOSE_HP') {
+          const effMax = getEffectiveStats(currentPlayer).maxHp;
+          const rawDmg = Math.max(1, Math.floor(effMax * ((tr.trapValue ?? 20) / 100)));
+          const newHp = Math.max(1, currentPlayer.stats.hp - rawDmg);
+          const actualDmg = Math.max(0, currentPlayer.stats.hp - newHp);
+          nextState.players = nextState.players.map((p) =>
+            p.id === currentPlayer.id ? { ...p, stats: { ...p.stats, hp: newHp } } : p,
+          );
+          banner = `ワナ発動！ ${currentPlayer.name}は ${actualDmg} ダメージを受けた！`;
+          logs.push(`${currentPlayer.name}は爆発のワナで HP-${actualDmg} (残${newHp})！`);
+          events.push({
+            id: `evt_${state.seq}_treasure_trap_hp`,
+            type: 'INFO',
+            title: `宝箱のワナ！ HP-${actualDmg}`,
+            detail: tr.description,
+            actorId: currentPlayer.id,
+            accentColor: '#f43f5e',
+            floatingText: `-${actualDmg} HP`,
+            tileId: currentPlayer.positionTileId,
+          });
+        } else if (tr.trapType === 'CURSE_SHOP') {
+          const ownShopId = nextState.tileOrder.find(
+            (tid) =>
+              nextState.tiles[tid].type === 'SHOP' &&
+              nextState.tiles[tid].ownerId === currentPlayer.id,
+          );
+          if (ownShopId) {
+            const cRes = tryApplyCurseToTile(
+              nextState,
+              ownShopId,
+              tr.trapValue ?? 3,
+              nextState.rngState,
+              events,
+            );
+            nextState = { ...cRes.state, rngState: cRes.rngState };
+            if (cRes.applied) {
+              nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
+              logs.push(
+                `${currentPlayer.name}の店舗「${nextState.tiles[ownShopId].name}」が宝箱のワナで呪われた！`,
+              );
+              banner = `呪いのワナ！ ${nextState.tiles[ownShopId].name}が呪われた…`;
+            } else {
+              banner = `ワナ抵抗！ ${currentPlayer.name}は呪いを弾いた！`;
+            }
+          } else {
+            banner = '呪いの煙が噴き出したが、対象店舗がなかった！';
+            logs.push(`${currentPlayer.name}は呪いのワナを引いたが店舗がなく空振りした！`);
+          }
+          events.push({
+            id: `evt_${state.seq}_treasure_trap_curse`,
+            type: 'INFO',
+            title: '宝箱の呪いのワナ！',
+            detail: banner,
+            actorId: currentPlayer.id,
+            accentColor: '#a855f7',
+            tileId: currentPlayer.positionTileId,
+          });
+        } else if (tr.trapType === 'LOSE_ITEM') {
+          if (currentPlayer.items.length > 0) {
+            const lostId = currentPlayer.items[0];
+            const lostName = ITEM_BY_ID[lostId]?.name ?? lostId;
+            nextState.players = nextState.players.map((p) =>
+              p.id === currentPlayer.id ? { ...p, items: p.items.slice(1) } : p,
+            );
+            banner = `ワナ発動！ 「${lostName}」を失った…`;
+            logs.push(`${currentPlayer.name}は落とし穴のワナで「${lostName}」を失った！`);
+          } else {
+            banner = '落とし穴のワナ！ しかしアイテムを持っていなかった。';
+            logs.push(`${currentPlayer.name}は落とし穴のワナを引いたがアイテム未所持で済んだ！`);
+          }
+          events.push({
+            id: `evt_${state.seq}_treasure_trap_item`,
+            type: 'INFO',
+            title: '宝箱のワナ！',
+            detail: banner,
+            actorId: currentPlayer.id,
+            accentColor: '#f43f5e',
+            tileId: currentPlayer.positionTileId,
+          });
+        } else if (tr.trapType === 'LOSE_SPELL') {
+          if (currentPlayer.fieldSpells.length > 0) {
+            const lostId = currentPlayer.fieldSpells[0];
+            const lostName = ITEM_BY_ID[lostId]?.name ?? lostId;
+            nextState.players = nextState.players.map((p) =>
+              p.id === currentPlayer.id ? { ...p, fieldSpells: p.fieldSpells.slice(1) } : p,
+            );
+            banner = `ワナ発動！ 魔法「${lostName}」を失った…`;
+            logs.push(`${currentPlayer.name}は魔封じのワナで「${lostName}」を失った！`);
+          } else {
+            banner = '魔封じのワナ！ しかしフィールド魔法を持っていなかった。';
+            logs.push(`${currentPlayer.name}は魔封じのワナを引いたが魔法未所持で済んだ！`);
+          }
+          events.push({
+            id: `evt_${state.seq}_treasure_trap_spell`,
+            type: 'INFO',
+            title: '宝箱のワナ！',
+            detail: banner,
+            actorId: currentPlayer.id,
+            accentColor: '#f43f5e',
+            tileId: currentPlayer.positionTileId,
+          });
+        }
+        nextState = { ...nextState, logs, lastBannerText: banner };
+        const doneTrap = advanceTurn(nextState, events);
+        return { state: { ...doneTrap, seq: state.seq + 1 }, events };
+      }
 
       if (tr.secretJobId && action.mode !== 'SELL') {
         const canTransformNow = currentPlayer.level >= 5;

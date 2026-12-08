@@ -10,7 +10,12 @@ import {
 } from 'lucide-react';
 import { JOBS } from '../data/jobs';
 import { calculatePlayerAssetBreakdown } from '../engine/economy';
-import { calculateCombatPower, getEffectiveStats, getPowerRank } from '../engine/rpg';
+import {
+  calculateCombatPower,
+  getEffectiveStats,
+  getPlayerJobLevel,
+  getPowerRank,
+} from '../engine/rpg';
 import { GameState, SuitMark } from '../types/game';
 import { CharPortrait } from './CharPortrait';
 import { CoffinPixelSprite } from './PixelSprites';
@@ -290,9 +295,20 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                   {/* 3層目：職Lv・戦闘力ランク・HPプログレスバー */}
                   <div className="bg-[#0b1120] px-2 py-1 flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-slate-200 font-bold truncate max-w-[96px]">
-                        {JOBS[p.jobId].name} Lv<span className="tabular-nums">{p.level}</span>
-                      </span>
+                      {p.masteredJobs.includes(p.jobId) ? (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold truncate max-w-[120px]">
+                          <span className="truncate">★{JOBS[p.jobId].name}</span>
+                          <span className="tabular-nums shrink-0 text-amber-300">Lv{p.level}</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-200 font-bold truncate max-w-[120px]">
+                          {JOBS[p.jobId].name}{' '}
+                          <span className="text-amber-300 tabular-nums">
+                            JLv{getPlayerJobLevel(p)}
+                          </span>{' '}
+                          <span className="text-slate-400 tabular-nums">Lv{p.level}</span>
+                        </span>
+                      )}
                       <span
                         className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums shrink-0 ${badgeClass}`}
                       >

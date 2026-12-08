@@ -2,6 +2,11 @@ export type VictoryMode = 'TARGET_NET_WORTH' | 'TURN_LIMIT';
 export type BankruptcyMode = 'REVIVE' | 'ELIMINATE';
 export type CpuDifficulty = 'EASY' | 'NORMAL' | 'HARD';
 export type CpuPersonality = 'INVESTOR' | 'FIGHTER' | 'BALANCED' | 'TRICKSTER';
+export type MapCustomPreset =
+  | 'STANDARD'
+  | 'TREASURE_RICH'
+  | 'MONSTER_RICH'
+  | 'CHAOS_RICH';
 
 export type JobId =
   | 'WARRIOR'
@@ -107,6 +112,9 @@ export interface PlayerState {
   customTitleTurns: number;
   jobId: JobId;
   masteredJobs: JobId[];
+  jobExpByJobId?: Partial<Record<JobId, number>>;
+  jobLevelByJobId?: Partial<Record<JobId, number>>;
+  equippedInheritJobIds?: JobId[];
   unlockedSecretJobs?: JobId[];
   level: number;
   exp: number;
@@ -195,6 +203,9 @@ export interface JobDefinition {
   description: string;
   passiveName: string;
   passiveDesc: string;
+  masterStatBonus: Partial<Record<'maxHp' | 'at' | 'df' | 'mg' | 'sp', number>>;
+  inheritPassiveName: string;
+  inheritPassiveDesc: string;
   growthRanges: {
     hp: [number, number];
     at: [number, number];
@@ -459,6 +470,25 @@ export type ChanceCardEffect =
   | 'UNDERDOG_MIRACLE'
   | 'LEVEL_UP_BLESS';
 
+export type TreasureChestTier = 'WOOD' | 'SILVER' | 'CURSED_GOLD';
+
+export type TreasureTrapType =
+  | 'LOSE_GOLD'
+  | 'LOSE_HP'
+  | 'CURSE_SHOP'
+  | 'LOSE_ITEM'
+  | 'LOSE_SPELL';
+
+export interface TreasureRouletteSlot {
+  label: string;
+  kind: 'GOLD' | 'ITEM' | 'RARE_ITEM' | 'SECRET_JOB' | 'TRAP';
+  itemId?: string | null;
+  secretJobId?: JobId | null;
+  goldAmount?: number;
+  trapType?: TreasureTrapType;
+  trapValue?: number;
+}
+
 export interface TreasureRewardState {
   playerId: string;
   itemId: string | null;
@@ -467,6 +497,13 @@ export interface TreasureRewardState {
   sellValue: number;
   headline: string;
   description: string;
+  chestTier?: TreasureChestTier;
+  chestName?: string;
+  rouletteSlots?: TreasureRouletteSlot[];
+  winningIndex?: number;
+  trapType?: TreasureTrapType | null;
+  trapValue?: number;
+  trapDodged?: boolean;
 }
 
 export interface BattleResultSummary {
@@ -698,6 +735,7 @@ export interface LobbySettings {
   turnLimit: number;
   bankruptcyMode: BankruptcyMode;
   turnTimerSeconds: 0 | 30 | 60;
+  mapCustomPreset?: MapCustomPreset;
 }
 
 export interface StampMessage {
@@ -727,6 +765,7 @@ export type GameEventType =
   | 'LEVEL_UP'
   | 'BLOOD_AWAKENING'
   | 'JOB_CHANGED'
+  | 'JOB_MASTERED'
   | 'SPELL_CAST'
   | 'ITEM_USED'
   | 'BATTLE_START'
@@ -865,6 +904,7 @@ export type GameAction =
   | { type: 'BUY_STOCK'; playerId: string; areaId: string; shares: number }
   | { type: 'SELL_STOCK'; playerId: string; areaId: string; shares: number }
   | { type: 'CHANGE_JOB'; playerId: string; jobId: JobId }
+  | { type: 'SET_INHERIT_PASSIVES'; playerId: string; jobIds: JobId[] }
   | { type: 'FINISH_BANK_PASS'; playerId: string }
   | { type: 'BUY_SHOP'; playerId: string; tileId: string }
   | { type: 'INVEST_SHOP'; playerId: string; tileId: string; amount: number }

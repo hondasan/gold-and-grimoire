@@ -267,6 +267,7 @@ export function App() {
         big.type === 'SHOP_ROYAL_EVOLVE' ||
         big.type === 'RARE_LOOT' ||
         big.type === 'JOB_CHANGED' ||
+        big.type === 'JOB_MASTERED' ||
         big.type === 'DARK_LORD_REVERT' ||
         big.type === 'FIELD_BOSS_DEFEATED' ||
         big.type === 'FIELD_BOSS_SPAWN';
@@ -307,6 +308,7 @@ export function App() {
         'CASINO_RESULT',
         'VACANT_BUILT',
         'JOB_CHANGED',
+        'JOB_MASTERED',
         'BATTLE_END',
         'ITEM_USED',
         'MARK_GAINED',
@@ -908,6 +910,7 @@ export function App() {
           cutinEvent.type === 'SHOP_ROYAL_EVOLVE' ||
           cutinEvent.type === 'RARE_LOOT' ||
           cutinEvent.type === 'JOB_CHANGED' ||
+          cutinEvent.type === 'JOB_MASTERED' ||
           cutinEvent.type === 'SHOP_5X_BUYOUT' ||
           cutinEvent.type === 'SALARY_PAID' ||
           cutinEvent.type === 'FIELD_BOSS_DEFEATED';

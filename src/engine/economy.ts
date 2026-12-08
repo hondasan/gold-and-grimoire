@@ -8,6 +8,7 @@ import {
   TileState,
   VacantFacilityType,
 } from '../types/game';
+import { hasInheritPassive } from './rpg';
 
 export function recalculateAreaStockPrice(
   area: AreaState,
@@ -38,7 +39,12 @@ export function recalculateAreaStockPrice(
 
 export function getShopPurchaseCost(tile: TileState, player: PlayerState): number {
   const base = tile.basePrice ?? 250;
-  const merchantMult = player.jobId === 'MERCHANT' ? 0.9 : 1.0;
+  const merchantMult =
+    player.jobId === 'MERCHANT'
+      ? 0.9
+      : hasInheritPassive(player, 'MERCHANT')
+        ? 0.95
+        : 1.0;
   const gearMult = getWeapon(player.weaponId)?.effect === 'SHOP_DISCOUNT' ? 0.9 : 1.0;
   return Math.max(50, Math.floor(base * merchantMult * gearMult));
 }
@@ -47,6 +53,8 @@ export function getInvestActualCost(investAmount: number, player: PlayerState): 
   let mult = 1.0;
   if (player.jobId === 'MERCHANT') {
     mult *= 0.9;
+  } else if (hasInheritPassive(player, 'MERCHANT')) {
+    mult *= 0.95;
   }
   if (player.halfPriceInvestReady) {
     mult *= 0.5;
@@ -172,7 +180,12 @@ export function getShopFee(
 
   const darkLordMult = owner.darkLordTurns > 0 ? 0.75 : 1.0;
   const feeGuardMult = payer && getArmor(payer.armorId)?.effect === 'FEE_GUARD' ? 0.85 : 1.0;
-  const pirateFeeMult = payer?.jobId === 'PIRATE' ? 0.9 : 1.0;
+  const pirateFeeMult =
+    payer?.jobId === 'PIRATE'
+      ? 0.9
+      : payer && hasInheritPassive(payer, 'PIRATE')
+        ? 0.94
+        : 1.0;
   const totalPayerMult = feeGuardMult * pirateFeeMult;
 
   if (tile.type === 'VACANT') {
@@ -194,7 +207,12 @@ export function getShopFee(
   const value = tile.shopValue ?? tile.basePrice ?? 250;
   const chain = getAreaChainCount(state, tile.areaId, tile.ownerId);
   const mult = getChainMultiplier(chain);
-  const superstarMult = owner.jobId === 'SUPERSTAR' ? 1.15 : 1.0;
+  const superstarMult =
+    owner.jobId === 'SUPERSTAR'
+      ? 1.15
+      : hasInheritPassive(owner, 'SUPERSTAR')
+        ? 1.08
+        : 1.0;
   const cursedMult = (tile.cursedTurns ?? 0) > 0 ? 0.5 : 1.0;
   return Math.max(
     20,
@@ -251,10 +269,13 @@ export function calculatePlayerNetWorth(state: GameState, playerId: string): num
 }
 
 export function getStockBuyUnitPrice(area: AreaState, player: PlayerState): number {
-  const discount =
+  const baseDiscount =
     player.jobId === 'DRUID' ? 0.9 : player.jobId === 'SAGE' ? 0.95 : 1.0;
+  const inheritDiscount =
+    (hasInheritPassive(player, 'DRUID') ? 0.95 : 1.0) *
+    (hasInheritPassive(player, 'SAGE') ? 0.97 : 1.0);
   const weaponDiscount = getWeapon(player.weaponId)?.effect === 'STOCK_DISCOUNT' ? 0.92 : 1.0;
-  return Math.max(4, Math.floor(area.stockPrice * discount * weaponDiscount));
+  return Math.max(4, Math.floor(area.stockPrice * baseDiscount * inheritDiscount * weaponDiscount));
 }
 
 export function buyStockShares(
@@ -432,7 +453,12 @@ export function distributeDividends(
     const cnt = h.stocks[areaId] ?? 0;
     const baseDiv = Math.floor((pool * cnt) / Math.max(10, totalShares));
     const merchantMult = h.jobId === 'MERCHANT' ? 1.2 : 1.0;
-    const fortuneMult = h.jobId === 'FORTUNE_TELLER' ? 1.2 : 1.0;
+    const fortuneMult =
+      h.jobId === 'FORTUNE_TELLER'
+        ? 1.2
+        : hasInheritPassive(h, 'FORTUNE_TELLER')
+          ? 1.12
+          : 1.0;
     const gearMult = getWeapon(h.weaponId)?.effect === 'DIVIDEND_BOOST' ? 1.25 : 1.0;
     const rawDiv = Math.floor(baseDiv * merchantMult * fortuneMult * gearMult);
     rawPayouts[h.id] = rawDiv;

@@ -4,8 +4,10 @@ import { ALL_JOB_IDS, isJobUnlocked, JOBS } from '../data/jobs';
 import {
   BattleAttackCommand,
   BattleDefenseCommand,
+  CpuPersonality,
   GameAction,
   GameState,
+  JobId,
   PlayerState,
   VacantFacilityType,
 } from '../types/game';
@@ -28,6 +30,73 @@ function estimateCombatPower(p: PlayerState): number {
   return s.hp * 0.6 + s.at * 2.2 + s.df * 1.4 + s.mg * 2.0 + s.sp * 1.3;
 }
 
+const INHERIT_PRIORITY_BY_PERSONALITY: Record<CpuPersonality, JobId[]> = {
+  INVESTOR: [
+    'MERCHANT',
+    'DRUID',
+    'FORTUNE_TELLER',
+    'SUPERSTAR',
+    'BISHOP',
+    'SAGE',
+    'PIRATE',
+    'LIQUID_METAL_SLIME',
+    'HERO',
+  ],
+  FIGHTER: [
+    'HERO',
+    'GODHAND',
+    'DRAGON',
+    'DARK_KNIGHT',
+    'KILLER_MACHINE',
+    'BATTLEMASTER',
+    'LIQUID_METAL_SLIME',
+    'PALADIN',
+    'KNIGHT',
+    'MONSTER_MASTER',
+    'WARRIOR',
+  ],
+  TRICKSTER: [
+    'NINJA',
+    'RANGER',
+    'GADABOUT',
+    'PIRATE',
+    'THIEF',
+    'FORTUNE_TELLER',
+    'DANCER',
+    'LIQUID_METAL_SLIME',
+  ],
+  BALANCED: [
+    'HERO',
+    'LIQUID_METAL_SLIME',
+    'DRAGON',
+    'MERCHANT',
+    'DRUID',
+    'PRIEST',
+    'PALADIN',
+    'ARMAMENTALIST',
+    'BISHOP',
+  ],
+};
+
+function pickBestInheritPassives(player: PlayerState): JobId[] {
+  const candidates = player.masteredJobs.filter((jid) => jid !== player.jobId);
+  if (candidates.length === 0) return [];
+  const prio = INHERIT_PRIORITY_BY_PERSONALITY[player.cpuPersonality] ?? [];
+  const sorted = [...candidates].sort((a, b) => {
+    const idxA = prio.indexOf(a);
+    const idxB = prio.indexOf(b);
+    const rankA = idxA >= 0 ? idxA : 100;
+    const rankB = idxB >= 0 ? idxB : 100;
+    return rankA - rankB;
+  });
+  return sorted.slice(0, 2);
+}
+
+function sameJobList(a: JobId[] | undefined, b: JobId[]): boolean {
+  const arr = a ?? [];
+  return arr.length === b.length && arr.every((v, i) => v === b[i]);
+}
+
 export function computeCpuAction(state: GameState, playerId: string): GameAction | null {
   const player = state.players.find((p) => p.id === playerId);
   if (!player) return null;
@@ -43,6 +112,12 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     }
 
     case 'PRE_ROLL': {
+      // 継承パッシブの最適化（既に最適なら発行しない）
+      const desiredInherit = pickBestInheritPassives(player);
+      if (!sameJobList(player.equippedInheritJobIds, desiredInherit)) {
+        return { type: 'SET_INHERIT_PASSIVES', playerId, jobIds: desiredInherit };
+      }
+
       const eff = getEffectiveStats(player);
       if (player.stats.hp < eff.maxHp * 0.5 && player.items.includes('it_elixir')) {
         return { type: 'USE_FIELD_ITEM', playerId, itemId: 'it_elixir' };
@@ -352,14 +427,23 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
     }
 
     case 'PASSING_BANK': {
-      // 1. 未経験の上位職に転職（全18職対応・最上位優先）
+      // 0. 継承パッシブを最適化
+      const desiredInherit = pickBestInheritPassives(player);
+      if (!sameJobList(player.equippedInheritJobIds, desiredInherit)) {
+        return { type: 'SET_INHERIT_PASSIVES', playerId, jobIds: desiredInherit };
+      }
+
+      // 1. 現在職をマスター済み（JLv5）なら未マスターの上位職へ転職（例外：解放済み隠し職は即時可）
       if (state.bankPass?.canChangeJob) {
         const tierRank = (tier: 'BASIC' | 'ADVANCED' | 'ULTIMATE' | 'SECRET') =>
           tier === 'SECRET' ? 4 : tier === 'ULTIMATE' ? 3 : tier === 'ADVANCED' ? 2 : 1;
         const curRank = tierRank(JOBS[player.jobId].tier);
+        const curMastered = player.masteredJobs.includes(player.jobId);
         const availableJobs = ALL_JOB_IDS.filter((jid) => {
           if (jid === player.jobId || player.masteredJobs.includes(jid)) return false;
-          return tierRank(JOBS[jid].tier) > curRank && isJobUnlocked(player, jid);
+          if (!isJobUnlocked(player, jid)) return false;
+          if (JOBS[jid].tier === 'SECRET') return true;
+          return curMastered && tierRank(JOBS[jid].tier) > curRank;
         });
         const bestUpgrade =
           availableJobs.find((jid) => JOBS[jid].tier === 'SECRET') ??

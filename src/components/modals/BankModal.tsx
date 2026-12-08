@@ -46,8 +46,15 @@ import {
   getVacantFacilityName,
 } from '../../engine/economy';
 import {
+  getJobExpForNextLevel,
+  getPlayerJobExp,
+  getPlayerJobLevel,
+  sanitizeInheritPassives,
+} from '../../engine/rpg';
+import {
   GameAction,
   GameState,
+  JobId,
   PlayerState,
   VacantFacilityType,
 } from '../../types/game';
@@ -60,6 +67,18 @@ import {
 
 type BankTab = 'STOCK' | 'INVEST' | 'JOB' | 'GEAR';
 type BankGearTab = 'WEAPON' | 'ARMOR' | 'SPELL_ITEM';
+
+function formatMasterStatBonus(
+  bonus: Partial<Record<'maxHp' | 'at' | 'df' | 'mg' | 'sp', number>>,
+): string {
+  const parts: string[] = [];
+  if (bonus.maxHp) parts.push(`HP+${bonus.maxHp}`);
+  if (bonus.at) parts.push(`AT+${bonus.at}`);
+  if (bonus.df) parts.push(`DF+${bonus.df}`);
+  if (bonus.mg) parts.push(`MG+${bonus.mg}`);
+  if (bonus.sp) parts.push(`SP+${bonus.sp}`);
+  return parts.join(' / ');
+}
 
 export const StockSellModal: React.FC<{
   state: GameState;
@@ -798,14 +817,90 @@ export const PassingBankModal: React.FC<{
                 </div>
               )}
 
-              {bankTab === 'JOB' && bp.canChangeJob && (
+              {bankTab === 'JOB' && bp.canChangeJob && (() => {
+                const equippedInherits = sanitizeInheritPassives(
+                  current,
+                  current.equippedInheritJobIds ?? [],
+                );
+                const handleToggleInherit = (jid: JobId) => {
+                  if (jid === current.jobId) return;
+                  const exists = equippedInherits.includes(jid);
+                  const nextList = exists
+                    ? equippedInherits.filter((id) => id !== jid)
+                    : equippedInherits.length >= 2
+                      ? [equippedInherits[1], jid]
+                      : [...equippedInherits, jid];
+                  onDispatch({
+                    type: 'SET_INHERIT_PASSIVES',
+                    playerId: current.id,
+                    jobIds: sanitizeInheritPassives(current, nextList),
+                  });
+                };
+
+                return (
                 <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-emerald-400/50 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-dq text-xs font-black text-emerald-300 tabular-nums">
+                        継承スキル（最大2枠・装備中 {equippedInherits.length}/2）
+                      </span>
+                      <span className="text-xs text-slate-300">
+                        職業Lv5マスターで継承解放（本職と同一職は装備不可）
+                      </span>
+                    </div>
+                    {current.masteredJobs.length === 0 ? (
+                      <div className="text-xs text-slate-400">
+                        マスター済みの職業がまだありません。戦闘や銀行周回でJobEXPを稼ぎLv5に到達すると永続ステータス＆継承パッシブが解放されます。
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap gap-1.5">
+                          {current.masteredJobs.map((mJid) => {
+                            const mj = JOBS[mJid];
+                            const isSameCurrent = mJid === current.jobId;
+                            const isEq = equippedInherits.includes(mJid);
+                            return (
+                              <button
+                                key={mJid}
+                                type="button"
+                                disabled={isSameCurrent}
+                                onClick={() => handleToggleInherit(mJid)}
+                                className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition min-h-[34px] ${
+                                  isSameCurrent
+                                    ? 'border-slate-600 bg-slate-800/70 text-slate-400 cursor-not-allowed'
+                                    : isEq
+                                      ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                                      : 'border-slate-600 bg-[var(--bg-surface)] text-slate-200 hover:border-sky-400'
+                                }`}
+                              >
+                                ★{mj.name}：{mj.inheritPassiveName}
+                                {isSameCurrent ? '（本職発動中）' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {equippedInherits.length > 0 && (
+                          <div className="text-xs text-slate-200 space-y-0.5 pt-1 border-t border-slate-700/70">
+                            {equippedInherits.map((eJid) => (
+                              <div key={`bank_inh_${eJid}`}>
+                                <span className="text-amber-300 font-bold">
+                                  [{JOBS[eJid].inheritPassiveName}]
+                                </span>{' '}
+                                {JOBS[eJid].inheritPassiveDesc}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+
                   {(
                     [
                       ['基本職', BASIC_JOBS],
-                      ['上級職 (Lv.3〜5以上＆基本職マスターで解放)', ADVANCED_JOBS],
-                      ['最上位職 (Lv.7〜8以上＆上級職で解放)', ULTIMATE_JOBS],
-                      ['レア隠し職 (さとり／設計図＋Lv5以上で転職可)', SECRET_JOBS],
+                      ['上級職 (基本職を★MASTERで解放)', ADVANCED_JOBS],
+                      ['最上位職 (キャラLv6〜7以上＆指定職★MASTERで解放)', ULTIMATE_JOBS],
+                      ['レア隠し職 (さとり／設計図＋キャラLv5以上で転職可)', SECRET_JOBS],
                     ] as const
                   ).map(([groupTitle, jobList]) => (
                     <div key={groupTitle} className="space-y-2">
@@ -825,6 +920,13 @@ export const PassingBankModal: React.FC<{
                           const isSecretUndiscovered = j.tier === 'SECRET' && !discovered;
                           const isSecretLevelGated =
                             j.tier === 'SECRET' && discovered && !unlocked;
+                          const jLv = getPlayerJobLevel(current, jid);
+                          const jExp = getPlayerJobExp(current, jid);
+                          const nextJExp = getJobExpForNextLevel(jLv);
+                          const jExpPct = isMastered
+                            ? 100
+                            : Math.max(0, Math.min(100, (jExp / Math.max(1, nextJExp)) * 100));
+                          const bonusText = formatMasterStatBonus(j.masterStatBonus);
 
                           return (
                             <div
@@ -860,13 +962,23 @@ export const PassingBankModal: React.FC<{
                                   <span className="font-dq font-black text-sm text-white truncate">
                                     {isSecretUndiscovered ? '？？？ (シークレット)' : j.name}
                                   </span>
-                                  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-white/25 text-[var(--text-gold)] shrink-0">
-                                    {isCur
-                                      ? '現在'
-                                      : isSecretLevelGated
-                                        ? '解放済(Lv5〜)'
-                                        : isMastered
-                                          ? '経験済'
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {!isSecretUndiscovered && (
+                                      <span
+                                        className={`text-xs font-bold px-1.5 py-0.5 rounded tabular-nums border ${
+                                          isMastered
+                                            ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                                            : 'bg-slate-800 border-slate-600 text-emerald-300'
+                                        }`}
+                                      >
+                                        {isMastered ? '★MASTER' : `JLv${jLv}/5`}
+                                      </span>
+                                    )}
+                                    <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-white/25 text-[var(--text-gold)] shrink-0">
+                                      {isCur
+                                        ? '現在'
+                                        : isSecretLevelGated
+                                          ? '解放済(Lv5〜)'
                                           : j.tier === 'SECRET'
                                             ? '隠し職'
                                             : j.tier === 'ULTIMATE'
@@ -874,18 +986,46 @@ export const PassingBankModal: React.FC<{
                                               : j.tier === 'ADVANCED'
                                                 ? '上級'
                                                 : '基本'}
-                                  </span>
+                                    </span>
+                                  </div>
                                 </div>
-                                <div className="text-xs text-emerald-200 mt-0.5 leading-snug">
+                                {!isSecretUndiscovered && (
+                                  <div className="mt-1 space-y-0.5">
+                                    <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden border border-white/15">
+                                      <div
+                                        className={`h-full ${isMastered ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                                        style={{ width: `${jExpPct}%` }}
+                                      />
+                                    </div>
+                                    <div className="text-xs text-slate-400 tabular-nums flex justify-between">
+                                      <span>
+                                        {isMastered
+                                          ? 'J-EXP MAX'
+                                          : `J-EXP ${jExp}/${nextJExp}`}
+                                      </span>
+                                      {bonusText && (
+                                        <span className="text-amber-300">
+                                          極意:{bonusText}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                                <div className="text-xs text-emerald-200 mt-1 leading-snug">
                                   {isSecretUndiscovered
                                     ? '宝箱・カジノ・チャンスで「さとり／設計図」を入手すると正体が判明します'
                                     : `${j.passiveName}: ${j.passiveDesc}`}
                                 </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                {!isSecretUndiscovered && (
+                                  <div className="text-xs text-sky-200 mt-0.5 leading-snug">
+                                    継承[{j.inheritPassiveName}]: {j.inheritPassiveDesc}
+                                  </div>
+                                )}
+                                <div className="text-xs text-slate-400 mt-0.5">
                                   条件: {j.unlockDesc}
                                 </div>
                                 {isSecretLevelGated && (
-                                  <div className="mt-1.5 text-[11px] font-bold text-amber-300">
+                                  <div className="mt-1.5 text-xs font-bold text-amber-300">
                                     解放済（Lv5以上で転職可）
                                   </div>
                                 )}
@@ -912,7 +1052,8 @@ export const PassingBankModal: React.FC<{
                     </div>
                   ))}
                 </div>
-              )}
+                );
+              })()}
 
               {bankTab === 'GEAR' && bp.canBuyEquipment && (
                 <div className="space-y-2.5">

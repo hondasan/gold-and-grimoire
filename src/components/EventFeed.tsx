@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Award,
   Building2,
   ChevronDown,
   ChevronUp,
@@ -83,6 +84,8 @@ function getCategorySpec(type: GameEventType): {
       return { label: '魔術', Icon: Sparkles, cls: 'bg-purple-500/20 text-purple-200 border-purple-400/60', borderHex: '#a855f7' };
     case 'JOB_CHANGED':
       return { label: '転職', Icon: UserCheck, cls: 'bg-violet-500/20 text-violet-200 border-violet-400/60', borderHex: '#8b5cf6' };
+    case 'JOB_MASTERED':
+      return { label: '極意', Icon: Award, cls: 'bg-amber-400/25 text-amber-200 border-amber-300', borderHex: '#fbbf24' };
     case 'BATTLE_START':
     case 'BATTLE_CLASH':
     case 'BATTLE_END':

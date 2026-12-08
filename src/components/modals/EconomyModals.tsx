@@ -52,10 +52,18 @@ export const EconomyModals: React.FC<EconomyModalsProps> = ({
   }
 
   if (inspectedPlayerId) {
+    const canEditInherit = Boolean(
+      isMyTurn &&
+        current &&
+        inspectedPlayerId === current.id &&
+        (state.phase === 'PRE_ROLL' || state.phase === 'PASSING_BANK'),
+    );
     return (
       <PlayerInspectModal
         state={state}
         playerId={inspectedPlayerId}
+        canEditInherit={canEditInherit}
+        onDispatch={onDispatch}
         onClose={onCloseInspectPlayer}
         onSelectPlayer={onSelectInspectPlayer}
       />

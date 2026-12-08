@@ -336,6 +336,7 @@ class SoundEngine {
         this.playLevelUp();
         break;
       case 'JOB_CHANGED':
+      case 'JOB_MASTERED':
       case 'AREA_MONOPOLY':
       case 'SHOP_ROYAL_EVOLVE':
       case 'RARE_LOOT':

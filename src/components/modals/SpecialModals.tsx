@@ -4,22 +4,19 @@ import {
   Crown,
   Flame,
   Gavel,
-  Gift,
   Handshake,
   Skull,
   Sparkles,
   Trophy,
   Zap,
 } from 'lucide-react';
-import { getEquipmentSpecialBadge, getItemRarity, ITEM_BY_ID } from '../../data/items';
-import { JOBS } from '../../data/jobs';
+import { ITEM_BY_ID } from '../../data/items';
 import { calculatePlayerAssetBreakdown } from '../../engine/economy';
-import { previewEquipmentPurchase } from '../../engine/rpg';
 import { GameAction, GameState, NegotiationOffer } from '../../types/game';
 import { CharPortrait } from '../CharPortrait';
-import { CharacterPixelSprite } from '../PixelSprites';
 import { ResultStatsView } from '../ResultStatsView';
 import { CasinoModal } from './CasinoModal';
+import { TreasureRouletteModal } from './TreasureRouletteModal';
 
 interface SpecialModalsProps {
   state: GameState;
@@ -340,162 +337,19 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     );
   }
 
-  // 4-B. ランダム宝箱オープンモーダル（CPU単体行動時は非表示）
+  // 4-B. ランダム宝箱ルーレットモーダル（CPU単体行動時は非表示）
   if (state.phase === 'TREASURE_EVENT' && state.treasure) {
     const tr = state.treasure;
     const opener = state.players.find((p) => p.id === tr.playerId)!;
     const canAct = controlledPlayerIds.includes(opener.id);
     if (!canAct && opener.isCpu) return null;
-    const item = tr.itemId ? ITEM_BY_ID[tr.itemId] : null;
-    const rarity = item ? getItemRarity(item) : null;
-    const spBadge = item ? getEquipmentSpecialBadge(item) : null;
-    const equipCompare =
-      item &&
-      (item.kind === 'WEAPON' ||
-        item.kind === 'ARMOR' ||
-        item.kind === 'ATTACK_SPELL' ||
-        item.kind === 'DEFENSE_SPELL')
-        ? previewEquipmentPurchase(opener, item.id)
-        : null;
-
-    let statBadge = '財宝';
-    if (tr.secretJobId) statBadge = '激レア転職の書（さとり）';
-    if (item?.kind === 'WEAPON') statBadge = `武器 / AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
-    if (item?.kind === 'ARMOR') statBadge = `防具 / DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
-    if (item?.kind === 'ATTACK_SPELL') statBadge = `攻撃魔法 / 威力${item.power}`;
-    if (item?.kind === 'DEFENSE_SPELL') statBadge = `防御魔法 / 軽減${Math.round(item.reductionRatio * 100)}%`;
-    if (item?.kind === 'FIELD_SPELL') statBadge = 'フィールド魔法';
-    if (item?.kind === 'FIELD_ITEM') statBadge = 'アイテム';
-
-    const secretNeedsLv5 = Boolean(tr.secretJobId && opener.level < 5);
-
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-md w-full p-6 text-center space-y-4 bg-[var(--bg-surface)]">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-300 text-xs font-bold">
-            <Gift className="w-4 h-4" /> TREASURE CHEST
-          </div>
-          {tr.secretJobId ? (
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="rounded-2xl bg-[var(--bg-elevated)] border-2 border-[var(--border-gold)] p-2 shadow-[0_0_20px_rgba(251,191,36,0.5)]">
-                <CharacterPixelSprite
-                  characterId={opener.characterId}
-                  jobId={tr.secretJobId}
-                  playerColor={opener.color}
-                  animated
-                  size={64}
-                />
-              </div>
-              <span className="font-dq text-xs font-black text-[var(--text-gold)]">
-                {secretNeedsLv5
-                  ? `隠し職業「${JOBS[tr.secretJobId].name}」を解放（Lv5以上で転職可）`
-                  : `隠し職業「${JOBS[tr.secretJobId].name}」へ覚醒転職`}
-              </span>
-            </div>
-          ) : (
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/50 flex items-center justify-center">
-              <Gift className="w-8 h-8 text-amber-300" />
-            </div>
-          )}
-          <div>
-            <div className="text-[11px] font-bold text-sky-300 flex items-center justify-center gap-1.5 flex-wrap">
-              {rarity && (
-                <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${rarity.badgeClass}`}>
-                  {rarity.label}
-                </span>
-              )}
-              <span>{statBadge}</span>
-              {spBadge && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold inline-flex items-center gap-0.5">
-                  <Sparkles className="w-3 h-3" />
-                  {spBadge}
-                </span>
-              )}
-            </div>
-            <h2 className="text-xl font-black text-amber-200 mt-1">{tr.headline}</h2>
-            <p className="text-xs text-slate-200 mt-1.5">{tr.description}</p>
-          </div>
-
-          {equipCompare && (
-            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-slate-700 text-left text-xs space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400">
-                  現在: <strong className="text-white">{equipCompare.currentEquippedName ?? 'なし'}</strong>
-                </span>
-                {equipCompare.isAlreadyEquipped ? (
-                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 font-bold text-[11px]">
-                    同一装備中
-                  </span>
-                ) : (
-                  <span
-                    className={`px-2 py-0.5 rounded-full font-bold text-[11px] tabular-nums ${
-                      equipCompare.powerDelta > 0
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : equipCompare.powerDelta < 0
-                          ? 'bg-rose-500/20 text-rose-300'
-                          : 'bg-slate-700 text-slate-200'
-                    }`}
-                  >
-                    {equipCompare.spellDeltaText
-                      ? equipCompare.spellDeltaText
-                      : `戦闘力 ${equipCompare.powerDelta >= 0 ? `+${equipCompare.powerDelta}` : equipCompare.powerDelta}`}
-                  </span>
-                )}
-              </div>
-              {equipCompare.tradeInRefund > 0 && !equipCompare.isAlreadyEquipped && (
-                <div className="text-[11px] text-emerald-300 font-bold tabular-nums">
-                  装備すると今の装備が +{equipCompare.tradeInRefund.toLocaleString()}G で下取りされます
-                </div>
-              )}
-            </div>
-          )}
-
-          {!canAct ? (
-            <div className="text-xs font-bold text-slate-300">
-              {opener.name} が宝箱の中身を確認しています…
-            </div>
-          ) : !item && !tr.secretJobId ? (
-            <button
-              type="button"
-              onClick={() =>
-                onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'EQUIP_OR_KEEP' })
-              }
-              className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg tabular-nums min-h-[48px]"
-            >
-              受け取る（+{tr.goldAmount.toLocaleString()}G）
-            </button>
-          ) : (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'EQUIP_OR_KEEP' })
-                }
-                className="py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white font-black text-xs shadow-lg min-h-[48px]"
-              >
-                {tr.secretJobId
-                  ? secretNeedsLv5
-                    ? 'さとりを受け取り解放'
-                    : 'さとりを使って転職'
-                  : equipCompare
-                    ? equipCompare.tradeInRefund > 0
-                      ? `装備 (下取+${equipCompare.tradeInRefund.toLocaleString()}G)`
-                      : '装備する'
-                    : '手に入れる'}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'SELL' })
-                }
-                className="py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-lg"
-              >
-                売却して換金 (+{tr.sellValue}G)
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      <TreasureRouletteModal
+        treasure={tr}
+        opener={opener}
+        canAct={canAct}
+        onDispatch={onDispatch}
+      />
     );
   }
 

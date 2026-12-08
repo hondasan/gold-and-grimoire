@@ -7,6 +7,7 @@ import {
   PlayerState,
 } from '../types/game';
 import { pickOne, randInt } from './rng';
+import { hasInheritPassive } from './rpg';
 
 export function getHighLowMultipliers(cur: number): {
   highMult: number;
@@ -38,7 +39,12 @@ function applyCasinoWinBonus(
   events: GameEvent[],
   logs: string[],
 ): { player: PlayerState; finalPrize: number; rngState: number; bonusMsg: string } {
-  const finalPrize = player.jobId === 'GADABOUT' ? Math.floor(basePrize * 1.15) : basePrize;
+  const finalPrize =
+    player.jobId === 'GADABOUT'
+      ? Math.floor(basePrize * 1.15)
+      : hasInheritPassive(player, 'GADABOUT')
+        ? Math.floor(basePrize * 1.08)
+        : basePrize;
   const netProfit = finalPrize - wager;
   let nextPlayer: PlayerState = { ...player, cash: player.cash + finalPrize };
   let rng = rngState;

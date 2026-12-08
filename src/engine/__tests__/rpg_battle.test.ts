@@ -283,11 +283,12 @@ describe('RPG & Battle Mechanics', () => {
     expect(JOBS.LIQUID_METAL_SLIME.name).toBe('はぐれメタル');
 
     let state = makeTestState();
-    // 遊び人 Lv4 -> 賢者・スーパースター解放 / 武闘家 Lv7 -> ゴッドハンド解放確認
+    // 遊び人 ★MASTER -> 賢者・スーパースター解放 / 武闘家＆バトマス ★MASTER & Lv6 -> ゴッドハンド解放確認
     state.players[0] = {
       ...state.players[0],
       jobId: 'GADABOUT',
       level: 4,
+      masteredJobs: ['GADABOUT'],
     };
     expect(isJobUnlocked(state.players[0], 'SAGE')).toBe(true);
     expect(isJobUnlocked(state.players[0], 'SUPERSTAR')).toBe(true);
@@ -295,7 +296,8 @@ describe('RPG & Battle Mechanics', () => {
     state.players[0] = {
       ...state.players[0],
       jobId: 'MARTIAL_ARTIST',
-      level: 7,
+      level: 6,
+      masteredJobs: ['MARTIAL_ARTIST', 'BATTLEMASTER'],
     };
     expect(isJobUnlocked(state.players[0], 'PALADIN')).toBe(true);
     expect(isJobUnlocked(state.players[0], 'GODHAND')).toBe(true);

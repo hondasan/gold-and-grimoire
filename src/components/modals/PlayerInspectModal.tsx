@@ -23,14 +23,20 @@ import { calculatePlayerAssetBreakdown } from '../../engine/economy';
 import {
   calculateCombatPower,
   getEffectiveStats,
+  getJobExpForNextLevel,
+  getPlayerJobExp,
+  getPlayerJobLevel,
   getPowerRank,
+  sanitizeInheritPassives,
 } from '../../engine/rpg';
-import { GameState } from '../../types/game';
+import { GameAction, GameState, JobId } from '../../types/game';
 import { CharPortrait } from '../CharPortrait';
 
 interface PlayerInspectModalProps {
   state: GameState;
   playerId: string;
+  canEditInherit?: boolean;
+  onDispatch?: (action: GameAction) => void;
   onClose: () => void;
   onSelectPlayer?: (playerId: string) => void;
 }
@@ -38,6 +44,8 @@ interface PlayerInspectModalProps {
 export const PlayerInspectModal: React.FC<PlayerInspectModalProps> = ({
   state,
   playerId,
+  canEditInherit = false,
+  onDispatch,
   onClose,
   onSelectPlayer,
 }) => {
@@ -60,6 +68,28 @@ export const PlayerInspectModal: React.FC<PlayerInspectModalProps> = ({
   const savedA = p.darkLordSavedArmorId ? getArmor(p.darkLordSavedArmorId) : null;
 
   const expPct = Math.max(0, Math.min(100, (p.exp / Math.max(1, p.nextExp)) * 100));
+  const jLv = getPlayerJobLevel(p);
+  const jExp = getPlayerJobExp(p);
+  const nextJExp = getJobExpForNextLevel(jLv);
+  const jMastered = p.masteredJobs.includes(p.jobId);
+  const jExpPct = jMastered
+    ? 100
+    : Math.max(0, Math.min(100, (jExp / Math.max(1, nextJExp)) * 100));
+  const equippedInherits = sanitizeInheritPassives(p, p.equippedInheritJobIds ?? []);
+  const handleToggleInherit = (jid: JobId) => {
+    if (!canEditInherit || !onDispatch || jid === p.jobId) return;
+    const isSelected = equippedInherits.includes(jid);
+    const nextList = isSelected
+      ? equippedInherits.filter((id) => id !== jid)
+      : equippedInherits.length >= 2
+        ? [equippedInherits[1], jid]
+        : [...equippedInherits, jid];
+    onDispatch({
+      type: 'SET_INHERIT_PASSIVES',
+      playerId: p.id,
+      jobIds: sanitizeInheritPassives(p, nextList),
+    });
+  };
 
   const equipBonusHp = a?.hpBonus ?? 0;
   const equipBonusAt = w?.atBonus ?? 0;
@@ -150,6 +180,19 @@ export const PlayerInspectModal: React.FC<PlayerInspectModalProps> = ({
               </div>
               <div className="mt-1.5 h-2 w-full bg-slate-800 rounded-full overflow-hidden border border-white/20">
                 <div className="h-full bg-amber-400" style={{ width: `${expPct}%` }} />
+              </div>
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs font-bold">
+                <span className="text-emerald-300 tabular-nums">
+                  {jMastered ? '職業ランク ★MASTER' : `職業Lv ${jLv}/5`}
+                </span>
+                <span className="text-slate-300 tabular-nums">
+                  {jMastered
+                    ? '継承パッシブ解放済'
+                    : `次JLvまであと ${Math.max(0, nextJExp - jExp)} J-EXP`}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 w-full bg-slate-800 rounded-full overflow-hidden border border-white/15">
+                <div className="h-full bg-emerald-400" style={{ width: `${jExpPct}%` }} />
               </div>
             </div>
           </div>
@@ -255,11 +298,70 @@ export const PlayerInspectModal: React.FC<PlayerInspectModalProps> = ({
           ))}
         </div>
 
-        <div className="text-xs bg-[var(--bg-elevated)] p-3 rounded-xl border border-slate-700/80">
-          <span className="font-bold text-[var(--text-gold)]">
-            特性「{JOBS[p.jobId].passiveName}」:
-          </span>
-          <span className="text-slate-200 ml-1">{JOBS[p.jobId].passiveDesc}</span>
+        <div className="text-xs bg-[var(--bg-elevated)] p-3 rounded-xl border border-slate-700/80 space-y-2">
+          <div>
+            <span className="font-bold text-[var(--text-gold)]">
+              特性「{JOBS[p.jobId].passiveName}」:
+            </span>
+            <span className="text-slate-200 ml-1">{JOBS[p.jobId].passiveDesc}</span>
+          </div>
+          <div className="pt-2 border-t border-slate-700/70 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-emerald-300 tabular-nums">
+                マスター継承スキル（{equippedInherits.length}/2枠）
+              </span>
+              {canEditInherit && (
+                <span className="text-xs text-sky-300">タップで着脱</span>
+              )}
+            </div>
+            {p.masteredJobs.length === 0 ? (
+              <div className="text-slate-400">
+                マスター済みの職業がありません（職業Lv5到達で永続ボーナス＆継承解放）
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {p.masteredJobs.map((jid) => {
+                    const jj = JOBS[jid];
+                    const isCurJob = jid === p.jobId;
+                    const active = equippedInherits.includes(jid);
+                    return (
+                      <button
+                        key={jid}
+                        type="button"
+                        disabled={!canEditInherit || isCurJob}
+                        onClick={() => handleToggleInherit(jid)}
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition ${
+                          isCurJob
+                            ? 'border-slate-600 bg-slate-800/70 text-slate-400 cursor-not-allowed'
+                            : active
+                              ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                              : canEditInherit
+                                ? 'border-slate-600 bg-[var(--bg-surface)] text-slate-300 hover:border-sky-400'
+                                : 'border-slate-700 bg-[var(--bg-surface)] text-slate-400'
+                        }`}
+                      >
+                        ★{jj.name}・{jj.inheritPassiveName}
+                        {isCurJob ? ' (本職中)' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+                {equippedInherits.length > 0 && (
+                  <div className="space-y-0.5 text-slate-300">
+                    {equippedInherits.map((jid) => (
+                      <div key={`desc_${jid}`}>
+                        <span className="text-amber-300 font-bold">
+                          [{JOBS[jid].inheritPassiveName}]
+                        </span>{' '}
+                        {JOBS[jid].inheritPassiveDesc}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         <div className="space-y-2 text-xs">

@@ -25,6 +25,7 @@ import {
   getBattleEra,
   getEffectiveStats,
   grantExpAndLevelUp,
+  hasInheritPassive,
   tryApplyCurseToTile,
   updatePlayerMatchStats,
 } from './rpg';
@@ -217,7 +218,10 @@ function getJobSpeedMult(player: PlayerState): number {
             : player.jobId === 'MARTIAL_ARTIST' || player.jobId === 'DANCER'
               ? 1.1
               : 1.0;
-  return jobMult * (getWeapon(player.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
+  const inheritMult =
+    (hasInheritPassive(player, 'NINJA') ? 1.12 : 1.0) *
+    (hasInheritPassive(player, 'RANGER') ? 1.1 : 1.0);
+  return jobMult * inheritMult * (getWeapon(player.weaponId)?.effect === 'FIRST_STRIKE' ? 1.25 : 1.0);
 }
 
 export function initPvpBattle(
@@ -484,7 +488,8 @@ export function resolveBattleExchange(
   } else if (atkCmd === 'FLEE') {
     const fleeBonus =
       (atkPlayer && (atkPlayer.jobId === 'THIEF' || atkPlayer.jobId === 'NINJA') ? 20 : 0) +
-      (atkPlayer?.jobId === 'RANGER' ? 15 : 0);
+      (atkPlayer?.jobId === 'RANGER' ? 15 : 0) +
+      (atkPlayer && hasInheritPassive(atkPlayer, 'THIEF') ? 10 : 0);
     const rate =
       atkPlayer?.jobId === 'LIQUID_METAL_SLIME'
         ? 95
@@ -570,6 +575,50 @@ export function resolveBattleExchange(
       if (atkPlayer.jobId === 'DARK_KNIGHT') {
         baseJobBuffMult *= 1.26;
         jobCritBonus += 15;
+      }
+      // 継承パッシブ攻撃・会心補正
+      if (hasInheritPassive(atkPlayer, 'WARRIOR') && atkCmd === 'SPECIAL') {
+        baseJobBuffMult *= 1.08;
+      }
+      if (hasInheritPassive(atkPlayer, 'MAGE') && atkCmd === 'MAGIC') {
+        baseJobBuffMult *= 1.1;
+      }
+      if (hasInheritPassive(atkPlayer, 'MARTIAL_ARTIST')) {
+        jobCritBonus += 8;
+      }
+      if (hasInheritPassive(atkPlayer, 'DANCER')) {
+        jobCritBonus += 5;
+      }
+      if (
+        hasInheritPassive(atkPlayer, 'BATTLEMASTER') &&
+        (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')
+      ) {
+        baseJobBuffMult *= 1.1;
+      }
+      if (hasInheritPassive(atkPlayer, 'SAGE') && atkCmd === 'MAGIC') {
+        baseJobBuffMult *= 1.12;
+      }
+      if (hasInheritPassive(atkPlayer, 'ARMAMENTALIST')) {
+        baseJobBuffMult *= 1.08;
+      }
+      if (hasInheritPassive(atkPlayer, 'MONSTER_MASTER') && !battle.isPvp && battle.monster) {
+        baseJobBuffMult *= 1.15;
+      }
+      if (hasInheritPassive(atkPlayer, 'HERO')) {
+        baseJobBuffMult *= 1.1;
+      }
+      if (
+        hasInheritPassive(atkPlayer, 'GODHAND') &&
+        (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')
+      ) {
+        baseJobBuffMult *= 1.12;
+        jobCritBonus += 10;
+      }
+      if (hasInheritPassive(atkPlayer, 'DRUID') && atkCmd === 'MAGIC') {
+        baseJobBuffMult *= 1.16;
+      }
+      if (hasInheritPassive(atkPlayer, 'DRAGON')) {
+        baseJobBuffMult *= 1.12;
       }
       if ((atkPlayer.attackBuffTurns ?? 0) > 0) {
         baseJobBuffMult *= 1.25;
@@ -718,6 +767,12 @@ export function resolveBattleExchange(
                 : defPlayer?.jobId === 'DANCER' && atkCmd !== 'MAGIC'
                   ? 0.88
                   : 1.0;
+    if (defPlayer) {
+      if (hasInheritPassive(defPlayer, 'DANCER') && atkCmd !== 'MAGIC') defJobReduce *= 0.94;
+      if (hasInheritPassive(defPlayer, 'PALADIN')) defJobReduce *= 0.92;
+      if (hasInheritPassive(defPlayer, 'HERO')) defJobReduce *= 0.92;
+      if (hasInheritPassive(defPlayer, 'LIQUID_METAL_SLIME')) defJobReduce *= 0.88;
+    }
     if (defArmor?.effect === 'MAOU_DARK_ARMOR') {
       defJobReduce *= 0.82;
     }
@@ -741,10 +796,14 @@ export function resolveBattleExchange(
       const baseDmg = Math.max(6, (atkStats.at * 1.45 - effectiveDf * 0.65) * atkJobMult * variance);
       if (defCmd === 'DEFEND') {
         const knightRed = defPlayer?.jobId === 'KNIGHT' ? 0.35 : 0.5;
+        const knightInheritRed = defPlayer && hasInheritPassive(defPlayer, 'KNIGHT') ? 0.88 : 1.0;
         const barrierBreakRed = atkWeapon?.effect === 'BARRIER_BREAKER' ? 0.85 : knightRed;
         const spikeGuardRed =
           defArmor?.effect === 'SPIKE_SHIELD' || defArmor?.effect === 'MAOU_DARK_ARMOR' ? 0.85 : 1.0;
-        dmgToDef = Math.max(3, Math.floor(baseDmg * barrierBreakRed * spikeGuardRed * defJobReduce));
+        dmgToDef = Math.max(
+          3,
+          Math.floor(baseDmg * barrierBreakRed * knightInheritRed * spikeGuardRed * defJobReduce),
+        );
         clashLabel = atkWeapon?.effect === 'BARRIER_BREAKER' ? '💥 ガード貫通!' : '🛡 ぼうぎょ軽減';
         note = `${defName}の防御が通常攻撃を軽減！`;
       } else if (defCmd === 'COUNTER') {
@@ -762,7 +821,9 @@ export function resolveBattleExchange(
         (atkStats.at * 2.15 - effectiveDf * 0.55) * atkJobMult * variance,
       );
       if (defCmd === 'COUNTER') {
-        const knightBoost = defPlayer?.jobId === 'KNIGHT' ? 1.25 : 1.0;
+        const knightBoost =
+          (defPlayer?.jobId === 'KNIGHT' ? 1.25 : 1.0) *
+          (defPlayer && hasInheritPassive(defPlayer, 'KNIGHT') ? 1.12 : 1.0);
         if (atkWeapon?.effect === 'COUNTER_BREAKER') {
           dmgToAtk = Math.max(
             5,
@@ -834,14 +895,20 @@ export function resolveBattleExchange(
     if (
       dmgToDef > 0 &&
       (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL') &&
-      (atkWeapon?.effect === 'DOUBLE_STRIKE' || atkPlayer?.jobId === 'KILLER_MACHINE')
+      (atkWeapon?.effect === 'DOUBLE_STRIKE' ||
+        atkPlayer?.jobId === 'KILLER_MACHINE' ||
+        (atkPlayer && hasInheritPassive(atkPlayer, 'KILLER_MACHINE')))
     ) {
       const followRate =
         atkWeapon?.effect === 'DOUBLE_STRIKE' && atkPlayer?.jobId === 'KILLER_MACHINE'
           ? 0.4
           : atkWeapon?.effect === 'DOUBLE_STRIKE'
-            ? 0.35
-            : 0.25;
+            ? atkPlayer && hasInheritPassive(atkPlayer, 'KILLER_MACHINE')
+              ? 0.4
+              : 0.35
+            : atkPlayer?.jobId === 'KILLER_MACHINE'
+              ? 0.25
+              : 0.12;
       const bonusHit = Math.max(4, Math.floor(dmgToDef * followRate));
       dmgToDef += bonusHit;
       note += ` (連撃追撃 +${bonusHit}!)`;
@@ -873,14 +940,17 @@ export function resolveBattleExchange(
       (atkWeapon?.effect === 'LIFESTEAL' ||
         atkWeapon?.effect === 'TRIPLE_BREAKER' ||
         atkWeapon?.effect === 'MAOU_DRAGON_BLADE' ||
-        atkPlayer?.jobId === 'DARK_KNIGHT')
+        atkPlayer?.jobId === 'DARK_KNIGHT' ||
+        (atkPlayer && hasInheritPassive(atkPlayer, 'DARK_KNIGHT')))
     ) {
       const rate =
         atkWeapon?.effect === 'MAOU_DRAGON_BLADE'
           ? 0.25
           : atkWeapon?.effect === 'LIFESTEAL' || atkWeapon?.effect === 'TRIPLE_BREAKER'
             ? 0.2
-            : 0.18;
+            : atkPlayer?.jobId === 'DARK_KNIGHT'
+              ? 0.18
+              : 0.08;
       healAtk += Math.max(3, Math.floor(dmgToDef * rate));
     }
     if (effectiveTag && dmgToDef > 0) {
@@ -1168,7 +1238,12 @@ export function resolveBattleExchange(
 
     if (winnerId === player.id) {
       const mmMult = player.jobId === 'MONSTER_MASTER' ? 1.25 : 1.0;
-      const thiefMult = player.jobId === 'THIEF' ? 1.15 : 1.0;
+      const thiefMult =
+        player.jobId === 'THIEF'
+          ? 1.15
+          : hasInheritPassive(player, 'THIEF')
+            ? 1.08
+            : 1.0;
       rewardGold = Math.round(battle.monster.rewardGold * mmMult * thiefMult);
       let expMult = 1.0;
       if (player.jobId === 'WARRIOR') expMult *= 1.15;
@@ -1181,7 +1256,12 @@ export function resolveBattleExchange(
       const dropRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = dropRoll.nextState;
 
-      const dropChance = player.jobId === 'GADABOUT' ? 55 : 45;
+      const dropChance =
+        player.jobId === 'GADABOUT'
+          ? 55
+          : hasInheritPassive(player, 'GADABOUT')
+            ? 50
+            : 45;
       const rareRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = rareRoll.nextState;
       const rareChance = battle.monster.isFieldBoss

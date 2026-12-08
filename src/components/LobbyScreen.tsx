@@ -28,6 +28,7 @@ import {
   JobId,
   LobbyPlayerSlot,
   LobbySettings,
+  MapCustomPreset,
 } from '../types/game';
 import { CharPortrait } from './CharPortrait';
 
@@ -99,6 +100,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     () =>
       roomStatus?.settings ?? {
         mapId: MAPS[0].id,
+        mapCustomPreset: 'STANDARD',
         victoryMode: 'TARGET_NET_WORTH',
         targetNetWorth: MAPS[0].recommendedTargetWorth.STANDARD,
         turnLimit: 50,
@@ -262,6 +264,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   const quickSettings: LobbySettings = {
                     ...settings,
                     mapId: 'simple_ring',
+                    mapCustomPreset: settings.mapCustomPreset ?? 'STANDARD',
                     victoryMode: 'TARGET_NET_WORTH',
                     targetNetWorth: 8000,
                     bankruptcyMode: 'REVIVE',
@@ -756,6 +759,79 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </button>
               ))}
             </div>
+
+            {/* マップ出現傾向カスタマイズ */}
+            {(() => {
+              const currentPreset = displayedSettings.mapCustomPreset ?? 'STANDARD';
+              const swappableTypes = new Set([
+                'CHANCE',
+                'MONSTER',
+                'TREASURE',
+                'CASINO',
+                'HOLIDAY',
+                'VACANT',
+              ]);
+              const countDelta = (targets: string[]) => {
+                const candidates = currentMap.tiles.filter(
+                  (t) => swappableTypes.has(t.type) && !targets.includes(t.type),
+                ).length;
+                if (candidates === 0) return 0;
+                return Math.min(4, Math.max(candidates >= 2 ? 2 : 1, Math.floor(candidates * 0.45)));
+              };
+              const presetOptions: Array<{
+                id: MapCustomPreset;
+                label: string;
+                hint: string;
+              }> = [
+                { id: 'STANDARD', label: '標準', hint: '初期バランス' },
+                {
+                  id: 'TREASURE_RICH',
+                  label: '宝箱多め',
+                  hint: `宝箱 +${countDelta(['TREASURE'])}目安`,
+                },
+                {
+                  id: 'MONSTER_RICH',
+                  label: '敵多め',
+                  hint: `魔物 +${countDelta(['MONSTER'])}目安`,
+                },
+                {
+                  id: 'CHAOS_RICH',
+                  label: '好機・娯楽多め',
+                  hint: `機会 +${countDelta(['CASINO', 'CHANCE'])}目安`,
+                },
+              ];
+              return (
+                <div className="shrink-0 rounded-xl bg-[var(--bg-elevated)] border border-slate-700 p-2">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-xs font-bold text-slate-200">マップ出現カスタム</span>
+                    <span className="text-xs text-slate-400">拠点・店マスは固定維持</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+                    {presetOptions.map((opt) => {
+                      const active = currentPreset === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                          onClick={() => updateSettings({ mapCustomPreset: opt.id })}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition disabled:opacity-50 ${
+                            active
+                              ? 'bg-amber-400/20 border-amber-400 text-amber-200 font-black'
+                              : 'bg-[var(--bg-surface)] border-slate-700 text-slate-300 hover:border-sky-400'
+                          }`}
+                        >
+                          <div className="text-xs truncate">{opt.label}</div>
+                          <div className="text-xs text-slate-400 tabular-nums truncate">
+                            {opt.hint}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* 折りたたみ式「詳細ルール設定」（デフォルト閉） */}
             <details className="group shrink-0 rounded-xl bg-[var(--bg-elevated)] border border-slate-700 p-2">

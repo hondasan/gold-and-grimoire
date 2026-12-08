@@ -19,7 +19,10 @@ import {
   PlayerMatchStats,
   PlayerState,
   PlayerStats,
+  TreasureChestTier,
   TreasureRewardState,
+  TreasureRouletteSlot,
+  TreasureTrapType,
 } from '../types/game';
 import {
   calculatePlayerNetWorth,
@@ -47,6 +50,52 @@ export function getEffectiveStats(player: PlayerState): PlayerStats {
 
 export function expForNextLevel(level: number): number {
   return Math.floor(35 + level * 22 + level * level * 3);
+}
+
+const JOB_EXP_TABLE: Record<number, number> = {
+  1: 80,
+  2: 120,
+  3: 160,
+  4: 200,
+};
+
+export function getJobExpForNextLevel(jobLevel: number): number {
+  return JOB_EXP_TABLE[jobLevel] ?? 0;
+}
+
+export function getPlayerJobLevel(player: PlayerState, jobId?: JobId): number {
+  const jid = jobId ?? player.jobId;
+  if (player.masteredJobs.includes(jid)) return 5;
+  const raw = player.jobLevelByJobId?.[jid];
+  if (typeof raw === 'number' && raw >= 1) return Math.min(5, Math.floor(raw));
+  return 1;
+}
+
+export function getPlayerJobExp(player: PlayerState, jobId?: JobId): number {
+  const jid = jobId ?? player.jobId;
+  if (getPlayerJobLevel(player, jid) >= 5) return 0;
+  return Math.max(0, player.jobExpByJobId?.[jid] ?? 0);
+}
+
+export function hasInheritPassive(player: PlayerState, jobId: JobId): boolean {
+  if (player.jobId === jobId) return false;
+  return Boolean(player.equippedInheritJobIds?.includes(jobId));
+}
+
+export function sanitizeInheritPassives(
+  player: PlayerState,
+  jobIds: JobId[],
+): JobId[] {
+  const masteredSet = new Set<JobId>(player.masteredJobs);
+  const res: JobId[] = [];
+  for (const jid of jobIds) {
+    if (jid === player.jobId) continue;
+    if (!masteredSet.has(jid)) continue;
+    if (res.includes(jid)) continue;
+    res.push(jid);
+    if (res.length >= 2) break;
+  }
+  return res;
 }
 
 export function getBattleEra(turnOrState: number | GameState): {
@@ -316,6 +365,96 @@ export function getPowerRank(power: number): {
   return { rank: 'D', badgeClass: 'bg-slate-500 text-white' };
 }
 
+function pickTreasureItemSlot(
+  rngState: number,
+  maxTier: 1 | 2 | 3,
+  preferRare: boolean,
+): { slot: TreasureRouletteSlot; nextRng: number } {
+  let rng = rngState;
+  const rarePool = RARE_NONSHOP_ITEMS.filter((it) =>
+    'tier' in it ? it.tier <= maxTier : true,
+  );
+  const catalogPool = ALL_CATALOG_ITEMS.filter((it) => {
+    if ('exclusive' in it && it.exclusive) return false;
+    if ('tier' in it) return it.tier <= maxTier;
+    return true;
+  });
+
+  if (preferRare && rarePool.length > 0) {
+    const picked = pickOne(rng, rarePool);
+    rng = picked.nextState;
+    const it = picked.value;
+    return {
+      nextRng: rng,
+      slot: {
+        label: it.name,
+        kind: 'RARE_ITEM',
+        itemId: it.id,
+      },
+    };
+  }
+  const pool = catalogPool.length > 0 ? catalogPool : ALL_CATALOG_ITEMS;
+  const picked = pickOne(rng, pool);
+  rng = picked.nextState;
+  const it = picked.value;
+  return {
+    nextRng: rng,
+    slot: {
+      label: it.name,
+      kind: isShopPurchasable(it) ? 'ITEM' : 'RARE_ITEM',
+      itemId: it.id,
+    },
+  };
+}
+
+function makeSecretJobSlot(
+  rngState: number,
+  player: PlayerState,
+): { slot: TreasureRouletteSlot; nextRng: number } {
+  const owned = new Set<JobId>([
+    ...(player.unlockedSecretJobs ?? []),
+    ...player.masteredJobs,
+    player.jobId,
+  ]);
+  const unowned = (['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'] as JobId[]).filter(
+    (j) => !owned.has(j),
+  );
+  const pool: JobId[] =
+    unowned.length > 0 ? unowned : ['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'];
+  const picked = pickOne(rngState, pool);
+  const jid = picked.value;
+  const label =
+    jid === 'DRAGON'
+      ? '竜のさとり'
+      : jid === 'KILLER_MACHINE'
+        ? '設計図'
+        : 'はぐれさとり';
+  return {
+    nextRng: picked.nextState,
+    slot: {
+      label,
+      kind: 'SECRET_JOB',
+      secretJobId: jid,
+    },
+  };
+}
+
+function makeTrapSlot(trapType: TreasureTrapType, trapValue: number): TreasureRouletteSlot {
+  if (trapType === 'LOSE_GOLD') {
+    return { label: `-${trapValue}G`, kind: 'TRAP', trapType, trapValue };
+  }
+  if (trapType === 'LOSE_HP') {
+    return { label: `HP-${trapValue}%`, kind: 'TRAP', trapType, trapValue };
+  }
+  if (trapType === 'CURSE_SHOP') {
+    return { label: 'のろい', kind: 'TRAP', trapType, trapValue };
+  }
+  if (trapType === 'LOSE_ITEM') {
+    return { label: '-1 アイテム', kind: 'TRAP', trapType, trapValue };
+  }
+  return { label: '-1 マホウ', kind: 'TRAP', trapType, trapValue };
+}
+
 export function rollRandomTreasure(
   state: GameState,
   playerId: string,
@@ -323,23 +462,177 @@ export function rollRandomTreasure(
   const player = state.players.find((p) => p.id === playerId)!;
   let rng = state.rngState;
 
-  // 超低確率のラッキーイベント：激レア「ドラゴンのさとり」「はぐれのさとり」
-  const secretRoll = randInt(rng, 1, 100);
-  rng = secretRoll.nextState;
-  const secretChance = player.jobId === 'GADABOUT' ? 10 : 6;
-  if (secretRoll.value <= secretChance) {
-    const owned = new Set<JobId>([
-      ...(player.unlockedSecretJobs ?? []),
-      ...player.masteredJobs,
-      player.jobId,
-    ]);
-    const unowned = (['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'] as JobId[]).filter(
-      (j) => !owned.has(j),
-    );
-    const pool: JobId[] = unowned.length > 0 ? unowned : ['DRAGON', 'LIQUID_METAL_SLIME', 'KILLER_MACHINE'];
-    const pickedJob = pickOne(rng, pool);
-    rng = pickedJob.nextState;
-    const jid = pickedJob.value;
+  // 1. 宝箱タイプを抽選 (WOOD 45% / SILVER 35% / CURSED_GOLD 20%)
+  const tierRoll = randInt(rng, 1, 100);
+  rng = tierRoll.nextState;
+  const chestTier: TreasureChestTier =
+    tierRoll.value <= 45 ? 'WOOD' : tierRoll.value <= 80 ? 'SILVER' : 'CURSED_GOLD';
+  const chestName =
+    chestTier === 'WOOD'
+      ? '木の宝箱'
+      : chestTier === 'SILVER'
+        ? '銀の宝箱'
+        : '呪いの黄金箱';
+
+  const slots: TreasureRouletteSlot[] = [];
+  const levelTierCap: 1 | 2 | 3 = player.level >= 5 ? 3 : player.level >= 2 ? 2 : 1;
+  const rareTierCap: 1 | 2 | 3 = player.level >= 5 ? 3 : player.level >= 3 ? 3 : 2;
+  const hasGadaboutLuck =
+    player.jobId === 'GADABOUT' || hasInheritPassive(player, 'GADABOUT');
+
+  if (chestTier === 'WOOD') {
+    // 無難な宝箱: ワナ1〜2枠 + 300〜600G + 通常装備/アイテム中心
+    const trapCountRoll = randInt(rng, 1, 2);
+    rng = trapCountRoll.nextState;
+    slots.push(makeTrapSlot('LOSE_GOLD', 100));
+    if (trapCountRoll.value === 2) {
+      slots.push(makeTrapSlot('LOSE_HP', 20));
+    }
+    for (let i = 0; i < 4; i++) {
+      const gRoll = randInt(rng, 3, 6);
+      rng = gRoll.nextState;
+      const g = gRoll.value * 100;
+      slots.push({ label: `${g}G`, kind: 'GOLD', goldAmount: g });
+    }
+    while (slots.length < 16) {
+      const rareRoll = randInt(rng, 1, 100);
+      rng = rareRoll.nextState;
+      const itemRes = pickTreasureItemSlot(
+        rng,
+        levelTierCap,
+        rareRoll.value <= (hasGadaboutLuck ? 24 : 14),
+      );
+      rng = itemRes.nextRng;
+      slots.push(itemRes.slot);
+    }
+  } else if (chestTier === 'SILVER') {
+    // バランス宝箱: ワナ4枠 + 600〜900G + レア装備中心 + さとり1枠
+    slots.push(makeTrapSlot('LOSE_GOLD', 250));
+    slots.push(makeTrapSlot('LOSE_HP', 20));
+    slots.push(makeTrapSlot('LOSE_ITEM', 1));
+    slots.push(makeTrapSlot('LOSE_SPELL', 1));
+    for (let i = 0; i < 4; i++) {
+      const gRoll = randInt(rng, 6, 9);
+      rng = gRoll.nextState;
+      const g = gRoll.value * 100;
+      slots.push({ label: `${g}G`, kind: 'GOLD', goldAmount: g });
+    }
+    const sec = makeSecretJobSlot(rng, player);
+    rng = sec.nextRng;
+    slots.push(sec.slot);
+    while (slots.length < 16) {
+      const rareRoll = randInt(rng, 1, 100);
+      rng = rareRoll.nextState;
+      const itemRes = pickTreasureItemSlot(
+        rng,
+        rareTierCap,
+        rareRoll.value <= (hasGadaboutLuck ? 65 : 50),
+      );
+      rng = itemRes.nextRng;
+      slots.push(itemRes.slot);
+    }
+  } else {
+    // 呪いの黄金箱: ワナ6〜7枠 + 1000〜1500G + UR/SSR + さとり2枠
+    const trapCountRoll = randInt(rng, 6, 7);
+    rng = trapCountRoll.nextState;
+    const goldTraps: TreasureRouletteSlot[] = [
+      makeTrapSlot('LOSE_GOLD', 500),
+      makeTrapSlot('LOSE_HP', 35),
+      makeTrapSlot('CURSE_SHOP', 3),
+      makeTrapSlot('LOSE_ITEM', 1),
+      makeTrapSlot('LOSE_SPELL', 1),
+      makeTrapSlot('LOSE_GOLD', 250),
+      makeTrapSlot('LOSE_HP', 20),
+    ];
+    for (let i = 0; i < trapCountRoll.value; i++) {
+      slots.push(goldTraps[i]);
+    }
+    for (let i = 0; i < 3; i++) {
+      const gRoll = randInt(rng, 10, 15);
+      rng = gRoll.nextState;
+      const g = gRoll.value * 100;
+      slots.push({ label: `${g}G`, kind: 'GOLD', goldAmount: g });
+    }
+    for (let i = 0; i < 2; i++) {
+      const sec = makeSecretJobSlot(rng, player);
+      rng = sec.nextRng;
+      slots.push(sec.slot);
+    }
+    while (slots.length < 16) {
+      const itemRes = pickTreasureItemSlot(rng, 3, true);
+      rng = itemRes.nextRng;
+      slots.push(itemRes.slot);
+    }
+  }
+
+  // Fisher-Yatesシャッフルで16マスの配置を確定
+  for (let i = slots.length - 1; i > 0; i--) {
+    const swapRoll = randInt(rng, 0, i);
+    rng = swapRoll.nextState;
+    const tmp = slots[i];
+    slots[i] = slots[swapRoll.value];
+    slots[swapRoll.value] = tmp;
+  }
+
+  // 当選スロットを完全ランダム決定（目押し不可）
+  const winRoll = randInt(rng, 0, 15);
+  rng = winRoll.nextState;
+  const winningIndex = winRoll.value;
+  const chosen = slots[winningIndex];
+
+  if (chosen.kind === 'TRAP' && chosen.trapType) {
+    const eff = getEffectiveStats(player);
+    const hasRogueMain =
+      player.jobId === 'THIEF' || player.jobId === 'NINJA' || player.jobId === 'RANGER';
+    const hasRogueInherit =
+      hasInheritPassive(player, 'THIEF') ||
+      hasInheritPassive(player, 'NINJA') ||
+      hasInheritPassive(player, 'RANGER');
+    const jobBonus = hasRogueMain ? 18 : hasRogueInherit ? 10 : 0;
+    const dodgeChance = Math.min(65, Math.max(15, Math.round(18 + eff.sp * 0.6 + jobBonus)));
+    const dodgeRoll = randInt(rng, 1, 100);
+    rng = dodgeRoll.nextState;
+    const trapDodged = dodgeRoll.value <= dodgeChance;
+    const trapVal = chosen.trapValue ?? 0;
+
+    let trapDesc = '';
+    if (trapDodged) {
+      trapDesc = `ワナだ！！ ${player.name}は ワナ（${chosen.label}）を 見切った！`;
+    } else if (chosen.trapType === 'LOSE_GOLD') {
+      trapDesc = `毒矢のワナが発動！ 所持金が ${trapVal}G 奪われた（0G未満にはならない）。`;
+    } else if (chosen.trapType === 'LOSE_HP') {
+      trapDesc = `爆発のワナが発動！ 最大HPの ${trapVal}% のダメージを受けた（HP1残し）。`;
+    } else if (chosen.trapType === 'CURSE_SHOP') {
+      trapDesc = `呪いの煙が噴き出した！ 所有店舗1軒に3ターンの呪いが降りかかる！`;
+    } else if (chosen.trapType === 'LOSE_ITEM') {
+      trapDesc = `落とし穴のワナ！ 持ち物アイテムを1つ失ってしまった！`;
+    } else {
+      trapDesc = `魔封じのワナ！ フィールド魔法を1つ失ってしまった！`;
+    }
+
+    return {
+      nextRng: rng,
+      treasure: {
+        playerId,
+        itemId: null,
+        secretJobId: null,
+        goldAmount: 0,
+        sellValue: 0,
+        headline: trapDodged ? `ワナ見切り！ (${chosen.label})` : `ワナ発動！ (${chosen.label})`,
+        description: trapDesc,
+        chestTier,
+        chestName,
+        rouletteSlots: slots,
+        winningIndex,
+        trapType: chosen.trapType,
+        trapValue: trapVal,
+        trapDodged,
+      },
+    };
+  }
+
+  if (chosen.kind === 'SECRET_JOB' && chosen.secretJobId) {
+    const jid = chosen.secretJobId;
     const isDragon = jid === 'DRAGON';
     const isKillerMachine = jid === 'KILLER_MACHINE';
     return {
@@ -351,26 +644,26 @@ export function rollRandomTreasure(
         goldAmount: 0,
         sellValue: 1200,
         headline: isDragon
-          ? '✨激レア！ ドラゴンのさとり'
+          ? '激レア！ ドラゴンのさとり'
           : isKillerMachine
-            ? '🤖激レア！ キラーの設計図'
-            : '✨激レア！ はぐれのさとり',
+            ? '激レア！ キラーの設計図'
+            : '激レア！ はぐれのさとり',
         description: isDragon
           ? '【超希少の転職書】Lv5以上で隠し職「ドラゴン」（全与ダメ+28%・被ダメ-10%・毎ターンHP12%回復・HP+25/AT+4）へ転職可！'
           : isKillerMachine
             ? '【超希少の設計図】Lv5以上で隠し職「キラーマシン」（追撃+25%・被ダメ-18%・AT+5/DF+8）へ転職可！'
             : '【超希少の転職書】Lv5以上で隠し職「はぐれメタル」（全被ダメ-35%・先攻+45%・EXP+35%・サラリー+10%）へ転職可！',
+        chestTier,
+        chestName,
+        rouletteSlots: slots,
+        winningIndex,
+        trapType: null,
       },
     };
   }
 
-  const typeRoll = randInt(rng, 1, 100);
-  rng = typeRoll.nextState;
-
-  if (typeRoll.value <= 20) {
-    const goldRoll = randInt(rng, 4, 9);
-    rng = goldRoll.nextState;
-    const gold = goldRoll.value * 100;
+  if (chosen.kind === 'GOLD') {
+    const gold = chosen.goldAmount ?? 400;
     return {
       nextRng: rng,
       treasure: {
@@ -379,40 +672,19 @@ export function rollRandomTreasure(
         goldAmount: gold,
         sellValue: gold,
         headline: `黄金の財宝 ${gold}G！`,
-        description: `宝箱の中にはキラキラ輝く金貨 ${gold}G がぎっしり詰まっていた！`,
+        description: `${chestName}の中からキラキラ輝く金貨 ${gold}G がぎっしり詰まっていた！`,
+        chestTier,
+        chestName,
+        rouletteSlots: slots,
+        winningIndex,
+        trapType: null,
       },
     };
   }
 
-  const maxTier = player.level >= 5 ? 3 : player.level >= 2 ? 2 : 1;
-  const rareRoll = randInt(rng, 1, 100);
-  rng = rareRoll.nextState;
-  const rareChance = player.jobId === 'GADABOUT' ? 60 : 40;
-  const rareMaxTier = player.level >= 5 ? 3 : player.level >= 3 ? 3 : 2;
-  const rarePool = RARE_NONSHOP_ITEMS.filter((item) =>
-    'tier' in item ? item.tier <= rareMaxTier : true,
-  );
-
-  let item = ALL_CATALOG_ITEMS[0];
-  let isRarePick = false;
-  if (rarePool.length > 0 && rareRoll.value <= rareChance) {
-    const picked = pickOne(rng, rarePool);
-    rng = picked.nextState;
-    item = picked.value;
-    isRarePick = true;
-  } else {
-    const candidates = ALL_CATALOG_ITEMS.filter((it) => {
-      if ('exclusive' in it && it.exclusive) return false;
-      if ('tier' in it) return it.tier <= maxTier;
-      return true;
-    });
-    const picked = pickOne(rng, candidates);
-    rng = picked.nextState;
-    item = picked.value;
-    isRarePick = !isShopPurchasable(item);
-  }
+  const item = (chosen.itemId ? ITEM_BY_ID[chosen.itemId] : null) ?? ALL_CATALOG_ITEMS[0];
+  const isRarePick = !isShopPurchasable(item);
   const sellVal = Math.floor(item.price * 0.6);
-
   return {
     nextRng: rng,
     treasure: {
@@ -420,10 +692,15 @@ export function rollRandomTreasure(
       itemId: item.id,
       goldAmount: 0,
       sellValue: sellVal,
-      headline: isRarePick ? `✨非売品レア！ ${item.name}` : item.name,
+      headline: isRarePick ? `非売品レア！ ${item.name}` : item.name,
       description: isRarePick
         ? `【お店では買えないお宝！】${item.flavor}`
         : item.flavor,
+      chestTier,
+      chestName,
+      rouletteSlots: slots,
+      winningIndex,
+      trapType: null,
     },
   };
 }
@@ -444,8 +721,13 @@ export function grantExpAndLevelUp(
   const previouslyUnlocked = new Set(ALL_JOB_IDS.filter((jid) => isJobUnlocked(player, jid)));
 
   let rng = state.rngState;
-  const effectiveExpGain =
-    player.jobId === 'LIQUID_METAL_SLIME' ? Math.floor(expGain * 1.35) : expGain;
+  const expMult =
+    player.jobId === 'LIQUID_METAL_SLIME'
+      ? 1.35
+      : hasInheritPassive(player, 'LIQUID_METAL_SLIME')
+        ? 1.15
+        : 1.0;
+  const effectiveExpGain = Math.floor(expGain * expMult);
   player.exp += effectiveExpGain;
   const logs = [...state.logs];
 
@@ -553,6 +835,104 @@ export function grantExpAndLevelUp(
     });
   }
 
+  // 職業Lv 1〜5 マスター処理（現在職へ同量の JobEXP を加算）
+  const curJobId = player.jobId;
+  let curJobLv = getPlayerJobLevel(player, curJobId);
+  let curJobExp = getPlayerJobExp(player, curJobId);
+  const nextJobLevelMap: Partial<Record<JobId, number>> = {
+    ...(player.jobLevelByJobId ?? {}),
+    [curJobId]: curJobLv,
+  };
+  const nextJobExpMap: Partial<Record<JobId, number>> = {
+    ...(player.jobExpByJobId ?? {}),
+    [curJobId]: curJobExp,
+  };
+
+  if (curJobLv < 5) {
+    const unlockedBeforeMastery = new Set(
+      ALL_JOB_IDS.filter((jid) => isJobUnlocked(player, jid)),
+    );
+    curJobExp += effectiveExpGain;
+    while (curJobLv < 5) {
+      const req = getJobExpForNextLevel(curJobLv);
+      if (req <= 0 || curJobExp < req) break;
+      curJobExp -= req;
+      curJobLv += 1;
+      logs.push(
+        `${player.name}の「${JOBS[curJobId].name}」が 職業Lv.${curJobLv} に上がった！`,
+      );
+    }
+    if (curJobLv >= 5) {
+      curJobLv = 5;
+      curJobExp = 0;
+      nextJobLevelMap[curJobId] = 5;
+      nextJobExpMap[curJobId] = 0;
+
+      if (!player.masteredJobs.includes(curJobId)) {
+        player.masteredJobs = [...player.masteredJobs, curJobId];
+        const bonus = JOBS[curJobId].masterStatBonus;
+        const bHp = bonus.maxHp ?? 0;
+        const bAt = bonus.at ?? 0;
+        const bDf = bonus.df ?? 0;
+        const bMg = bonus.mg ?? 0;
+        const bSp = bonus.sp ?? 0;
+        player.stats.maxHp += bHp;
+        player.stats.at += bAt;
+        player.stats.df += bDf;
+        player.stats.mg += bMg;
+        player.stats.sp += bSp;
+        if (bHp > 0) {
+          const effMax = getEffectiveStats(player).maxHp;
+          player.stats.hp = Math.min(effMax, player.stats.hp + bHp);
+        }
+
+        const bonusParts: string[] = [];
+        if (bHp > 0) bonusParts.push(`HP+${bHp}`);
+        if (bAt > 0) bonusParts.push(`AT+${bAt}`);
+        if (bDf > 0) bonusParts.push(`DF+${bDf}`);
+        if (bMg > 0) bonusParts.push(`MG+${bMg}`);
+        if (bSp > 0) bonusParts.push(`SP+${bSp}`);
+
+        const newlyUnlockedJobs = ALL_JOB_IDS.filter(
+          (jid) => !unlockedBeforeMastery.has(jid) && isJobUnlocked(player, jid),
+        ).map((jid) => JOBS[jid].name);
+
+        const jobDef = JOBS[curJobId];
+        const impactLines = [
+          `永続ボーナス: ${bonusParts.join(' / ')}`,
+          `継承解放: ${jobDef.inheritPassiveName}（${jobDef.inheritPassiveDesc}）`,
+          ...(newlyUnlockedJobs.length > 0
+            ? [`上位職解放: ${newlyUnlockedJobs.join('・')}`]
+            : []),
+        ];
+
+        events.push({
+          id: `evt_${state.seq}_master_${player.id}_${curJobId}`,
+          type: 'JOB_MASTERED',
+          title: `★職業マスター！ ${player.name}【${jobDef.name}】`,
+          detail: `${bonusParts.join(' ')} ／ 継承「${jobDef.inheritPassiveName}」解放！`,
+          actorId: player.id,
+          accentColor: '#facc15',
+          isCutin: true,
+          floatingText: `★MASTER ${jobDef.name}!`,
+          tileId: player.positionTileId,
+          impactLines,
+          affectedPlayerImpacts: [
+            { playerId: player.id, text: `★${jobDef.name} MASTER`, color: '#facc15' },
+          ],
+        });
+        logs.push(
+          `【★職業マスター】${player.name}は「${jobDef.name}」を極めた！（${bonusParts.join(' ')} / 継承:${jobDef.inheritPassiveName}）`,
+        );
+      }
+    } else {
+      nextJobLevelMap[curJobId] = curJobLv;
+      nextJobExpMap[curJobId] = curJobExp;
+    }
+  }
+  player.jobLevelByJobId = nextJobLevelMap;
+  player.jobExpByJobId = nextJobExpMap;
+
   const nextPlayers = state.players.map((p, i) => (i === idx ? player : p));
   return {
     ...state,
@@ -563,7 +943,11 @@ export function grantExpAndLevelUp(
 }
 
 function applySecretJobFirstBonus(player: PlayerState, targetJobId: JobId): PlayerState {
-  if (player.masteredJobs.includes(targetJobId) || player.jobId === targetJobId) {
+  if (
+    player.jobLevelByJobId?.[targetJobId] !== undefined ||
+    player.masteredJobs.includes(targetJobId) ||
+    player.jobId === targetJobId
+  ) {
     return player;
   }
   if (targetJobId === 'DRAGON') {
@@ -621,10 +1005,6 @@ export function changePlayerJob(
   if (!player || player.jobId === targetJobId) return state;
   if (!isJobUnlocked(player, targetJobId)) return state;
 
-  const nextMastered = player.masteredJobs.includes(player.jobId)
-    ? player.masteredJobs
-    : [...player.masteredJobs, player.jobId];
-
   const jobName = JOBS[targetJobId].name;
   const isSpecialTier =
     JOBS[targetJobId].tier === 'ULTIMATE' || JOBS[targetJobId].tier === 'SECRET';
@@ -644,8 +1024,49 @@ export function changePlayerJob(
     ...state,
     players: state.players.map((p) => {
       if (p.id !== playerId) return p;
+      const prevJobId = p.jobId;
       const withBonus = applySecretJobFirstBonus(p, targetJobId);
-      return { ...withBonus, jobId: targetJobId, masteredJobs: nextMastered };
+      const nextJobLevelByJobId: Partial<Record<JobId, number>> = {
+        ...(withBonus.jobLevelByJobId ?? {}),
+        [prevJobId]: getPlayerJobLevel(withBonus, prevJobId),
+        [targetJobId]:
+          withBonus.masteredJobs.includes(targetJobId)
+            ? 5
+            : Math.min(5, Math.max(1, withBonus.jobLevelByJobId?.[targetJobId] ?? 1)),
+      };
+      const nextJobExpByJobId: Partial<Record<JobId, number>> = {
+        ...(withBonus.jobExpByJobId ?? {}),
+        [prevJobId]: getPlayerJobExp(withBonus, prevJobId),
+        [targetJobId]:
+          withBonus.masteredJobs.includes(targetJobId)
+            ? 0
+            : Math.max(0, withBonus.jobExpByJobId?.[targetJobId] ?? 0),
+      };
+
+      // 現在職との重複継承を外し、空き枠があれば他マスター職を自動補完
+      const filteredInherit = (withBonus.equippedInheritJobIds ?? []).filter(
+        (jid) => jid !== targetJobId && withBonus.masteredJobs.includes(jid),
+      );
+      const nextInherit = [...filteredInherit];
+      if (nextInherit.length < 2) {
+        const candidates = [
+          ...(withBonus.masteredJobs.includes(prevJobId) ? [prevJobId] : []),
+          ...[...withBonus.masteredJobs].reverse(),
+        ];
+        for (const c of candidates) {
+          if (c === targetJobId || nextInherit.includes(c)) continue;
+          nextInherit.push(c);
+          if (nextInherit.length >= 2) break;
+        }
+      }
+
+      return {
+        ...withBonus,
+        jobId: targetJobId,
+        jobLevelByJobId: nextJobLevelByJobId,
+        jobExpByJobId: nextJobExpByJobId,
+        equippedInheritJobIds: nextInherit,
+      };
     }),
     logs: [...state.logs, `${player.name}は「${jobName}」へ転職した！`],
   };
@@ -762,6 +1183,34 @@ export function tryApplyCurseToTile(
       };
     }
   }
+  if (owner && hasInheritPassive(owner, 'RANGER')) {
+    const rangerRoll = randInt(nextRng, 1, 100);
+    nextRng = rangerRoll.nextState;
+    if (rangerRoll.value <= 25) {
+      events?.push({
+        id: `evt_${state.seq}_ranger_curse_resist_${tileId}`,
+        type: 'INFO',
+        title: `野性の勘！呪いを無効化`,
+        detail: `${owner.name}は継承「野性の勘」で「${tile.name}」への呪いを弾いた！`,
+        actorId: owner.id,
+        tileId,
+        accentColor: '#34d399',
+      });
+      return {
+        state: {
+          ...state,
+          rngState: nextRng,
+          logs: [
+            ...state.logs,
+            `【野性の勘】${owner.name}は継承スキルで「${tile.name}」への呪いを無効化した！`,
+          ],
+        },
+        rngState: nextRng,
+        applied: false,
+        blockedByKnight: true,
+      };
+    }
+  }
   const nextTiles = {
     ...state.tiles,
     [tileId]: { ...tile, cursedTurns: Math.max(tile.cursedTurns ?? 0, turns) },
@@ -821,7 +1270,7 @@ export function useFieldSpell(
   };
 
   const casterStats = getEffectiveStats(caster);
-  const mageBoost =
+  const baseMageBoost =
     caster.jobId === 'DRUID'
       ? 1.42
       : caster.jobId === 'DRAGON'
@@ -835,6 +1284,11 @@ export function useFieldSpell(
               : caster.jobId === 'ARMAMENTALIST'
                 ? 1.15
                 : 1.0;
+  const inheritMageBoost =
+    (hasInheritPassive(caster, 'MAGE') ? 1.1 : 1.0) *
+    (hasInheritPassive(caster, 'SAGE') ? 1.12 : 1.0) *
+    (hasInheritPassive(caster, 'DRUID') ? 1.16 : 1.0);
+  const mageBoost = baseMageBoost * inheritMageBoost;
   let rng = nextState.rngState;
   const logs = [...nextState.logs];
   const impactLines: string[] = [];
@@ -911,8 +1365,11 @@ export function useFieldSpell(
           ],
         };
       } else if (spell.effect === 'BIND_DICE') {
-        const bindTurns =
+        let bindTurns =
           target.jobId === 'RANGER' ? Math.max(1, Math.floor(spell.power / 2)) : spell.power;
+        if (hasInheritPassive(target, 'RANGER')) {
+          bindTurns = Math.max(1, bindTurns - 1);
+        }
         impactLines.push(`${target.name}: ダイス最大3 (${bindTurns}ターン)`);
         affectedPlayerImpacts.push({
           playerId: target.id,
