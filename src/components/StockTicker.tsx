@@ -22,18 +22,19 @@ export const StockTicker: React.FC<StockTickerProps> = ({
   const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <div className="bg-[#070b14] border-b-2 border-white/60 px-2 py-1 flex items-center gap-1.5 shrink-0 text-white">
+    <div className="h-[36px] shrink-0 bg-[#0b1120] border-b border-[#d4af37]/50 px-2 flex items-center gap-2 text-[#f8fafc] z-20">
       <button
         type="button"
         onClick={onOpenStockBoard}
-        className="font-dq dq-cmd shrink-0 px-2.5 py-0.5 rounded bg-gradient-to-r from-amber-500 to-yellow-400 hover:brightness-110 text-slate-950 text-[11px] font-black shadow-sm transition border border-white/70"
+        className="shrink-0 h-[26px] px-2.5 rounded bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-110 text-slate-950 text-xs font-black shadow-sm transition border border-amber-100 flex items-center gap-1 cursor-pointer"
         title="全エリア株価＆連動店舗一覧を開く"
       >
-        📈 株価ボード
+        <TrendingUp className="w-3.5 h-3.5" />
+        <span>株価ボード</span>
       </button>
 
-      {!collapsed && (
-        <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      {!collapsed ? (
+        <div className="flex-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar h-full">
           {state.areaOrder.map((aid, idx) => {
             const area = state.areas[aid];
             const tag = String.fromCharCode(65 + idx);
@@ -51,54 +52,54 @@ export const StockTicker: React.FC<StockTickerProps> = ({
                 onMouseEnter={() => onHoverArea(aid)}
                 onMouseLeave={() => onHoverArea(null)}
                 onClick={() => onTogglePinArea(aid)}
-                className={`shrink-0 flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] transition cursor-pointer ${
+                className={`shrink-0 h-[26px] flex items-center gap-1.5 px-2 rounded border text-xs transition cursor-pointer ${
                   isHighlighted
-                    ? 'bg-amber-400/20 border-amber-400 text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.35)]'
-                    : 'border-white/35 bg-slate-900 hover:border-amber-400/80 text-slate-200'
+                    ? 'bg-amber-400/20 border-[#d4af37] text-[#fde68a]'
+                    : 'border-slate-700 bg-[#131c31] hover:border-[#d4af37]/70 text-slate-200'
                 }`}
-                title="ホバー／クリックで盤面の連動店舗をハイライト表示"
+                title="ホバーで強調／クリックで盤面エリアをピン留め＆フォーカス"
               >
-                <span className="font-dq px-1 rounded bg-slate-800 border border-amber-400/60 text-amber-300 font-black text-[10px]">
+                <span className="px-1 rounded bg-slate-900 border border-[#d4af37]/50 text-[#fde68a] font-bold text-[11px]">
                   {tag}
                 </span>
-                <span className="font-bold truncate max-w-[92px]">{area.name}</span>
-                <span className="font-dq font-black text-amber-300">{area.stockPrice}G</span>
+                <span className="font-bold truncate max-w-[88px]">{area.name}</span>
+                <span className="font-bold text-[#fde68a] tabular-nums min-w-[34px] text-right">
+                  {area.stockPrice}G
+                </span>
                 {diff > 0 && (
-                  <span className="text-emerald-400 flex items-center text-[10px] font-bold">
-                    <TrendingUp className="w-3 h-3" />+{diff}
+                  <span className="text-emerald-400 flex items-center text-[11px] font-bold tabular-nums">
+                    <TrendingUp className="w-3 h-3 mr-0.5" />+{diff}
                   </span>
                 )}
                 {diff < 0 && (
-                  <span className="text-rose-400 flex items-center text-[10px] font-bold">
-                    <TrendingDown className="w-3 h-3" />
+                  <span className="text-rose-400 flex items-center text-[11px] font-bold tabular-nums">
+                    <TrendingDown className="w-3 h-3 mr-0.5" />
                     {diff}
                   </span>
                 )}
                 {cursedCount > 0 && (
-                  <span className="px-1 rounded bg-purple-900/90 border border-purple-400/50 text-purple-200 text-[9px] font-black">
+                  <span className="px-1 rounded bg-purple-900/90 border border-purple-400/60 text-purple-200 text-[11px] font-bold">
                     呪い
                   </span>
                 )}
-                {isPinned && <Pin className="w-2.5 h-2.5 text-amber-300 fill-amber-300" />}
+                {isPinned && <Pin className="w-3 h-3 text-amber-300 fill-amber-300 shrink-0" />}
               </button>
             );
           })}
         </div>
-      )}
-
-      {collapsed && (
-        <div className="flex-1 text-[11px] text-slate-400 font-bold truncate">
-          株価バー（折りたたみ中・タップで展開）
+      ) : (
+        <div className="flex-1 text-xs text-slate-400 font-bold truncate">
+          株価バー（折りたたみ中・右のボタンで展開）
         </div>
       )}
 
       <button
         type="button"
         onClick={() => setCollapsed((v) => !v)}
-        className="shrink-0 p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white"
+        className="shrink-0 h-[26px] w-[26px] flex items-center justify-center rounded hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
         title={collapsed ? '株価バーを展開' : '株価バーを折りたたむ'}
       >
-        {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+        {collapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
       </button>
     </div>
   );

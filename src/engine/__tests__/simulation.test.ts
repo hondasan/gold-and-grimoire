@@ -228,4 +228,80 @@ describe('Full 4-CPU Automated Game Simulation', () => {
       expect(CHARACTER_SPRITE_PROFILES[c.id]).toBeDefined();
     }
   });
+
+  it('completes all-HARD 4-CPU games across multiple seeds in both TARGET_NET_WORTH and TURN_LIMIT without NaN or infinite loops', () => {
+    const hardSlots: LobbyPlayerSlot[] = [
+      {
+        slotIndex: 0,
+        name: 'HARD1',
+        isCpu: true,
+        cpuDifficulty: 'HARD',
+        cpuPersonality: 'INVESTOR',
+        characterId: 'crow',
+        jobId: 'MERCHANT',
+        reconnectToken: 'h1',
+      },
+      {
+        slotIndex: 1,
+        name: 'HARD2',
+        isCpu: true,
+        cpuDifficulty: 'HARD',
+        cpuPersonality: 'FIGHTER',
+        characterId: 'valkyria',
+        jobId: 'WARRIOR',
+        reconnectToken: 'h2',
+      },
+      {
+        slotIndex: 2,
+        name: 'HARD3',
+        isCpu: true,
+        cpuDifficulty: 'HARD',
+        cpuPersonality: 'TRICKSTER',
+        characterId: 'nox',
+        jobId: 'THIEF',
+        reconnectToken: 'h3',
+      },
+      {
+        slotIndex: 3,
+        name: 'HARD4',
+        isCpu: true,
+        cpuDifficulty: 'HARD',
+        cpuPersonality: 'BALANCED',
+        characterId: 'seraphina',
+        jobId: 'PRIEST',
+        reconnectToken: 'h4',
+      },
+    ];
+
+    for (const mode of ['TARGET_NET_WORTH', 'TURN_LIMIT'] as const) {
+      for (const seed of [1001, 2027]) {
+        const settings: LobbySettings = {
+          mapId: 'simple_ring',
+          victoryMode: mode,
+          targetNetWorth: 7000,
+          turnLimit: 25,
+          bankruptcyMode: 'REVIVE',
+          turnTimerSeconds: 0,
+        };
+        let state = createInitialGameState(settings, hardSlots, seed);
+        let steps = 0;
+        while (state.phase !== 'GAME_OVER' && steps < 15000) {
+          steps++;
+          const actors = getExpectedActorIds(state);
+          expect(actors.length).toBeGreaterThan(0);
+          const action = computeCpuAction(state, actors[0]);
+          expect(action).not.toBeNull();
+          const next = reduceGameState(state, action!).state;
+          expect(next.seq).toBeGreaterThan(state.seq);
+          state = next;
+          for (const p of state.players) {
+            expect(Number.isNaN(p.cash)).toBe(false);
+            expect(Number.isNaN(p.stats.hp)).toBe(false);
+          }
+        }
+        expect(state.phase).toBe('GAME_OVER');
+        expect(state.winnerId).not.toBeNull();
+      }
+    }
+  }, 25000);
 });

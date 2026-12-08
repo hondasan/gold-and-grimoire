@@ -296,7 +296,7 @@ export const ResultStatsView: React.FC<ResultStatsViewProps> = ({ state }) => {
             <div className="p-2.5 rounded-xl bg-rose-950/50 border border-rose-400/50 flex items-center gap-2">
               <Swords className="w-4 h-4 text-rose-300 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[10px] text-rose-200 font-bold">⚔️ バトル王</div>
+                <div className="text-[11px] text-rose-200 font-bold">バトル王</div>
                 <div className="font-dq font-black text-white truncate">
                   {topBattleWinner.name}（
                   {statsList.find((x) => x.player.id === topBattleWinner.id)?.stats.battleWins ?? 0}
@@ -309,7 +309,7 @@ export const ResultStatsView: React.FC<ResultStatsViewProps> = ({ state }) => {
             <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-400/50 flex items-center gap-2">
               <Award className="w-4 h-4 text-amber-300 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[10px] text-amber-200 font-bold">💰 一撃最高収入</div>
+                <div className="text-[11px] text-amber-200 font-bold">一撃最高収入</div>
                 <div className="font-dq font-black text-white truncate">
                   {topFeeCollector.name}（
                   {(
@@ -325,7 +325,7 @@ export const ResultStatsView: React.FC<ResultStatsViewProps> = ({ state }) => {
             <div className="p-2.5 rounded-xl bg-sky-950/50 border border-sky-400/50 flex items-center gap-2">
               <Store className="w-4 h-4 text-sky-300 shrink-0" />
               <div className="min-w-0">
-                <div className="text-[10px] text-sky-200 font-bold">🏪 不動産王</div>
+                <div className="text-[11px] text-sky-200 font-bold">不動産王</div>
                 <div className="font-dq font-black text-white truncate">
                   {topShopBuyer.name}（購入{' '}
                   {statsList.find((x) => x.player.id === topShopBuyer.id)?.stats.shopsBought ?? 0}軒）
@@ -361,14 +361,14 @@ export const ResultStatsView: React.FC<ResultStatsViewProps> = ({ state }) => {
                     <span className="font-dq font-black text-white truncate max-w-[95px]">
                       {player.name}
                     </span>
-                    <span className="text-[10px] text-sky-300 shrink-0">
+                    <span className="text-[11px] text-sky-300 shrink-0 tabular-nums">
                       {JOBS[player.jobId].name} Lv{player.level}
                     </span>
                   </div>
                 </td>
                 <td className="py-2 px-2 text-center font-dq font-black text-emerald-300">
                   {stats.battleWins}勝
-                  <span className="block text-[9px] text-slate-400 font-sans">
+                  <span className="block text-[11px] text-slate-400 font-sans tabular-nums">
                     (対人{stats.pvpWins}/敵{stats.monsterWins})
                   </span>
                 </td>

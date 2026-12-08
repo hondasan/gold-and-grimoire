@@ -65,7 +65,7 @@ export const CharPortrait: React.FC<CharPortraitProps> = ({
       />
       {isDarkLord && (
         <div className="absolute inset-x-0 bottom-0 bg-purple-950/90 pointer-events-none flex items-center justify-center py-0.5">
-          <span className="font-dq text-[9px] font-black tracking-wider text-amber-300">
+          <span className="font-dq text-[11px] font-black tracking-wider text-amber-300 leading-none">
             魔王
           </span>
         </div>

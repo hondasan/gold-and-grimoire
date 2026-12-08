@@ -49,7 +49,7 @@ export function expForNextLevel(level: number): number {
   return Math.floor(35 + level * 22 + level * level * 3);
 }
 
-export function getBattleEra(turn: number): {
+export function getBattleEra(turnOrState: number | GameState): {
   era: 1 | 2 | 3;
   label: string;
   statMult: number;
@@ -57,7 +57,26 @@ export function getBattleEra(turn: number): {
   goldRewardMult: number;
   tierBoost: 0 | 1 | 2;
 } {
-  if (turn >= 14) {
+  let era: 1 | 2 | 3 = 1;
+  if (typeof turnOrState === 'number') {
+    era = turnOrState >= 14 ? 3 : turnOrState >= 7 ? 2 : 1;
+  } else {
+    const state = turnOrState;
+    if (state.settings.victoryMode === 'TARGET_NET_WORTH') {
+      const alive = state.players.filter((p) => !p.isEliminated);
+      const topWorth = alive.reduce(
+        (maxW, p) => Math.max(maxW, calculatePlayerNetWorth(state, p.id)),
+        0,
+      );
+      const ratio = topWorth / Math.max(1, state.settings.targetNetWorth);
+      era = ratio >= 0.7 ? 3 : ratio >= 0.35 ? 2 : 1;
+    } else {
+      const ratio = state.turn / Math.max(1, state.settings.turnLimit);
+      era = ratio >= 0.66 ? 3 : ratio >= 0.33 ? 2 : 1;
+    }
+  }
+
+  if (era === 3) {
     return {
       era: 3,
       label: '終盤・覚醒敵',
@@ -67,7 +86,7 @@ export function getBattleEra(turn: number): {
       tierBoost: 2,
     };
   }
-  if (turn >= 7) {
+  if (era === 2) {
     return {
       era: 2,
       label: '中盤・敵強化',
@@ -80,8 +99,11 @@ export function getBattleEra(turn: number): {
   return { era: 1, label: '序盤', statMult: 1.0, rewardMult: 1.0, goldRewardMult: 1.0, tierBoost: 0 };
 }
 
-export function getScaledMonsterLevelDisplay(baseTier: 1 | 2 | 3, turn: number): number {
-  const era = getBattleEra(turn);
+export function getScaledMonsterLevelDisplay(
+  baseTier: 1 | 2 | 3,
+  turnOrState: number | GameState,
+): number {
+  const era = getBattleEra(turnOrState);
   return baseTier + (era.era === 1 ? 0 : era.era === 2 ? 2 : 4);
 }
 
@@ -334,10 +356,10 @@ export function rollRandomTreasure(
             ? '🤖激レア！ キラーの設計図'
             : '✨激レア！ はぐれのさとり',
         description: isDragon
-          ? '【超希少の転職書】使うと隠し職「ドラゴン」（全与ダメ+38%・被ダメ-10%・会心+20%・毎ターンHP18%回復）へ即転職！'
+          ? '【超希少の転職書】Lv5以上で隠し職「ドラゴン」（全与ダメ+28%・被ダメ-10%・毎ターンHP12%回復・HP+25/AT+4）へ転職可！'
           : isKillerMachine
-            ? '【超希少の設計図】使うと隠し職「キラーマシン」（通常/必殺二回攻撃・被ダメ-25%・AT+8/DF+12）へ即転職！'
-            : '【超希少の転職書】使うと隠し職「はぐれメタル」（全被ダメ-55%・先攻+45%・EXP+65%・サラリー+25%）へ即転職！',
+            ? '【超希少の設計図】Lv5以上で隠し職「キラーマシン」（追撃+25%・被ダメ-18%・AT+5/DF+8）へ転職可！'
+            : '【超希少の転職書】Lv5以上で隠し職「はぐれメタル」（全被ダメ-35%・先攻+45%・EXP+35%・サラリー+10%）へ転職可！',
       },
     };
   }
@@ -423,7 +445,7 @@ export function grantExpAndLevelUp(
 
   let rng = state.rngState;
   const effectiveExpGain =
-    player.jobId === 'LIQUID_METAL_SLIME' ? Math.floor(expGain * 1.65) : expGain;
+    player.jobId === 'LIQUID_METAL_SLIME' ? Math.floor(expGain * 1.35) : expGain;
   player.exp += effectiveExpGain;
   const logs = [...state.logs];
 
@@ -549,8 +571,8 @@ function applySecretJobFirstBonus(player: PlayerState, targetJobId: JobId): Play
       ...player,
       stats: {
         ...player.stats,
-        maxHp: player.stats.maxHp + 45,
-        at: player.stats.at + 6,
+        maxHp: player.stats.maxHp + 25,
+        at: player.stats.at + 4,
       },
     };
     return {
@@ -577,8 +599,8 @@ function applySecretJobFirstBonus(player: PlayerState, targetJobId: JobId): Play
       ...player,
       stats: {
         ...player.stats,
-        at: player.stats.at + 8,
-        df: player.stats.df + 12,
+        at: player.stats.at + 5,
+        df: player.stats.df + 8,
       },
     };
     return {
@@ -640,15 +662,19 @@ export function unlockAndTransformSecretJob(
   if (!player) return state;
 
   const unlocked = player.unlockedSecretJobs ?? [];
-  const nextUnlocked = unlocked.includes(secretJobId) ? unlocked : [...unlocked, secretJobId];
+  const alreadyUnlocked = unlocked.includes(secretJobId);
+  const nextUnlocked = alreadyUnlocked ? unlocked : [...unlocked, secretJobId];
   const jobName = JOBS[secretJobId].name;
 
-  if (player.jobId === secretJobId) {
+  if (player.jobId === secretJobId || (alreadyUnlocked && player.level < 5)) {
     events.push({
       id: `evt_${state.seq}_secret_dup_${playerId}`,
       type: 'RARE_LOOT',
-      title: `✨ ${jobName} の秘宝共鳴！`,
-      detail: `${player.name}はすでに「${jobName}」だったため、代わりに 1,000G を獲得した！`,
+      title: `${jobName} の秘宝共鳴！`,
+      detail:
+        player.jobId === secretJobId
+          ? `${player.name}はすでに「${jobName}」だったため、代わりに 1,000G を獲得した！`
+          : `${player.name}はすでに「${jobName}」のさとりを解放済みだったため、共鳴ボーナス 1,000G を獲得した！`,
       actorId: playerId,
       accentColor: '#f59e0b',
       isCutin: true,
@@ -660,7 +686,7 @@ export function unlockAndTransformSecretJob(
       ),
       logs: [
         ...state.logs,
-        `【幸運覚醒】${player.name}はすでに${jobName}のため、共鳴ボーナス +1,000G を得た！`,
+        `【幸運覚醒】${player.name}は${jobName}の秘宝と共鳴し、ボーナス +1,000G を得た！`,
       ],
     };
   }
@@ -672,10 +698,84 @@ export function unlockAndTransformSecretJob(
     ),
   };
 
-  if (immediateTransform) {
+  if (immediateTransform && player.level >= 5) {
     nextState = changePlayerJob(nextState, playerId, secretJobId, events);
+  } else {
+    events.push({
+      id: `evt_${state.seq}_secret_unlock_${playerId}_${secretJobId}`,
+      type: 'RARE_LOOT',
+      title: `隠し職「${jobName}」解放！`,
+      detail: `${player.name}は「${jobName}」のさとりを解放した！（Lv5以上で銀行・ギルド支部から転職可能）`,
+      actorId: playerId,
+      accentColor: '#f59e0b',
+      isCutin: true,
+    });
+    nextState = {
+      ...nextState,
+      logs: [
+        ...nextState.logs,
+        `【隠し職解放】${player.name}は「${jobName}」を解放した（Lv5以上で銀行・ギルド支部から転職可）。`,
+      ],
+    };
   }
   return nextState;
+}
+
+export function tryApplyCurseToTile(
+  state: GameState,
+  tileId: string,
+  turns: number,
+  rngState: number,
+  events?: GameEvent[],
+): { state: GameState; rngState: number; applied: boolean; blockedByKnight: boolean } {
+  const tile = state.tiles[tileId];
+  if (!tile || !tile.ownerId) {
+    return { state, rngState, applied: false, blockedByKnight: false };
+  }
+  const owner = state.players.find((p) => p.id === tile.ownerId);
+  let nextRng = rngState;
+  if (owner?.jobId === 'KNIGHT') {
+    const resistRoll = randInt(nextRng, 1, 100);
+    nextRng = resistRoll.nextState;
+    if (resistRoll.value <= 50) {
+      events?.push({
+        id: `evt_${state.seq}_knight_curse_resist_${tileId}`,
+        type: 'INFO',
+        title: `ナイトの鉄壁！呪いを無効化`,
+        detail: `${owner.name}のパッシブで「${tile.name}」への呪いを弾いた！`,
+        actorId: owner.id,
+        tileId,
+        accentColor: '#38bdf8',
+      });
+      return {
+        state: {
+          ...state,
+          rngState: nextRng,
+          logs: [
+            ...state.logs,
+            `【鉄壁の誓い】${owner.name}はナイトの加護で「${tile.name}」への呪いを無効化した！`,
+          ],
+        },
+        rngState: nextRng,
+        applied: false,
+        blockedByKnight: true,
+      };
+    }
+  }
+  const nextTiles = {
+    ...state.tiles,
+    [tileId]: { ...tile, cursedTurns: Math.max(tile.cursedTurns ?? 0, turns) },
+  };
+  return {
+    state: {
+      ...state,
+      rngState: nextRng,
+      tiles: nextTiles,
+    },
+    rngState: nextRng,
+    applied: true,
+    blockedByKnight: false,
+  };
 }
 
 export function useFieldSpell(
@@ -958,21 +1058,22 @@ export function useFieldSpell(
     if (tile && (tile.type === 'SHOP' || tile.type === 'VACANT') && tile.ownerId) {
       const ownerP = nextState.players.find((p) => p.id === tile.ownerId);
       const curseTurns = ownerP?.jobId === 'FORTUNE_TELLER' ? Math.max(1, spell.power - 1) : spell.power;
-      const nextTiles = {
-        ...nextState.tiles,
-        [targetTileId]: { ...tile, cursedTurns: curseTurns },
-      };
-      impactLines.push(`「${tile.name}」: ${curseTurns}T呪い (料金半減＆株価↓)`);
-      affectedPlayerImpacts.push({ playerId: tile.ownerId, text: `🕸 店舗呪い`, color: '#c084fc' });
-      nextState = {
-        ...nextState,
-        tiles: nextTiles,
-        logs: [
-          ...logs,
-          `${caster.name}の【${spell.name}】！ 「${tile.name}」に${curseTurns}ターンの呪いがかかった！`,
-        ],
-      };
-      nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
+      const curseRes = tryApplyCurseToTile(nextState, targetTileId, curseTurns, nextState.rngState, events);
+      nextState = curseRes.state;
+      if (curseRes.applied) {
+        impactLines.push(`「${tile.name}」: ${curseTurns}T呪い (料金半減＆株価↓)`);
+        affectedPlayerImpacts.push({ playerId: tile.ownerId, text: `店舗呪い`, color: '#c084fc' });
+        nextState = {
+          ...nextState,
+          logs: [
+            ...nextState.logs,
+            `${caster.name}の【${spell.name}】！ 「${tile.name}」に${curseTurns}ターンの呪いがかかった！`,
+          ],
+        };
+        nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
+      } else if (curseRes.blockedByKnight) {
+        impactLines.push(`「${tile.name}」: ナイトの加護で呪い無効！`);
+      }
     }
   } else if (spell.effect === 'SUMMON_MONSTER' && targetTileId) {
     const tile = nextState.tiles[targetTileId];
@@ -1077,12 +1178,15 @@ export function useFieldSpell(
   } else if (spell.effect === 'DISPEL_SELF') {
     const nextTiles = { ...nextState.tiles };
     for (const id of nextState.tileOrder) {
-      if (nextTiles[id].ownerId === caster.id && (nextTiles[id].cursedTurns ?? 0) > 0) {
-        nextTiles[id] = { ...nextTiles[id], cursedTurns: 0 };
+      if (
+        nextTiles[id].ownerId === caster.id &&
+        ((nextTiles[id].cursedTurns ?? 0) > 0 || nextTiles[id].raidedMonsterTier)
+      ) {
+        nextTiles[id] = { ...nextTiles[id], cursedTurns: 0, raidedMonsterTier: null };
       }
     }
-    impactLines.push(`${caster.name}: 呪い＆デバフ全浄化`);
-    affectedPlayerImpacts.push({ playerId: caster.id, text: `✨ 全浄化`, color: '#34d399' });
+    impactLines.push(`${caster.name}: 呪い・駐留魔物・デバフ全浄化`);
+    affectedPlayerImpacts.push({ playerId: caster.id, text: `全浄化`, color: '#34d399' });
     nextState = {
       ...nextState,
       tiles: nextTiles,
@@ -1091,7 +1195,7 @@ export function useFieldSpell(
           ? { ...p, diceLimitTurns: 0, customTitle: null, customTitleTurns: 0 }
           : p,
       ),
-      logs: [...logs, `${caster.name}は【${spell.name}】で自身の呪いと制限を浄化した！`],
+      logs: [...logs, `${caster.name}は【${spell.name}】で自身の呪いと駐留魔物を浄化した！`],
     };
     nextState = { ...nextState, areas: recalculateAllAreas(nextState) };
   }

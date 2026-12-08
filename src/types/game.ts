@@ -141,6 +141,7 @@ export interface PlayerState {
   fixedMaxDiceTurns: number;
   isEliminated: boolean;
   reconnectToken: string;
+  casinoBonusCount?: number;
 }
 
 export interface TileState {
@@ -579,6 +580,7 @@ export interface CasinoState {
   step: 'SELECT_GAME' | 'PLAYING' | 'RESULT';
   // High & Low
   currentCard?: number;
+  prevCard?: number;
   nextCard?: number;
   streak?: number;
   accumulatedPrize?: number;

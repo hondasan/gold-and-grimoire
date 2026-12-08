@@ -1,5 +1,21 @@
 import React, { useState } from 'react';
-import { Copy, Play, RotateCcw, Users, Wifi, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
+  Globe,
+  Map,
+  Play,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Users,
+  Wifi,
+  Zap,
+} from 'lucide-react';
 import { CHARACTERS, PLAYER_COLORS } from '../data/characters';
 import { BASIC_JOBS, JOBS } from '../data/jobs';
 import { MAPS, MAP_BY_ID } from '../data/maps';
@@ -218,21 +234,21 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-gradient-to-b from-sky-900 via-emerald-950 to-slate-950 text-slate-100 p-2.5 lg:p-3 flex flex-col">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-gradient-to-b from-[#0b1120] via-[#131c31] to-[#070b14] text-slate-100 p-2.5 lg:p-3 flex flex-col">
       <div className="max-w-7xl w-full mx-auto flex-1 min-h-0 flex flex-col gap-2">
-        {/* スリム上部看板（タイトル・タブ・クイック対戦を1行統合しPC縦スクロールを防止） */}
-        <div className="dq-window shrink-0 rounded-xl px-4 py-2 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2">
+        {/* 最上部：タイトル＋クイックスタート（即開始・2倍速）＋モード切替 */}
+        <div className="dq-window-gold bg-[var(--bg-surface)] shrink-0 rounded-xl px-4 py-2.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-3 min-w-0">
             <div>
-              <div className="font-dq inline-flex items-center gap-1.5 px-2 py-0.2 rounded bg-amber-400/20 border border-amber-400/60 text-amber-300 text-[10px] font-black">
-                🎲 4人オンライン対戦 × 株式投資 × 王道RPGバトル
+              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-400/15 border border-[var(--border-gold)]/60 text-[var(--text-gold)] text-[11px] font-bold">
+                4人オンライン対戦 × 株式投資 × RPGバトル
               </div>
-              <div className="flex items-baseline gap-2.5">
-                <h1 className="font-dq text-xl sm:text-2xl font-black text-amber-300 tracking-wide">
+              <div className="flex items-baseline gap-2.5 mt-0.5">
+                <h1 className="font-dq text-xl sm:text-2xl font-black text-[var(--text-gold)] tracking-wide">
                   イタダキ・クロニクル
                 </h1>
                 <span className="hidden xl:inline text-xs text-slate-300">
-                  お店を買い、株を育て、レベルを上げて競い合おう！
+                  お店を買い、株を育て、レベルを上げて競い合うボードRPG
                 </span>
               </div>
             </div>
@@ -253,15 +269,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   if (onQuickStart) onQuickStart(quickSettings, slots);
                   else onStartLocal(quickSettings, slots);
                 }}
-                className="dq-cmd font-dq px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-110 text-slate-950 font-black text-xs shadow-md border-2 border-white flex items-center gap-1 transition active:scale-95"
-                title="入門「シンプル・リング」× 目標8,000G × 2倍速テンポで即対戦！"
+                className="dq-cmd px-4 py-2 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-300 hover:brightness-110 text-slate-950 font-black text-xs shadow-md border-2 border-white flex items-center gap-1.5 transition active:scale-95 min-h-[40px]"
+                title="入門「シンプル・リング」× 目標8,000G × 2倍速テンポで即対戦"
               >
-                <Zap className="w-3.5 h-3.5 fill-slate-950" />
-                サクッと10分対戦！
+                <Zap className="w-4 h-4 fill-slate-950" />
+                クイックスタート（即開始・2倍速）
               </button>
             )}
 
-            <div className="flex gap-1 bg-slate-900 p-1 rounded-lg border border-white/30">
+            <div className="flex gap-1 bg-[var(--bg-elevated)] p-1 rounded-lg border border-slate-700">
               {(
                 [
                   { id: 'LOCAL', label: 'ローカル / CPU' },
@@ -276,47 +292,48 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     if (roomStatus) onCancelOnline();
                     setTab(t.id);
                   }}
-                  className={`font-dq px-2.5 py-1 rounded-md text-xs font-bold transition ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition min-h-[34px] ${
                     tab === t.id
                       ? 'bg-amber-400 text-slate-950 font-black shadow'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {tab === t.id ? `▶ ${t.label}` : t.label}
+                  {t.label}
                 </button>
               ))}
             </div>
           </div>
         </div>
 
-        {/* 前回ホストスナップショット復旧バナー（1行コンパクト） */}
+        {/* 前回ホストスナップショット復旧バナー */}
         {savedSnapshot && !roomStatus && (
-          <div className="shrink-0 bg-amber-50 border-2 border-amber-300 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
-            <div className="text-xs">
-              <span className="font-black text-amber-900">💾 前回の試合データあり</span>
-              <span className="text-amber-800 ml-1.5">
-                （{savedSnapshot.mapName} / Turn {savedSnapshot.turn}）
+          <div className="shrink-0 bg-amber-950/60 border border-[var(--border-gold)]/70 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+            <div className="text-xs inline-flex items-center gap-1.5">
+              <Save className="w-4 h-4 text-[var(--text-gold)]" />
+              <span className="font-bold text-amber-200">前回の試合データあり</span>
+              <span className="text-slate-300 tabular-nums">
+                ({savedSnapshot.mapName} / Turn {savedSnapshot.turn})
               </span>
             </div>
             <div className="flex gap-1.5">
               <button
                 type="button"
                 onClick={() => onResumeSnapshot(savedSnapshot, false)}
-                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1"
+                className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1"
               >
-                <RotateCcw className="w-3 h-3" /> ローカル再開
+                <RotateCcw className="w-3.5 h-3.5" /> ローカル再開
               </button>
               <button
                 type="button"
                 onClick={() => onResumeSnapshot(savedSnapshot, true)}
-                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1"
+                className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1"
               >
-                <Wifi className="w-3 h-3" /> 部屋再発行
+                <Wifi className="w-3.5 h-3.5" /> 部屋再発行
               </button>
               <button
                 type="button"
                 onClick={onDiscardSnapshot}
-                className="px-2 py-1 rounded-lg bg-white border border-amber-300 text-amber-800 text-xs font-bold"
+                className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-slate-600 text-slate-200 hover:bg-slate-800 text-xs font-bold"
               >
                 削除
               </button>
@@ -326,8 +343,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         {/* オンライン接続状態表示 */}
         {roomStatus && (
-          <div className="shrink-0 bg-indigo-900 text-white rounded-xl px-4 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-black">
+          <div className="shrink-0 bg-indigo-950/90 border border-sky-400/50 text-white rounded-xl px-4 py-2 shadow-lg flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold">
               <Wifi className="w-4 h-4 text-sky-300" />
               <span>{roomStatus.mode === 'HOST' ? 'ホスト部屋 待機中' : 'オンライン部屋 接続中'}</span>
               {roomStatus.roomId && (
@@ -336,14 +353,27 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 </span>
               )}
               {roomStatus.errorMessage ? (
-                <span className="text-rose-300">⚠️ {roomStatus.errorMessage}</span>
+                <span className="text-rose-300 inline-flex items-center gap-1">
+                  <AlertTriangle className="w-4 h-4" />
+                  {roomStatus.errorMessage}
+                </span>
               ) : roomStatus.mode === 'HOST' ? (
-                <span className="text-sky-200 font-bold text-xs">
-                  （参加人間 {displayedMembers.filter((m, idx) => idx === 0 || (!m.isCpu && Boolean(m.peerId))).length}/4人）
+                <span className="text-sky-200 font-bold text-xs tabular-nums">
+                  (参加人間 {displayedMembers.filter((m, idx) => idx === 0 || (!m.isCpu && Boolean(m.peerId))).length}/4人)
                 </span>
               ) : (
-                <span className="text-sky-200 font-bold text-xs">
-                  {roomStatus.myPlayerId ? `✅ ${roomStatus.myPlayerId.toUpperCase()} 接続完了` : '⏳ 接続中…'}
+                <span className="text-sky-200 font-bold text-xs inline-flex items-center gap-1">
+                  {roomStatus.myPlayerId ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                      {roomStatus.myPlayerId.toUpperCase()} 接続完了
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="w-3.5 h-3.5" />
+                      接続中…
+                    </>
+                  )}
                 </span>
               )}
             </div>
@@ -354,22 +384,22 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 className="px-3 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1"
               >
                 <Copy className="w-3.5 h-3.5" />
-                {copied ? 'コピー済み！' : '招待URLコピー'}
+                {copied ? 'コピー済み' : '招待URLコピー'}
               </button>
             )}
           </div>
         )}
 
-        {/* メイン設定エリア（PCでは2カラム1画面完結・スクロール無し） */}
+        {/* メイン設定エリア（Step 1 マップ＆開始 ／ Step 2 プレイヤー設定） */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 flex-1 min-h-0">
-          {/* 左：キャラクター＆職業＆対戦メンバー */}
-          <div className="lg:col-span-7 dq-window rounded-xl p-3 flex flex-col justify-between gap-2 min-h-0 lg:overflow-hidden">
-            <div className="flex items-center justify-between border-b border-white/20 pb-1.5 shrink-0">
-              <h2 className="font-dq font-black text-sm text-amber-300 flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-amber-300" />
-                あなたのキャラクター & 初期職業
+          {/* STEP 2（右/広枠にプレイヤー詳細、またはStep1->Step2の順で配置） */}
+          <div className="order-2 lg:order-2 lg:col-span-7 dq-window bg-[var(--bg-surface)] rounded-xl p-3 flex flex-col justify-between gap-2 min-h-0 lg:overflow-hidden">
+            <div className="flex items-center justify-between border-b border-white/15 pb-1.5 shrink-0">
+              <h2 className="font-dq font-black text-sm text-[var(--text-gold)] flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-[var(--text-gold)]" />
+                STEP 2: プレイヤー設定・対戦メンバー
               </h2>
-              <span className="text-[11px] text-slate-300 hidden sm:inline">
+              <span className="text-[11px] text-slate-300 hidden sm:inline tabular-nums">
                 基本{BASIC_JOBS.length}職 × キャラ{CHARACTERS.length}体（最大{MAX_PLAYER_NAME_LENGTH}文字）
               </span>
             </div>
@@ -433,11 +463,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           : 'bg-slate-900 hover:bg-slate-800 border-white/30 font-bold text-slate-200'
                       }`}
                     >
-                      <div className="font-dq truncate leading-tight">
-                        {active ? '▶ ' : ''}
+                      <div className="font-bold truncate leading-tight">
                         {j.name}
                       </div>
-                      <div className={`text-[9px] truncate leading-tight ${active ? 'text-slate-800' : 'text-slate-400'}`}>
+                      <div className={`text-[11px] truncate leading-tight ${active ? 'text-slate-800' : 'text-slate-400'}`}>
                         {j.passiveName}
                       </div>
                     </button>
@@ -478,11 +507,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                         playerColor={PLAYER_COLORS[mySlotIdx % PLAYER_COLORS.length]}
                         size="xs"
                       />
-                      <span className="font-dq text-[10px] font-black mt-0.5 truncate w-full text-center text-white leading-tight">
+                      <span className="text-[11px] font-bold mt-0.5 truncate w-full text-center text-white leading-tight">
                         {c.name}
                       </span>
                       {taken && (
-                        <span className="font-dq absolute top-0.5 right-0.5 px-1 rounded bg-slate-950 border border-white/60 text-amber-300 text-[8px] font-black">
+                        <span className="font-dq absolute top-0.5 right-0.5 px-1 rounded bg-slate-950 border border-white/60 text-amber-300 text-[11px] font-black leading-none">
                           P{usedByIdx + 1}
                         </span>
                       )}
@@ -533,8 +562,18 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                               }
                               className="w-full font-black text-xs text-white bg-transparent border-b border-transparent focus:border-amber-400 focus:outline-none truncate"
                             />
-                            <div className="text-[9px] font-bold text-sky-300 leading-none">
-                              {m.isCpu ? `🤖 CPU (${JOBS[m.jobId].name})` : '🌐 人間参加'}
+                            <div className="text-[11px] font-bold text-sky-300 leading-tight inline-flex items-center gap-1">
+                              {m.isCpu ? (
+                                <>
+                                  <Bot className="w-3 h-3" />
+                                  <span>CPU ({JOBS[m.jobId].name})</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Globe className="w-3 h-3" />
+                                  <span>人間参加</span>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -557,7 +596,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                       : m.name.slice(0, MAX_PLAYER_NAME_LENGTH),
                                 });
                               }}
-                              className="col-span-3 rounded border border-white/25 bg-slate-950 px-1.5 py-0.5 text-[10px] font-black text-white"
+                              className="col-span-3 rounded border border-slate-600 bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] font-bold text-white"
                             >
                               {CHARACTERS.map((c) => {
                                 const isUsed = usedByOthers.has(c.id);
@@ -577,7 +616,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                   cpuDifficulty: e.target.value as CpuDifficulty,
                                 })
                               }
-                              className="col-span-1 rounded border border-white/25 bg-slate-950 text-white px-1 py-0.5 text-[10px] font-bold"
+                              className="col-span-1 rounded border border-slate-600 bg-[var(--bg-surface)] text-white px-1 py-0.5 text-[11px] font-bold"
                             >
                               {Object.entries(DIFFICULTY_LABELS).map(([k, v]) => (
                                 <option key={k} value={k}>
@@ -593,7 +632,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                                   cpuPersonality: e.target.value as CpuPersonality,
                                 })
                               }
-                              className="col-span-2 rounded border border-white/25 bg-slate-950 text-white px-1 py-0.5 text-[10px] font-bold"
+                              className="col-span-2 rounded border border-slate-600 bg-[var(--bg-surface)] text-white px-1 py-0.5 text-[11px] font-bold"
                             >
                               {Object.entries(PERSONALITY_LABELS).map(([k, v]) => (
                                 <option key={k} value={k}>
@@ -604,7 +643,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                           </div>
                         )}
                         {tab === 'LOCAL' && (
-                          <label className="flex items-center gap-1 text-[10px] font-bold text-slate-300 cursor-pointer leading-none">
+                          <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-300 cursor-pointer leading-tight">
                             <input
                               type="checkbox"
                               checked={!m.isCpu}
@@ -628,11 +667,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             )}
           </div>
 
-          {/* 右：マップ風景プレビュー・全11マップ選択・ルール設定・開始ボタン */}
-          <div className="lg:col-span-5 dq-window rounded-xl p-3 flex flex-col justify-between gap-2 min-h-0 lg:overflow-hidden">
-            <h2 className="shrink-0 font-dq font-black text-sm text-amber-300 border-b border-white/20 pb-1.5 flex items-center justify-between">
-              <span>🗺 マップ & ルール設定</span>
-              <span className="text-[11px] text-slate-300">全{MAPS.length}マップ収録</span>
+          {/* STEP 1（マップ＆モード・折りたたみ詳細ルール・開始ボタン） */}
+          <div className="order-1 lg:order-1 lg:col-span-5 dq-window-gold bg-[var(--bg-surface)] rounded-xl p-3 flex flex-col justify-between gap-2 min-h-0 lg:overflow-hidden">
+            <h2 className="shrink-0 font-dq font-black text-sm text-[var(--text-gold)] border-b border-white/15 pb-1.5 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5">
+                <Map className="w-4 h-4 text-[var(--text-gold)]" />
+                STEP 1: モード＆マップ選択
+              </span>
+              <span className="text-[11px] text-slate-300 tabular-nums">全{MAPS.length}マップ収録</span>
             </h2>
 
             {tab === 'JOIN' && !roomStatus && (
@@ -683,7 +725,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </div>
                   <p className="text-[11px] text-slate-200 truncate">{currentMap.description}</p>
                 </div>
-                <span className="shrink-0 font-dq px-2 py-0.5 rounded-full bg-slate-950/90 border border-amber-300/70 text-[10px] font-black text-amber-200">
+                <span className="shrink-0 font-dq px-2 py-0.5 rounded-full bg-[var(--bg-surface)]/95 border border-[var(--border-gold)]/70 text-[11px] font-black text-amber-200 tabular-nums">
                   {currentMap.difficulty} / 1〜{currentMap.diceMax}
                 </span>
               </div>
@@ -704,11 +746,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-dq font-black text-xs text-white truncate">
-                      {displayedSettings.mapId === m.id ? '▶ ' : ''}
+                    <span className="font-bold text-xs text-white truncate">
                       {m.name}
                     </span>
-                    <span className="font-dq text-[9px] font-black text-amber-200 shrink-0">
+                    <span className="text-[11px] font-bold text-amber-200 shrink-0">
                       {m.difficulty}
                     </span>
                   </div>
@@ -716,117 +757,132 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               ))}
             </div>
 
-            {/* ルール設定（コンパクト2段） */}
-            <div className="shrink-0 space-y-1.5 border-t border-white/15 pt-1.5">
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
-                  onClick={() => updateSettings({ victoryMode: 'TARGET_NET_WORTH' })}
-                  className={`font-dq py-1.5 px-2 rounded-lg border text-xs font-bold ${
-                    displayedSettings.victoryMode === 'TARGET_NET_WORTH'
-                      ? 'bg-amber-400 text-slate-950 border-white font-black'
-                      : 'bg-slate-900 border-white/25 text-slate-300'
-                  }`}
-                >
-                  目標資産→王城帰還
-                </button>
-                <button
-                  type="button"
-                  disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
-                  onClick={() => updateSettings({ victoryMode: 'TURN_LIMIT' })}
-                  className={`font-dq py-1.5 px-2 rounded-lg border text-xs font-bold ${
-                    displayedSettings.victoryMode === 'TURN_LIMIT'
-                      ? 'bg-amber-400 text-slate-950 border-white font-black'
-                      : 'bg-slate-900 border-white/25 text-slate-300'
-                  }`}
-                >
-                  規定ターン総資産1位
-                </button>
-              </div>
+            {/* 折りたたみ式「詳細ルール設定」（デフォルト閉） */}
+            <details className="group shrink-0 rounded-xl bg-[var(--bg-elevated)] border border-slate-700 p-2">
+              <summary className="list-none flex items-center justify-between gap-2 cursor-pointer select-none text-xs font-bold text-slate-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-gold)]" />
+                  詳細ルール設定
+                </span>
+                <span className="text-[11px] text-amber-300 inline-flex items-center gap-1 tabular-nums">
+                  {displayedSettings.victoryMode === 'TARGET_NET_WORTH'
+                    ? `目標 ${displayedSettings.targetNetWorth.toLocaleString()}G`
+                    : `${displayedSettings.turnLimit}ターン制`}
+                  <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
+                </span>
+              </summary>
 
-              {displayedSettings.victoryMode === 'TARGET_NET_WORTH' ? (
-                <div className="grid grid-cols-4 gap-1">
-                  {(
-                    [
-                      ['QUICK', '超短期', 8000],
-                      ['SHORT', '短期', currentMap.recommendedTargetWorth.SHORT],
-                      ['STANDARD', '標準', currentMap.recommendedTargetWorth.STANDARD],
-                      ['LONG', '長期', currentMap.recommendedTargetWorth.LONG],
-                    ] as const
-                  ).map(([k, label, val]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
-                      onClick={() => updateSettings({ targetNetWorth: val })}
-                      className={`font-dq py-1 px-1 rounded-lg border text-[11px] font-bold leading-tight ${
-                        displayedSettings.targetNetWorth === val
-                          ? 'bg-sky-500 text-slate-950 border-white font-black'
-                          : 'bg-slate-900 border-white/25 text-slate-300'
-                      }`}
-                    >
-                      <div>{label}</div>
-                      <div className="text-[9px]">{val.toLocaleString()}G</div>
-                    </button>
-                  ))}
+              <div className="space-y-2 pt-2 mt-2 border-t border-slate-700/80">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                    onClick={() => updateSettings({ victoryMode: 'TARGET_NET_WORTH' })}
+                    className={`py-1.5 px-2 rounded-lg border text-xs font-bold ${
+                      displayedSettings.victoryMode === 'TARGET_NET_WORTH'
+                        ? 'bg-amber-400 text-slate-950 border-white font-black'
+                        : 'bg-[var(--bg-surface)] border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    目標資産→王城帰還
+                  </button>
+                  <button
+                    type="button"
+                    disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                    onClick={() => updateSettings({ victoryMode: 'TURN_LIMIT' })}
+                    className={`py-1.5 px-2 rounded-lg border text-xs font-bold ${
+                      displayedSettings.victoryMode === 'TURN_LIMIT'
+                        ? 'bg-amber-400 text-slate-950 border-white font-black'
+                        : 'bg-[var(--bg-surface)] border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    規定ターン総資産1位
+                  </button>
                 </div>
-              ) : (
-                <div className="grid grid-cols-4 gap-1">
-                  {[15, 30, 50, 80].map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
-                      onClick={() => updateSettings({ turnLimit: t })}
-                      className={`font-dq py-1.5 rounded-lg border text-xs font-bold ${
-                        displayedSettings.turnLimit === t
-                          ? 'bg-sky-500 text-slate-950 border-white font-black'
-                          : 'bg-slate-900 border-white/25 text-slate-300'
-                      }`}
-                    >
-                      {t}ターン
-                    </button>
-                  ))}
-                </div>
-              )}
 
-              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                <label className="flex items-center gap-1.5 bg-slate-900/80 border border-white/20 rounded-lg px-2 py-1">
-                  <span className="font-bold text-slate-300 shrink-0">破産</span>
-                  <select
-                    disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
-                    value={displayedSettings.bankruptcyMode}
-                    onChange={(e) =>
-                      updateSettings({
-                        bankruptcyMode: e.target.value as LobbySettings['bankruptcyMode'],
-                      })
-                    }
-                    className="w-full bg-transparent text-white font-bold focus:outline-none"
-                  >
-                    <option value="REVIVE" className="bg-slate-900">銀行から再起</option>
-                    <option value="ELIMINATE" className="bg-slate-900">破産で即脱落</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-1.5 bg-slate-900/80 border border-white/20 rounded-lg px-2 py-1">
-                  <span className="font-bold text-slate-300 shrink-0">制限</span>
-                  <select
-                    disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
-                    value={displayedSettings.turnTimerSeconds}
-                    onChange={(e) =>
-                      updateSettings({
-                        turnTimerSeconds: Number(e.target.value) as 0 | 30 | 60,
-                      })
-                    }
-                    className="w-full bg-transparent text-white font-bold focus:outline-none"
-                  >
-                    <option value={0} className="bg-slate-900">制限なし</option>
-                    <option value={30} className="bg-slate-900">30秒</option>
-                    <option value={60} className="bg-slate-900">60秒</option>
-                  </select>
-                </label>
+                {displayedSettings.victoryMode === 'TARGET_NET_WORTH' ? (
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        ['QUICK', '超短期', 8000],
+                        ['SHORT', '短期', currentMap.recommendedTargetWorth.SHORT],
+                        ['STANDARD', '標準', currentMap.recommendedTargetWorth.STANDARD],
+                        ['LONG', '長期', currentMap.recommendedTargetWorth.LONG],
+                      ] as const
+                    ).map(([k, label, val]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                        onClick={() => updateSettings({ targetNetWorth: val })}
+                        className={`py-1 px-1 rounded-lg border text-[11px] font-bold leading-tight tabular-nums ${
+                          displayedSettings.targetNetWorth === val
+                            ? 'bg-sky-500 text-slate-950 border-white font-black'
+                            : 'bg-[var(--bg-surface)] border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        <div>{label}</div>
+                        <div className="text-[11px]">{val.toLocaleString()}G</div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-4 gap-1">
+                    {[15, 30, 50, 80].map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                        onClick={() => updateSettings({ turnLimit: t })}
+                        className={`py-1.5 rounded-lg border text-xs font-bold tabular-nums ${
+                          displayedSettings.turnLimit === t
+                            ? 'bg-sky-500 text-slate-950 border-white font-black'
+                            : 'bg-[var(--bg-surface)] border-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {t}ターン
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <label className="flex items-center gap-1.5 bg-[var(--bg-surface)] border border-slate-700 rounded-lg px-2 py-1.5">
+                    <span className="font-bold text-slate-300 shrink-0">破産</span>
+                    <select
+                      disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                      value={displayedSettings.bankruptcyMode}
+                      onChange={(e) =>
+                        updateSettings({
+                          bankruptcyMode: e.target.value as LobbySettings['bankruptcyMode'],
+                        })
+                      }
+                      className="w-full bg-transparent text-white font-bold focus:outline-none"
+                    >
+                      <option value="REVIVE" className="bg-slate-900">銀行から再起</option>
+                      <option value="ELIMINATE" className="bg-slate-900">破産で即脱落</option>
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1.5 bg-[var(--bg-surface)] border border-slate-700 rounded-lg px-2 py-1.5">
+                    <span className="font-bold text-slate-300 shrink-0">制限</span>
+                    <select
+                      disabled={tab === 'JOIN' || roomStatus?.mode === 'CLIENT'}
+                      value={displayedSettings.turnTimerSeconds}
+                      onChange={(e) =>
+                        updateSettings({
+                          turnTimerSeconds: Number(e.target.value) as 0 | 30 | 60,
+                        })
+                      }
+                      className="w-full bg-transparent text-white font-bold focus:outline-none"
+                    >
+                      <option value={0} className="bg-slate-900">制限なし</option>
+                      <option value={30} className="bg-slate-900">30秒</option>
+                      <option value={60} className="bg-slate-900">60秒</option>
+                    </select>
+                  </label>
+                </div>
               </div>
-            </div>
+            </details>
 
             {/* 開始アクション（常に下部固定表示） */}
             <div className="shrink-0">

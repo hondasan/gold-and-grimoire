@@ -7,7 +7,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'BASIC',
     description: '高いHPと攻撃力で前線を張る王道の前衛職。',
     passiveName: '剛腕',
-    passiveDesc: '必殺技のダメージ +15%',
+    passiveDesc: '必殺技のダメージ +15% ＆ 戦闘勝利時の獲得EXP +15%',
     growthRanges: {
       hp: [10, 16],
       at: [3, 6],
@@ -39,7 +39,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'BASIC',
     description: '高い素早さで先手を取り、ゴールドを奪うのも得意な機動職。',
     passiveName: 'すばやい身のこなし',
-    passiveDesc: 'PvP資金強奪額 +10%・逃走成功率アップ',
+    passiveDesc: 'PvP資金強奪 +10%・宝箱/モンスター撃破ゴールド +15%・逃走成功率UP',
     growthRanges: {
       hp: [7, 12],
       at: [2, 4],
@@ -103,7 +103,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'BASIC',
     description: '運任せだが爆発力あり！レア装備やカジノ大勝に強い異色の道化職。',
     passiveName: 'きまぐれラック',
-    passiveDesc: 'カジノ払戻 1.3倍・レアドロップ率UP・時々幸運イベント',
+    passiveDesc: 'カジノ払戻 1.15倍・レアドロップ率UP・時々幸運イベント',
     growthRanges: {
       hp: [7, 12],
       at: [1, 4],
@@ -119,7 +119,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'ADVANCED',
     description: '鉄壁の守りと反撃で敵の攻撃を跳ね返す重装騎士。',
     passiveName: '鉄壁の誓い',
-    passiveDesc: '防御・カウンター時の軽減と反撃ダメージ +25%',
+    passiveDesc: '防御・カウンター軽減＆反撃 +25% ＆ 自店舗への呪い付与を50%で無効化',
     growthRanges: {
       hp: [14, 22],
       at: [3, 6],
@@ -295,7 +295,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'SECRET',
     description: '伝説の竜へと覚醒した希少なモンスター職。規格外の生命力と灼熱の破壊力を誇る。',
     passiveName: 'しゃくねつの咆哮',
-    passiveDesc: '全与ダメ +38%・全被ダメ -10%・会心率 +20%・毎ターンHP18%回復（初回転職時 最大HP+45＆AT+6＆全快）',
+    passiveDesc: '全与ダメ +28%・全被ダメ -10%・会心率 +20%・毎ターンHP12%回復（初回転職時 HP+25 / AT+4＆全快）',
     growthRanges: {
       hp: [20, 32],
       at: [7, 11],
@@ -303,7 +303,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
       mg: [4, 7],
       sp: [3, 6],
     },
-    unlockDesc: '宝箱・チャンス・カジノ特賞の激レア「ドラゴンのさとり」で稀に解放',
+    unlockDesc: 'Lv5以上 かつ 宝箱・チャンス・カジノ特賞の「ドラゴンのさとり」で解放',
   },
   LIQUID_METAL_SLIME: {
     id: 'LIQUID_METAL_SLIME',
@@ -311,7 +311,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'SECRET',
     description: '白銀の鋼体を持つ超希少モンスター職。鉄壁の耐性と電光石火の俊敏さで翻弄する。',
     passiveName: 'メタルボディ',
-    passiveDesc: '全被ダメ -55%・先攻+45%・逃走95%・EXP+65%・サラリー+25%・魔法+15%（初回転職時 DF+15/SP+15）',
+    passiveDesc: '全被ダメ -35%・先攻+45%・逃走95%・EXP+35%・サラリー+10%・魔法+15%（初回転職時 DF+15/SP+15）',
     growthRanges: {
       hp: [5, 9],
       at: [3, 6],
@@ -319,7 +319,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
       mg: [4, 7],
       sp: [9, 14],
     },
-    unlockDesc: '宝箱・チャンス・カジノ特賞の激レア「はぐれのさとり」で稀に解放',
+    unlockDesc: 'Lv5以上 かつ 宝箱・チャンス・カジノ特賞の「はぐれのさとり」で解放',
   },
   DANCER: {
     id: 'DANCER',
@@ -423,7 +423,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
     tier: 'SECRET',
     description: '古代文明が生み出した伝説の殺人機械職。二連斬撃と超硬装甲で敵を殲滅する。',
     passiveName: 'デュアルブレードシステム',
-    passiveDesc: '通常/必殺が二回攻撃(+35%追撃)・全被ダメ -25%・SP先攻補正 +25%（初回転職時 AT+8/DF+12）',
+    passiveDesc: '通常/必殺が二回攻撃(+25%追撃)・全被ダメ -18%・SP先攻補正 +25%（初回転職時 AT+5/DF+8）',
     growthRanges: {
       hp: [15, 24],
       at: [8, 12],
@@ -431,7 +431,7 @@ export const JOBS: Record<JobId, JobDefinition> = {
       mg: [2, 5],
       sp: [6, 10],
     },
-    unlockDesc: '宝箱・チャンス・カジノ特賞の激レア「キラーの設計図」で稀に解放',
+    unlockDesc: 'Lv5以上 かつ 宝箱・チャンス・カジノ特賞の「キラーの設計図」で解放',
   },
 };
 
@@ -550,7 +550,14 @@ export function isJobUnlocked(player: PlayerState, jobId: JobId): boolean {
       );
     case 'DRAGON':
     case 'LIQUID_METAL_SLIME':
-    case 'KILLER_MACHINE':
-      return Boolean(player.unlockedSecretJobs?.includes(jobId) || mastered.has(jobId));
+    case 'KILLER_MACHINE': {
+      const hasAccess = Boolean(player.unlockedSecretJobs?.includes(jobId) || mastered.has(jobId));
+      return hasAccess && player.level >= 5;
+    }
   }
+}
+
+export function isSecretJobDiscovered(player: PlayerState, jobId: JobId): boolean {
+  const mastered = new Set<JobId>([...player.masteredJobs, player.jobId]);
+  return Boolean(player.unlockedSecretJobs?.includes(jobId) || mastered.has(jobId));
 }

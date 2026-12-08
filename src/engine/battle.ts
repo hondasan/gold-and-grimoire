@@ -25,6 +25,7 @@ import {
   getBattleEra,
   getEffectiveStats,
   grantExpAndLevelUp,
+  tryApplyCurseToTile,
   updatePlayerMatchStats,
 } from './rpg';
 
@@ -57,6 +58,87 @@ function isHumanInvolvedInBattle(state: GameState, battle: BattleState): boolean
   return Boolean((a && !a.isCpu) || (d && !d.isCpu));
 }
 
+function pickCpuBattleAttackCmd(
+  state: GameState,
+  battle: BattleState,
+  atkActorId: string,
+  defActorId: string,
+): { cmd: BattleAttackCommand; nextRng: number } {
+  const atkP = state.players.find((p) => p.id === atkActorId);
+  const eff = atkP ? getEffectiveStats(atkP) : null;
+  const oppStats = getCombatantStats(state, defActorId, battle);
+  let pool: BattleAttackCommand[] =
+    eff && eff.mg > eff.at ? ['MAGIC', 'ATTACK', 'SPECIAL'] : ['ATTACK', 'SPECIAL', 'MAGIC'];
+
+  if (atkP?.cpuDifficulty === 'HARD' && eff) {
+    const canMagic = Boolean(atkP.attackSpellId) && eff.mg >= eff.at * 0.85;
+    if (oppStats.hp <= Math.max(16, Math.floor(eff.at * 1.1))) {
+      pool = ['ATTACK', 'ATTACK', 'SPECIAL', ...(canMagic ? (['MAGIC'] as const) : [])];
+    } else if (canMagic && oppStats.df > oppStats.mg * 1.15) {
+      pool = ['MAGIC', 'MAGIC', 'MAGIC', 'ATTACK', 'SPECIAL'];
+    } else if (eff.at > oppStats.df * 1.2) {
+      pool = ['SPECIAL', 'ATTACK', 'ATTACK', ...(canMagic ? (['MAGIC'] as const) : [])];
+    }
+  }
+  const picked = pickOne(state.rngState, pool);
+  return { cmd: picked.value, nextRng: picked.nextState };
+}
+
+function pickCpuBattleDefenseCmd(
+  state: GameState,
+  battle: BattleState,
+  atkActorId: string,
+  defActorId: string,
+): { cmd: BattleDefenseCommand; nextRng: number } {
+  const defP = state.players.find((p) => p.id === defActorId);
+  const oppP = state.players.find((p) => p.id === atkActorId);
+  const oppStats = getCombatantStats(state, atkActorId, battle);
+  const defStats = getCombatantStats(state, defActorId, battle);
+
+  if (defP?.cpuDifficulty === 'HARD') {
+    const oppIsMage =
+      oppStats.mg >= oppStats.at * 0.85 && (oppP ? Boolean(oppP.attackSpellId) : true);
+    if (oppIsMage) {
+      const picked = pickOne(state.rngState, [
+        'BARRIER',
+        'BARRIER',
+        'BARRIER',
+        'BARRIER',
+        'BARRIER',
+        'BARRIER',
+        'BARRIER',
+        'DEFEND',
+        'DEFEND',
+        'COUNTER',
+        'DEFEND',
+      ] as const);
+      return { cmd: picked.value, nextRng: picked.nextState };
+    }
+    if (oppStats.at > oppStats.mg && (defStats.hp <= defStats.maxHp * 0.6 || oppStats.at >= 20)) {
+      const picked = pickOne(state.rngState, [
+        'COUNTER',
+        'COUNTER',
+        'COUNTER',
+        'COUNTER',
+        'COUNTER',
+        'COUNTER',
+        'DEFEND',
+        'DEFEND',
+        'DEFEND',
+        'BARRIER',
+        'DEFEND',
+      ] as const);
+      return { cmd: picked.value, nextRng: picked.nextState };
+    }
+  }
+
+  const pool: readonly BattleDefenseCommand[] = battle.isPvp
+    ? ['DEFEND', 'COUNTER', 'BARRIER']
+    : ['DEFEND', 'COUNTER', 'BARRIER', 'DEFEND'];
+  const picked = pickOne(state.rngState, pool);
+  return { cmd: picked.value, nextRng: picked.nextState };
+}
+
 function autoResolveCpuBattleLoop(
   initialState: GameState,
   events: GameEvent[],
@@ -67,29 +149,18 @@ function autoResolveCpuBattleLoop(
   while (s.phase === 'BATTLE' && s.battle && guard < 12) {
     guard += 1;
     const b = s.battle;
-    const { atkActorId } = getActiveBattleActorIds(b);
+    const { atkActorId, defActorId } = getActiveBattleActorIds(b);
 
     let atkCmd = b.pendingAtkCmd;
     if (!atkCmd) {
-      const atkP = s.players.find((p) => p.id === atkActorId);
-      const eff = atkP ? getEffectiveStats(atkP) : null;
-      const pool: BattleAttackCommand[] =
-        eff && eff.mg > eff.at ? ['MAGIC', 'ATTACK', 'SPECIAL'] : ['ATTACK', 'SPECIAL', 'MAGIC'];
-      const pickedAtk = pickOne(s.rngState, pool);
-      s = { ...s, rngState: pickedAtk.nextState };
-      atkCmd = pickedAtk.value;
+      const atkRes = pickCpuBattleAttackCmd(s, b, atkActorId, defActorId);
+      s = { ...s, rngState: atkRes.nextRng };
+      atkCmd = atkRes.cmd;
     }
 
-    let defCmd: BattleDefenseCommand = 'DEFEND';
-    if (b.isPvp) {
-      const pickedDef = pickOne(s.rngState, ['DEFEND', 'COUNTER', 'BARRIER'] as const);
-      s = { ...s, rngState: pickedDef.nextState };
-      defCmd = pickedDef.value;
-    } else {
-      const pickedDef = pickOne(s.rngState, ['DEFEND', 'COUNTER', 'BARRIER', 'DEFEND'] as const);
-      s = { ...s, rngState: pickedDef.nextState };
-      defCmd = pickedDef.value;
-    }
+    const defRes = pickCpuBattleDefenseCmd(s, b, atkActorId, defActorId);
+    s = { ...s, rngState: defRes.nextRng };
+    const defCmd = defRes.cmd;
 
     s = resolveBattleExchange(s, atkCmd, defCmd, events);
   }
@@ -99,17 +170,34 @@ function autoResolveCpuBattleLoop(
     const winner = s.players.find((p) => p.id === s.pvpRewardWinnerId);
     const loser = s.players.find((p) => p.id === s.pvpRewardLoserId);
     if (winner && loser && winner.isCpu && loser.isCpu) {
-      const choicePick = pickOne(s.rngState, ['CASH', 'ITEM', 'PRANK_TITLE'] as const);
-      s = { ...s, rngState: choicePick.nextState };
-      const titlePick = pickOne(s.rngState, PRANK_TITLES);
-      s = { ...s, rngState: titlePick.nextState };
-      s = applyPvpRewardChoice(
-        s,
-        winner.id,
-        loser.cash >= 250 ? choicePick.value : 'PRANK_TITLE',
-        { prankTitle: titlePick.value },
-        events,
-      );
+      const loserShops = s.tileOrder
+        .map((id) => s.tiles[id])
+        .filter((t) => t.ownerId === loser.id)
+        .sort((a, b) => (b.shopValue ?? 250) - (a.shopValue ?? 250));
+      const bestShop = loserShops[0];
+      const shopHalfPrice = bestShop ? Math.floor((bestShop.shopValue ?? 250) * 0.5) : 999999;
+
+      if (winner.cpuDifficulty === 'HARD' && bestShop && winner.cash >= shopHalfPrice + 100) {
+        s = applyPvpRewardChoice(
+          s,
+          winner.id,
+          'SHOP',
+          { targetTileId: bestShop.id },
+          events,
+        );
+      } else {
+        const choicePick = pickOne(s.rngState, ['CASH', 'ITEM', 'PRANK_TITLE'] as const);
+        s = { ...s, rngState: choicePick.nextState };
+        const titlePick = pickOne(s.rngState, PRANK_TITLES);
+        s = { ...s, rngState: titlePick.nextState };
+        s = applyPvpRewardChoice(
+          s,
+          winner.id,
+          loser.cash >= 250 ? choicePick.value : 'PRANK_TITLE',
+          { prankTitle: titlePick.value },
+          events,
+        );
+      }
     }
   }
 
@@ -192,7 +280,7 @@ export function initMonsterBattle(
   tier: 1 | 2 | 3,
   events: GameEvent[],
 ): GameState {
-  const era = getBattleEra(state.turn);
+  const era = getBattleEra(state);
   const effectiveTier = Math.min(3, tier + era.tierBoost) as 1 | 2 | 3;
   const pool = MONSTERS.filter((m) => m.tier === effectiveTier);
   const picked = pickOne(state.rngState, pool);
@@ -416,23 +504,24 @@ export function resolveBattleExchange(
     rng = varRoll.nextState;
     let variance = varRoll.value / 100;
 
-    let atkJobMult = 1.0;
+    let baseJobBuffMult = 1.0;
+    let slayerAdditiveBonus = 0;
     let jobCritBonus = 0;
     if (atkPlayer) {
-      if (atkPlayer.jobId === 'WARRIOR' && atkCmd === 'SPECIAL') atkJobMult *= 1.15;
+      if (atkPlayer.jobId === 'WARRIOR' && atkCmd === 'SPECIAL') baseJobBuffMult *= 1.15;
       if (atkPlayer.jobId === 'MARTIAL_ARTIST' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
-        atkJobMult *= 1.1;
+        baseJobBuffMult *= 1.1;
         jobCritBonus += 15;
       }
       if (atkPlayer.jobId === 'BATTLEMASTER' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
-        atkJobMult *= 1.2;
+        baseJobBuffMult *= 1.2;
       }
       if (atkPlayer.jobId === 'GODHAND' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
-        atkJobMult *= 1.3;
+        baseJobBuffMult *= 1.3;
         jobCritBonus += 25;
       }
       if (atkPlayer.jobId === 'ARMAMENTALIST') {
-        atkJobMult *= 1.15;
+        baseJobBuffMult *= 1.15;
       }
       if (
         (atkPlayer.jobId === 'MAGE' ||
@@ -441,7 +530,7 @@ export function resolveBattleExchange(
           atkPlayer.jobId === 'LIQUID_METAL_SLIME') &&
         atkCmd === 'MAGIC'
       ) {
-        atkJobMult *=
+        baseJobBuffMult *=
           atkPlayer.jobId === 'DRUID'
             ? 1.42
             : atkPlayer.jobId === 'SAGE'
@@ -451,74 +540,74 @@ export function resolveBattleExchange(
                 : 1.15;
       }
       if (atkPlayer.jobId === 'HERO') {
-        atkJobMult *= 1.25;
+        baseJobBuffMult *= 1.25;
         jobCritBonus += 15;
       }
       if (atkPlayer.jobId === 'DRAGON') {
-        atkJobMult *= 1.38;
+        baseJobBuffMult *= 1.28;
         jobCritBonus += 20;
       }
       if (atkPlayer.jobId === 'DANCER') {
         jobCritBonus += 10;
       }
       if (atkPlayer.jobId === 'PIRATE' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
-        atkJobMult *= 1.15;
+        baseJobBuffMult *= 1.15;
       }
       if (atkPlayer.jobId === 'RANGER' && (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL')) {
-        atkJobMult *= 1.14;
+        baseJobBuffMult *= 1.14;
       }
       if (atkPlayer.jobId === 'MONSTER_MASTER') {
         if (!battle.isPvp && battle.monster) {
-          atkJobMult *= 1.25;
+          baseJobBuffMult *= 1.25;
         }
         if (atkCmd === 'ATTACK' || atkCmd === 'SPECIAL') {
-          atkJobMult *= 1.1;
+          baseJobBuffMult *= 1.1;
         }
       }
       if (atkPlayer.jobId === 'FORTUNE_TELLER' && atkCmd === 'MAGIC') {
-        atkJobMult *= 1.2;
+        baseJobBuffMult *= 1.2;
       }
       if (atkPlayer.jobId === 'DARK_KNIGHT') {
-        atkJobMult *= 1.26;
+        baseJobBuffMult *= 1.26;
         jobCritBonus += 15;
       }
       if ((atkPlayer.attackBuffTurns ?? 0) > 0) {
-        atkJobMult *= 1.25;
+        baseJobBuffMult *= 1.25;
       }
       if (
         (atkPlayer.jobId === 'HERO' || atkWeapon?.effect === 'DARK_LORD_SLAYER') &&
         defPlayer &&
         defPlayer.darkLordTurns > 0
       ) {
-        atkJobMult *= atkPlayer.jobId === 'HERO' ? 1.4 : 1.3;
+        slayerAdditiveBonus += atkPlayer.jobId === 'HERO' ? 0.4 : 0.3;
       }
       if (atkWeapon?.effect === 'UNDERDOG_POWER') {
         const missingRatio = 1 - Math.min(1, atkStats.hp / Math.max(1, atkStats.maxHp));
-        atkJobMult *= 1 + missingRatio * 0.6;
+        slayerAdditiveBonus += missingRatio * 0.6;
       }
       if (atkWeapon?.effect === 'FIRST_STRIKE' && battle.round === 1) {
-        atkJobMult *= 1.25;
+        slayerAdditiveBonus += 0.25;
       }
       if (atkWeapon?.effect === 'SPECIAL_BOOST' && atkCmd === 'SPECIAL') {
-        atkJobMult *= 1.3;
+        slayerAdditiveBonus += 0.3;
       }
       if (atkWeapon?.effect === 'WEALTH_BLADE') {
-        atkJobMult *= 1 + (Math.min(3000, Math.max(0, atkPlayer.cash)) / 3000) * 0.35;
+        slayerAdditiveBonus += (Math.min(3000, Math.max(0, atkPlayer.cash)) / 3000) * 0.35;
       }
       if (atkWeapon?.effect === 'FREEZE_STRIKE' && atkCmd !== 'MAGIC') {
-        atkJobMult *= 1.15;
+        slayerAdditiveBonus += 0.15;
       }
       if (atkWeapon?.effect === 'BERSERK_BLADE') {
         if (atkCmd === 'SPECIAL') {
           jobCritBonus += 25;
         }
         if (atkCmd !== 'MAGIC' && defCmd === 'DEFEND') {
-          atkJobMult *= 1.2;
+          slayerAdditiveBonus += 0.2;
         }
       }
       if (atkWeapon?.effect === 'MAOU_DRAGON_BLADE') {
         if (atkCmd === 'SPECIAL') {
-          atkJobMult *= 1.25;
+          slayerAdditiveBonus += 0.25;
         }
         if (atkCmd !== 'MAGIC') {
           jobCritBonus += 30;
@@ -528,24 +617,24 @@ export function resolveBattleExchange(
         const isDragonTarget =
           defPlayer?.jobId === 'DRAGON' || battle.monster?.tribe === 'DRAGON';
         if (isDragonTarget) {
-          atkJobMult *= 1.7;
-          effectiveTag = '🔥ドラゴン特攻!';
+          slayerAdditiveBonus += 0.7;
+          effectiveTag = 'ドラゴン特攻!';
         }
       }
       if (atkWeapon?.effect === 'METAL_SLAYER') {
         const isMetalTarget =
           defPlayer?.jobId === 'LIQUID_METAL_SLIME' || battle.monster?.tribe === 'METAL';
         if (isMetalTarget) {
-          atkJobMult *= 1.65;
-          effectiveTag = '⚡メタル特攻!';
+          slayerAdditiveBonus += 0.65;
+          effectiveTag = 'メタル特攻!';
         }
       }
       if (atkWeapon?.effect === 'BOSS_SLAYER') {
         const isBossTarget =
           Boolean(battle.monster?.isFieldBoss) || Boolean(defPlayer && defPlayer.darkLordTurns > 0);
         if (isBossTarget) {
-          atkJobMult *= 1.55;
-          effectiveTag = '👑ボス特攻!';
+          slayerAdditiveBonus += 0.55;
+          effectiveTag = 'ボス特攻!';
         }
       }
       if (atkWeapon?.effect === 'GIANT_KILLER') {
@@ -563,28 +652,29 @@ export function resolveBattleExchange(
           ? calculatePlayerNetWorth(state, atkPlayer.id) < calculatePlayerNetWorth(state, defPlayer.id)
           : false;
         if (atkPow < defPow || isLowerWorth) {
-          atkJobMult *= 1.4;
-          effectiveTag = effectiveTag ?? '⚡格上特効!';
+          slayerAdditiveBonus += 0.4;
+          effectiveTag = effectiveTag ?? '格上特効!';
         }
       }
       if (atkWeapon?.effect === 'EXECUTIONER' && defStats.hp <= Math.floor(defStats.maxHp * 0.45)) {
-        atkJobMult *= 1.45;
-        effectiveTag = effectiveTag ?? '💀処刑の一撃!';
+        slayerAdditiveBonus += 0.45;
+        effectiveTag = effectiveTag ?? '処刑の一撃!';
       }
       if (atkWeapon?.effect === 'COMBO_STORM') {
-        atkJobMult *= 1 + (battle.round - 1) * 0.18;
+        slayerAdditiveBonus += (battle.round - 1) * 0.18;
       }
       if (atkWeapon?.effect === 'BARRIER_BREAKER') {
-        atkJobMult *= 1.15;
+        slayerAdditiveBonus += 0.15;
       }
       if (atkWeapon?.effect === 'MARK_HUNTER') {
         const missingMarks = Math.max(0, 4 - atkPlayer.marks.length);
         if (missingMarks > 0) {
-          atkJobMult *= 1 + missingMarks * 0.08;
+          slayerAdditiveBonus += missingMarks * 0.08;
         }
       }
     }
 
+    let critMult = 1.0;
     if (atkWeapon?.effect === 'GAMBLE_STRIKE' && atkCmd !== 'MAGIC') {
       const gambleRoll = randInt(rng, 50, 240);
       rng = gambleRoll.nextState;
@@ -602,10 +692,12 @@ export function resolveBattleExchange(
       const critRoll = randInt(rng, 1, 100);
       rng = critRoll.nextState;
       if (critRoll.value <= Math.min(85, critChance)) {
-        atkJobMult *= 1.35;
+        critMult = 1.3;
         isCrit = true;
       }
     }
+
+    const atkJobMult = baseJobBuffMult * (1 + Math.min(0.8, slayerAdditiveBonus)) * critMult;
 
     const isMetalSlayerHit =
       atkWeapon?.effect === 'METAL_SLAYER' &&
@@ -614,9 +706,9 @@ export function resolveBattleExchange(
       defPlayer?.jobId === 'LIQUID_METAL_SLIME'
         ? isMetalSlayerHit
           ? 1.0
-          : 0.45
+          : 0.65
         : defPlayer?.jobId === 'KILLER_MACHINE'
-          ? 0.75
+          ? 0.82
           : defPlayer?.jobId === 'HERO'
             ? 0.8
             : defPlayer?.jobId === 'PALADIN'
@@ -745,10 +837,36 @@ export function resolveBattleExchange(
       (atkWeapon?.effect === 'DOUBLE_STRIKE' || atkPlayer?.jobId === 'KILLER_MACHINE')
     ) {
       const followRate =
-        atkWeapon?.effect === 'DOUBLE_STRIKE' && atkPlayer?.jobId === 'KILLER_MACHINE' ? 0.5 : 0.35;
+        atkWeapon?.effect === 'DOUBLE_STRIKE' && atkPlayer?.jobId === 'KILLER_MACHINE'
+          ? 0.4
+          : atkWeapon?.effect === 'DOUBLE_STRIKE'
+            ? 0.35
+            : 0.25;
       const bonusHit = Math.max(4, Math.floor(dmgToDef * followRate));
       dmgToDef += bonusHit;
       note += ` (連撃追撃 +${bonusHit}!)`;
+    }
+    if (dmgToDef > 0 && atkWeapon?.effect === 'CURSE_BLADE' && atkCmd !== 'MAGIC') {
+      dmgToDef += 8;
+      if (defPlayer && defPlayer.cash > 0) {
+        curseCashDrain = Math.min(100, defPlayer.cash);
+        note += ` (+8呪撃 / -${curseCashDrain}G!)`;
+      } else {
+        note += ' (+8呪撃!)';
+      }
+    }
+    if (battle.isPvp) {
+      const defCap = Math.max(
+        1,
+        Math.floor(defStats.maxHp * (atkCmd === 'SPECIAL' && isCrit ? 0.85 : 0.75)),
+      );
+      if (dmgToDef > defCap) {
+        dmgToDef = defCap;
+      }
+      const atkCap = Math.max(1, Math.floor(atkStats.maxHp * 0.75));
+      if (dmgToAtk > atkCap) {
+        dmgToAtk = atkCap;
+      }
     }
     if (
       dmgToDef > 0 &&
@@ -764,15 +882,6 @@ export function resolveBattleExchange(
             ? 0.2
             : 0.18;
       healAtk += Math.max(3, Math.floor(dmgToDef * rate));
-    }
-    if (dmgToDef > 0 && atkWeapon?.effect === 'CURSE_BLADE' && atkCmd !== 'MAGIC') {
-      dmgToDef += 8;
-      if (defPlayer && defPlayer.cash > 0) {
-        curseCashDrain = Math.min(100, defPlayer.cash);
-        note += ` (+8呪撃 / -${curseCashDrain}G!)`;
-      } else {
-        note += ' (+8呪撃!)';
-      }
     }
     if (effectiveTag && dmgToDef > 0) {
       note = `${effectiveTag} ${note}`;
@@ -799,6 +908,12 @@ export function resolveBattleExchange(
       const thornRatio = defArmor.effect === 'SPIKE_SHIELD' ? 0.25 : 0.15;
       const freezeHalve = atkWeapon?.effect === 'FREEZE_STRIKE' ? 0.5 : 1.0;
       dmgToAtk += Math.max(3, Math.floor(dmgToDef * thornRatio * freezeHalve));
+      if (battle.isPvp) {
+        const atkCap = Math.max(1, Math.floor(atkStats.maxHp * 0.75));
+        if (dmgToAtk > atkCap) {
+          dmgToAtk = atkCap;
+        }
+      }
     }
     if (dmgToDef > 0 && defArmor?.effect === 'GOLD_GUARD' && defPlayer) {
       defGoldInsurance = 60;
@@ -1053,8 +1168,10 @@ export function resolveBattleExchange(
 
     if (winnerId === player.id) {
       const mmMult = player.jobId === 'MONSTER_MASTER' ? 1.25 : 1.0;
-      rewardGold = Math.round(battle.monster.rewardGold * mmMult);
+      const thiefMult = player.jobId === 'THIEF' ? 1.15 : 1.0;
+      rewardGold = Math.round(battle.monster.rewardGold * mmMult * thiefMult);
       let expMult = 1.0;
+      if (player.jobId === 'WARRIOR') expMult *= 1.15;
       if (getWeapon(player.weaponId)?.effect === 'EXP_BOOST') expMult *= 1.5;
       if (getArmor(player.armorId)?.effect === 'EXP_ARMOR') expMult *= 1.35;
       rewardExp = Math.round(battle.monster.rewardExp * expMult);
@@ -1064,18 +1181,16 @@ export function resolveBattleExchange(
       const dropRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = dropRoll.nextState;
 
-      const dropChance = player.jobId === 'GADABOUT' ? 90 : 80;
+      const dropChance = player.jobId === 'GADABOUT' ? 55 : 45;
       const rareRoll = randInt(nextState.rngState, 1, 100);
       nextState.rngState = rareRoll.nextState;
       const rareChance = battle.monster.isFieldBoss
         ? 100
-        : player.jobId === 'GADABOUT'
-          ? 45
-          : (mDef?.tier ?? 1) >= 3
-            ? 50
-            : (mDef?.tier ?? 1) === 2
-              ? 35
-              : 22;
+        : (mDef?.tier ?? 1) >= 3
+          ? 25
+          : (mDef?.tier ?? 1) === 2
+            ? 15
+            : 8;
 
       if (rareRoll.value <= rareChance && RARE_NONSHOP_ITEMS.length > 0) {
         const maxRareTier =
@@ -1120,19 +1235,26 @@ export function resolveBattleExchange(
               rareLootName = dropped.name;
             }
             if (dropped?.kind === 'FIELD_ITEM') {
-              updated.items = [...updated.items, droppedId];
-              droppedItemName = dropped.name;
-              bonusText += ` ＋ ${dropped.name}`;
+              if (updated.items.length < 8) {
+                updated.items = [...updated.items, droppedId];
+                droppedItemName = dropped.name;
+                bonusText += ` ＋ ${dropped.name}`;
+              } else {
+                const sellG = Math.floor(dropped.price * 0.25);
+                updated.cash += sellG;
+                droppedItemName = `${dropped.name}(換金+${sellG}G)`;
+                bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
+              }
             } else if (dropped?.kind === 'WEAPON') {
               const curW = updated.weaponId ? ITEM_BY_ID[updated.weaponId] : null;
               if (!curW || dropped.price > curW.price) {
                 const tradeIn = curW ? Math.floor(curW.price * 0.5) : 0;
                 updated.weaponId = droppedId;
                 updated.cash += tradeIn;
-                droppedItemName = tradeIn > 0 ? `✨${dropped.name}(装備更新・下取+${tradeIn}G)` : `✨${dropped.name}(装備)`;
+                droppedItemName = tradeIn > 0 ? `${dropped.name}(装備更新・下取+${tradeIn}G)` : `${dropped.name}(装備)`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.35);
+                const sellG = Math.floor(dropped.price * 0.25);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -1143,10 +1265,10 @@ export function resolveBattleExchange(
                 const tradeIn = curA ? Math.floor(curA.price * 0.5) : 0;
                 updated.armorId = droppedId;
                 updated.cash += tradeIn;
-                droppedItemName = tradeIn > 0 ? `✨${dropped.name}(装備更新・下取+${tradeIn}G)` : `✨${dropped.name}(装備)`;
+                droppedItemName = tradeIn > 0 ? `${dropped.name}(装備更新・下取+${tradeIn}G)` : `${dropped.name}(装備)`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.35);
+                const sellG = Math.floor(dropped.price * 0.25);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -1157,10 +1279,10 @@ export function resolveBattleExchange(
                 const tradeIn = curS ? Math.floor(curS.price * 0.5) : 0;
                 updated.attackSpellId = droppedId;
                 updated.cash += tradeIn;
-                droppedItemName = `✨${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
+                droppedItemName = `${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.35);
+                const sellG = Math.floor(dropped.price * 0.25);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -1171,16 +1293,16 @@ export function resolveBattleExchange(
                 const tradeIn = curS ? Math.floor(curS.price * 0.5) : 0;
                 updated.defenseSpellId = droppedId;
                 updated.cash += tradeIn;
-                droppedItemName = `✨${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
+                droppedItemName = `${dropped.name}(呪文習得${tradeIn > 0 ? `・下取+${tradeIn}G` : ''})`;
                 bonusText += ` ＋ ${droppedItemName}`;
               } else {
-                const sellG = Math.floor(dropped.price * 0.35);
+                const sellG = Math.floor(dropped.price * 0.25);
                 updated.cash += sellG;
                 droppedItemName = `${dropped.name}(換金+${sellG}G)`;
                 bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
               }
             } else if (dropped) {
-              const sellG = Math.floor(dropped.price * 0.35);
+              const sellG = Math.floor(dropped.price * 0.25);
               updated.cash += sellG;
               droppedItemName = `${dropped.name}(換金+${sellG}G)`;
               bonusText += ` ＋ ${dropped.name}(売却+${sellG}G)`;
@@ -1338,6 +1460,7 @@ export function resolveBattleExchange(
     let bountyCash = 0;
     const baseBountyExp = loser.darkLordTurns > 0 ? 250 : 160;
     let pvpExpMult = 1.0;
+    if (winner.jobId === 'WARRIOR') pvpExpMult *= 1.15;
     if (getWeapon(winner.weaponId)?.effect === 'EXP_BOOST') pvpExpMult *= 1.5;
     if (getArmor(winner.armorId)?.effect === 'EXP_ARMOR') pvpExpMult *= 1.35;
     const bountyExp = Math.round(baseBountyExp * pvpExpMult);
@@ -1619,19 +1742,24 @@ export function applyPvpRewardChoice(
         });
         nextState.tiles = {
           ...nextState.tiles,
-          [chosenId]: { ...tile, ownerId: winner.id, cursedTurns: 2 },
+          [chosenId]: { ...tile, ownerId: winner.id },
         };
+        const curseRes = tryApplyCurseToTile(nextState, chosenId, 2, nextState.rngState, events);
+        nextState = { ...curseRes.state, rngState: curseRes.rngState };
         nextState.areas = recalculateAllAreas(nextState);
         summaryTitle = `店舗強襲！ 「${tile.name}」`;
         summaryDetail = `${winner.name} が ${loser.name} の「${tile.name}」を半額 (${price}G) で強制買収した！`;
       } else {
-        nextState.tiles = {
-          ...nextState.tiles,
-          [chosenId]: { ...tile, cursedTurns: 3 },
-        };
+        const curseRes = tryApplyCurseToTile(nextState, chosenId, 3, nextState.rngState, events);
+        nextState = { ...curseRes.state, rngState: curseRes.rngState };
         nextState.areas = recalculateAllAreas(nextState);
-        summaryTitle = `店舗呪い！ 「${tile.name}」`;
-        summaryDetail = `${winner.name} が「${tile.name}」に3ターンの呪いをかけた！`;
+        if (curseRes.applied) {
+          summaryTitle = `店舗呪い！ 「${tile.name}」`;
+          summaryDetail = `${winner.name} が「${tile.name}」に3ターンの呪いをかけた！`;
+        } else {
+          summaryTitle = `呪い無効化！ 「${tile.name}」`;
+          summaryDetail = `${loser.name}のナイトの加護が「${tile.name}」への呪いを弾いた！`;
+        }
       }
       logs.push(summaryDetail);
     } else {

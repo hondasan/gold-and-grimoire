@@ -1,6 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Flame, Navigation } from 'lucide-react';
+import {
+  Building2,
+  Crown,
+  Dices,
+  Flame,
+  Gift,
+  Heart,
+  HelpCircle,
+  Landmark,
+  Navigation,
+  Palmtree,
+  Skull,
+  Sparkles,
+  Star,
+  Swords,
+  Target,
+  TrendingUp,
+} from 'lucide-react';
 import {
   buildArcaneShopStructure3D,
   buildArmoryStructure3D,
@@ -17,7 +34,7 @@ import {
   FloatingItem,
   getCobbleRoadTexture,
 } from './Board3DStructures';
-import { BranchDirectionSummary } from './branchPreviewUtils';
+import { BranchDirectionSummary, HighlightCategory } from './branchPreviewUtils';
 import { getShopFee } from '../engine/economy';
 import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rpg';
 import { GameState, SuitMark, TileState } from '../types/game';
@@ -37,6 +54,7 @@ interface Board3DViewProps {
   state: GameState;
   viewerPlayerId?: string | null;
   highlightedAreaId?: string | null;
+  pinnedAreaId?: string | null;
   isMyPreRoll: boolean;
   onRollDice: () => void;
   canChooseBranch: boolean;
@@ -72,10 +90,18 @@ const MARK_SYMBOL: Record<SuitMark, { sym: string; colorCls: string }> = {
 };
 
 const FACILITY_SHORT: Record<string, string> = {
-  CHECKPOINT: '🚧関所',
-  TAX_OFFICE: '🏛税務',
-  ARCANE_TOWER: '🔮魔塔',
-  GUILD_BRANCH: '🛡ギルド',
+  CHECKPOINT: '関所',
+  TAX_OFFICE: '税務署',
+  ARCANE_TOWER: '魔導塔',
+  GUILD_BRANCH: 'ギルド',
+};
+
+const HIGHLIGHT_CATEGORY_CLS: Record<HighlightCategory, string> = {
+  EMPTY_SHOP: 'border-emerald-400 text-emerald-200',
+  HIGH_FEE: 'border-rose-400 text-rose-200',
+  MISSING_MARK: 'border-amber-300 text-amber-200',
+  BANK: 'border-sky-400 text-sky-200',
+  OTHER: 'border-slate-400 text-slate-200',
 };
 
 function boardToWorld(x: number, y: number, w: number, h: number): [number, number] {
@@ -285,6 +311,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   state,
   viewerPlayerId,
   highlightedAreaId,
+  pinnedAreaId,
   isMyPreRoll,
   onRollDice,
   canChooseBranch,
@@ -356,6 +383,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         badges: string;
         primaryHex: string;
         labels: string[];
+        highlightCategory: HighlightCategory;
         isHovered: boolean;
       }
     >();
@@ -373,6 +401,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
             badges: bs.color.badge,
             primaryHex: bs.color.hex,
             labels: [l.shortLabel],
+            highlightCategory: l.highlightCategory,
             isHovered: isDirHovered,
           });
         } else {
@@ -459,6 +488,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   stateRef.current = state;
   const worldDimRef = useRef({ W, H, worldW, worldH });
   worldDimRef.current = { W, H, worldW, worldH };
+  const highlightedAreaIdRef = useRef<string | null>(highlightedAreaId ?? null);
+  highlightedAreaIdRef.current = highlightedAreaId ?? null;
 
   const computeFitDistance = () => {
     const el = hostRef.current;
@@ -497,6 +528,24 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     H,
     isLargeMap,
   ]);
+
+  // 株価ティッカーでエリアをピン留めした際、3Dカメラを該当エリアへフォーカス移動
+  useEffect(() => {
+    if (!pinnedAreaId) return;
+    const area = state.areas[pinnedAreaId];
+    if (!area || area.tileIds.length === 0) return;
+    const areaTiles = area.tileIds.map((id) => state.tiles[id]).filter(Boolean);
+    if (areaTiles.length === 0) return;
+    const avgX = areaTiles.reduce((s, t) => s + t.x, 0) / areaTiles.length;
+    const avgY = areaTiles.reduce((s, t) => s + t.y, 0) / areaTiles.length;
+    const [wx, wz] = boardToWorld(avgX, avgY, W, H);
+    camTargetRef.current.tx = wx;
+    camTargetRef.current.tz = wz;
+    if (camTargetRef.current.dist > 44) {
+      camTargetRef.current.dist = isLargeMap ? 34 : 30;
+    }
+    onChangeCameraMode('FREE');
+  }, [pinnedAreaId, W, H, isLargeMap]);
 
   // ミニマップクリックによる指定座標ジャンプ
   useEffect(() => {
@@ -624,14 +673,28 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     camCurrentRef.current.dist = fitD;
     camTargetRef.current.dist = fitD;
 
-    const resize = () => {
+    let lastW = cw;
+    let lastH = ch;
+    let resizeRafId = 0;
+    const applyResize = () => {
+      resizeRafId = 0;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
+      // setSize 直後の1フレーム暗転（黒フラッシュ）を完全に防止
+      renderer.render(scene, camera);
     };
-    const ro = new ResizeObserver(resize);
+    const scheduleResize = () => {
+      if (resizeRafId === 0) {
+        resizeRafId = window.requestAnimationFrame(applyResize);
+      }
+    };
+    const ro = new ResizeObserver(scheduleResize);
     ro.observe(container);
 
     const projVec = new THREE.Vector3();
@@ -731,6 +794,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         return { sx, sy, sc, visible };
       };
 
+      const hiAreaId = highlightedAreaIdRef.current;
+
       for (const aid of st.areaOrder) {
         const el = areaElRefs.current[aid];
         if (!el) continue;
@@ -740,8 +805,10 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const { sx, sy, sc, visible } = projectPoint(wx, 0.3, wz);
         if (!visible) {
           el.style.opacity = '0';
+          el.style.visibility = 'hidden';
         } else {
-          el.style.opacity = '1';
+          el.style.visibility = 'visible';
+          el.style.opacity = !hiAreaId || aid === hiAreaId ? '1' : '0.45';
           el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${Math.max(0.7, sc).toFixed(3)})`;
         }
       }
@@ -756,9 +823,11 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const { sx, sy, sc, visible } = projectPoint(wx, yOffset, wz);
         if (!visible) {
           el.style.opacity = '0';
+          el.style.visibility = 'hidden';
           el.style.pointerEvents = 'none';
         } else {
-          el.style.opacity = '1';
+          el.style.visibility = 'visible';
+          el.style.opacity = !hiAreaId || t.areaId === hiAreaId ? '1' : '0.45';
           el.style.pointerEvents = '';
           el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${sc.toFixed(3)})`;
         }
@@ -774,6 +843,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         if (!el) continue;
         if (p.isEliminated) {
           el.style.opacity = '0';
+          el.style.visibility = 'hidden';
           continue;
         }
         const t = st.tiles[p.positionTileId];
@@ -786,7 +856,9 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const { sx, sy, sc, visible } = projectPoint(wx + offsetWorldX, 1.4, wz + offsetWorldZ);
         if (!visible) {
           el.style.opacity = '0';
+          el.style.visibility = 'hidden';
         } else {
+          el.style.visibility = 'visible';
           el.style.opacity = '1';
           el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -75%) scale(${Math.max(0.76, sc).toFixed(3)})`;
         }
@@ -807,7 +879,9 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           const { sx, sy, sc, visible } = projectPoint(cx + (dx / len) * 2.8, 1.2, cz + (dz / len) * 2.8);
           if (!visible) {
             el.style.opacity = '0';
+            el.style.visibility = 'hidden';
           } else {
+            el.style.visibility = 'visible';
             el.style.opacity = '1';
             el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${sc.toFixed(3)})`;
           }
@@ -823,7 +897,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         const [wx, wz] = boardToWorld(t.x, t.y, dim.W, dim.H);
         const { sx, sy, visible } = projectPoint(wx, 2.85, wz);
         if (visible) {
+          el.style.visibility = 'visible';
+          el.style.opacity = '1';
           el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        } else {
+          el.style.visibility = 'hidden';
+          el.style.opacity = '0';
         }
       }
     };
@@ -831,6 +910,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (resizeRafId !== 0) window.cancelAnimationFrame(resizeRafId);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       ro.disconnect();
       disposeGroupHierarchy(staticWorldGroup);
@@ -1728,20 +1808,22 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               ref={(el) => {
                 areaElRefs.current[aid] = el;
               }}
+              style={{ opacity: 0, visibility: 'hidden' }}
               className={`dq-window absolute top-0 left-0 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap will-change-transform ${
-                isHi ? 'border-amber-400 ring-2 ring-amber-400/70' : 'border-white/40'
+                isHi ? 'border-[#d4af37] ring-2 ring-amber-400/70' : 'border-white/40'
               }`}
             >
-              <span className="font-dq px-1 rounded bg-slate-800 border border-amber-400/60 text-amber-300 font-black text-[10px]">
+              <span className="px-1 rounded bg-slate-800 border border-[#d4af37]/60 text-[#fde68a] font-bold text-[11px]">
                 {tag}
               </span>
-              <span className="font-dq text-[11px] font-black text-white">{area.name}</span>
-              <span className="font-dq text-[11px] text-amber-300 font-black tabular-nums">
+              <span className="text-xs font-bold text-white">{area.name}</span>
+              <span className="font-dq text-xs text-[#fde68a] font-black tabular-nums">
                 {area.stockPrice}G
               </span>
               {monopolyPlayer && (
-                <span className="text-[10px] font-black px-1.5 rounded bg-amber-400 text-slate-950">
-                  👑{monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}
+                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold px-1.5 rounded bg-amber-400 text-slate-950">
+                  <Crown className="w-3 h-3" />
+                  {monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}
                 </span>
               )}
             </div>
@@ -1806,6 +1888,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               }}
               type="button"
               data-tile={tile.id}
+              style={{ opacity: 0, visibility: 'hidden' }}
               onMouseEnter={() => {
                 if (isBranchNext) onHoverBranchTile(tile.id);
               }}
@@ -1819,11 +1902,11 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               }}
               className="pointer-events-auto absolute top-0 left-0 flex flex-col items-center gap-0.5 will-change-transform group"
             >
-              {/* フィールドボス：大きく洗練された描き下ろし風大型イラスト＋HPバー付きプレート */}
+              {/* フィールドボス */}
               {bossOnTile && (
                 <div className="flex flex-col items-center -mb-1 z-30">
-                  <div className="w-24 rounded-lg bg-[#050812]/95 border-2 border-amber-300 px-1.5 py-0.5 shadow-2xl mb-1">
-                    <div className="font-dq text-[10px] font-black text-amber-300 truncate text-center leading-none">
+                  <div className="w-24 rounded-lg bg-[#0b1120]/95 border-2 border-[#d4af37] px-1.5 py-0.5 shadow-2xl mb-1">
+                    <div className="text-[11px] font-bold text-[#fde68a] truncate text-center leading-none">
                       {bossOnTile.name}
                     </div>
                     <div className="mt-0.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden border border-white/25">
@@ -1834,8 +1917,9 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                         }}
                       />
                     </div>
-                    <div className="font-dq text-[9px] font-black text-white text-center tabular-nums leading-tight">
-                      ♥ {bossOnTile.stats.hp}/{bossOnTile.stats.maxHp}
+                    <div className="flex items-center justify-center gap-0.5 text-[11px] font-bold text-white tabular-nums leading-tight">
+                      <Heart className="w-2.5 h-2.5 text-rose-400 fill-rose-400" />
+                      {bossOnTile.stats.hp}/{bossOnTile.stats.maxHp}
                     </div>
                   </div>
                   <BossArtwork
@@ -1858,16 +1942,17 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
 
               {/* PvP 予告ラベル */}
               {primaryRival && (
-                <div className="font-dq px-1.5 py-0.5 rounded-full bg-slate-950/95 border border-rose-400 text-rose-200 text-[10px] font-black whitespace-nowrap shadow-md">
-                  ⚔VS {primaryRival.name.replace('(CPU)', '').slice(0, 4)}({pvpMatchLabel})
+                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#0b1120]/95 border border-rose-400 text-rose-200 text-[11px] font-bold whitespace-nowrap shadow-md">
+                  <Swords className="w-3 h-3" />
+                  VS {primaryRival.name.replace('(CPU)', '').slice(0, 4)}({pvpMatchLabel})
                 </div>
               )}
 
-              {/* くっきり高コントラスト数値プレート（所有物件は顔アイコン＋名前帯で一目で判別） */}
+              {/* 高コントラスト数値プレート */}
               {area && areaTag ? (
                 <div
                   style={owner ? { borderColor: owner.color } : undefined}
-                  className={`rounded-lg bg-[#050812]/94 overflow-hidden border-2 shadow-xl flex flex-col items-center min-w-[76px] transition group-hover:scale-105 ${
+                  className={`rounded-lg bg-[#0b1120]/95 overflow-hidden border-2 shadow-xl flex flex-col items-center min-w-[82px] transition group-hover:scale-105 ${
                     tile.raidedMonsterTier
                       ? 'border-rose-500 ring-2 ring-rose-400'
                       : isBranchNext
@@ -1882,7 +1967,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                   {owner ? (
                     <div
                       style={{ backgroundColor: owner.color }}
-                      className="w-full px-1.5 py-0.5 flex items-center justify-between gap-1 text-[10px] font-dq font-black text-white itadaki-num-shadow leading-none"
+                      className="w-full px-1.5 py-0.5 flex items-center justify-between gap-1 text-[11px] font-bold text-white itadaki-num-shadow leading-none"
                     >
                       <span className="flex items-center gap-1 min-w-0">
                         <CharPortrait
@@ -1896,15 +1981,23 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                           {isOwnShop ? 'あなた' : owner.name.replace('(CPU)', '').slice(0, 4)}
                         </span>
                       </span>
-                      <span className="text-amber-200 shrink-0">
-                        {buildingTier === 4 ? '👑' : '★'.repeat(buildingTier)}
+                      <span className="text-amber-200 shrink-0 flex items-center">
+                        {buildingTier === 4 ? (
+                          <Crown className="w-3 h-3 text-amber-200" />
+                        ) : (
+                          Array.from({ length: buildingTier }).map((_, si) => (
+                            <Star key={si} className="w-2.5 h-2.5 fill-amber-200 text-amber-200" />
+                          ))
+                        )}
                       </span>
                     </div>
                   ) : (
-                    <div className="w-full px-1.5 pt-0.5 flex items-center justify-between gap-1 text-[10px] font-dq font-black leading-none">
-                      <span className="px-1 rounded bg-slate-800 text-amber-300">{areaTag}</span>
+                    <div className="w-full px-1.5 pt-0.5 flex items-center justify-between gap-1 text-[11px] font-bold leading-none">
+                      <span className="px-1 rounded bg-slate-800 text-[#fde68a]">{areaTag}</span>
                       {tile.raidedMonsterTier ? (
-                        <span className="text-rose-300">👹占拠</span>
+                        <span className="inline-flex items-center gap-0.5 text-rose-300">
+                          <Skull className="w-3 h-3" />占拠
+                        </span>
                       ) : (
                         <span className={canAffordEmpty ? 'text-emerald-300' : 'text-slate-400'}>
                           {canAffordEmpty ? '買可' : '空店'}
@@ -1913,12 +2006,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                       {(tile.cursedTurns ?? 0) > 0 && <Flame className="w-3 h-3 text-purple-300" />}
                     </div>
                   )}
-                  <div className="w-full px-1.5 py-0.5 font-dq font-black text-[12px] leading-tight tabular-nums whitespace-nowrap flex items-center justify-between gap-1">
+                  <div className="w-full px-1.5 py-0.5 font-bold text-xs leading-tight tabular-nums whitespace-nowrap flex items-center justify-between gap-1">
                     {owner ? (
                       <>
-                        <span className="px-0.5 rounded bg-slate-800 text-amber-300 text-[9px]">{areaTag}</span>
+                        <span className="px-1 rounded bg-slate-800 text-[#fde68a] text-[11px]">{areaTag}</span>
                         <span className="text-slate-200">{shopPrice}</span>
-                        <span className={isRivalShop ? 'text-rose-300' : 'text-amber-300'}>
+                        <span className={isRivalShop ? 'text-rose-300' : 'text-[#fde68a]'}>
                           {isRivalShop ? `払${fee}` : `料${fee}`}
                         </span>
                         {(tile.cursedTurns ?? 0) > 0 && <Flame className="w-3 h-3 text-purple-300" />}
@@ -1932,9 +2025,9 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 </div>
               ) : (
                 <div
-                  className={`font-dq px-2 py-0.5 rounded-lg bg-[#050812]/92 border-2 text-[11px] font-black whitespace-nowrap shadow-lg flex items-center gap-1 ${
+                  className={`px-2 py-0.5 rounded-lg bg-[#0b1120]/95 border-2 text-xs font-bold whitespace-nowrap shadow-lg flex items-center gap-1 ${
                     isBranchNext
-                      ? 'border-amber-300 text-amber-200'
+                      ? 'border-[#d4af37] text-[#fde68a]'
                       : 'border-slate-500/80 text-white'
                   }`}
                 >
@@ -1946,29 +2039,48 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                       <span>マーク</span>
                     </>
                   ) : tile.type === 'BANK' ? (
-                    <span className="text-amber-300">🏦 BANK</span>
+                    <span className="inline-flex items-center gap-1 text-[#fde68a]">
+                      <Landmark className="w-3.5 h-3.5" /> BANK
+                    </span>
                   ) : tile.type === 'STOCK' ? (
-                    <span className="text-emerald-300">📈 株</span>
+                    <span className="inline-flex items-center gap-1 text-emerald-300">
+                      <TrendingUp className="w-3.5 h-3.5" /> 株
+                    </span>
                   ) : tile.type === 'CHANCE' ? (
-                    <span className="text-amber-300">❓ CHANCE</span>
+                    <span className="inline-flex items-center gap-1 text-amber-300">
+                      <HelpCircle className="w-3.5 h-3.5" /> CHANCE
+                    </span>
                   ) : tile.type === 'CASINO' ? (
-                    <span className="text-fuchsia-300">🎰 カジノ</span>
+                    <span className="inline-flex items-center gap-1 text-fuchsia-300">
+                      <Dices className="w-3.5 h-3.5" /> カジノ
+                    </span>
                   ) : tile.type === 'TREASURE' ? (
-                    <span className="text-amber-300">🎁 宝箱</span>
+                    <span className="inline-flex items-center gap-1 text-amber-300">
+                      <Gift className="w-3.5 h-3.5" /> 宝箱
+                    </span>
                   ) : tile.type === 'MONSTER' ? (
-                    <span className="text-rose-300">
-                      ⚔ 敵Lv{getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state.turn)}
+                    <span className="inline-flex items-center gap-1 text-rose-300 tabular-nums">
+                      <Swords className="w-3.5 h-3.5" /> 敵Lv{getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state)}
                     </span>
                   ) : tile.type === 'WARP' ? (
-                    <span className="text-sky-300">{tile.warpLabel ?? '🌀 ワープ'}</span>
+                    <span className="inline-flex items-center gap-1 text-sky-300">
+                      <Sparkles className="w-3.5 h-3.5" /> {tile.warpLabel ?? 'ワープ'}
+                    </span>
                   ) : tile.type === 'HOLIDAY' ? (
-                    <span className="text-indigo-200">🌴 休日</span>
+                    <span className="inline-flex items-center gap-1 text-indigo-200">
+                      <Palmtree className="w-3.5 h-3.5" /> 休日
+                    </span>
                   ) : tile.type === 'ARMORY' ? (
-                    <span className="text-slate-200">🗡 武器屋</span>
+                    <span className="inline-flex items-center gap-1 text-slate-200">
+                      <Swords className="w-3.5 h-3.5" /> 武器屋
+                    </span>
                   ) : tile.type === 'ARCANE_SHOP' ? (
-                    <span className="text-purple-200">🔮 魔法屋</span>
+                    <span className="inline-flex items-center gap-1 text-purple-200">
+                      <Sparkles className="w-3.5 h-3.5" /> 魔法屋
+                    </span>
                   ) : tile.type === 'VACANT' && tile.facilityType ? (
-                    <span className="text-amber-200">
+                    <span className="inline-flex items-center gap-1 text-[#fde68a] tabular-nums">
+                      <Building2 className="w-3.5 h-3.5" />
                       {FACILITY_SHORT[tile.facilityType] ?? '施設'}
                       {owner ? ` ${isRivalShop ? `払${fee}` : `料${fee}`}` : ''}
                     </span>
@@ -1981,25 +2093,28 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               {landingInfo && (
                 <div
                   style={{ borderColor: landingInfo.primaryHex }}
-                  className={`font-dq px-2 py-0.5 rounded-full bg-slate-950/95 border-2 text-[10px] font-black whitespace-nowrap shadow-xl flex items-center gap-1 transition-transform ${
+                  className={`px-2 py-0.5 rounded-full bg-[#0b1120]/95 border-2 text-[11px] font-bold whitespace-nowrap shadow-xl flex items-center gap-1 transition-transform ${
                     landingInfo.isHovered ? 'scale-110 ring-2 ring-white/80' : ''
                   }`}
                 >
                   <span
                     style={{ backgroundColor: landingInfo.primaryHex }}
-                    className="px-1 rounded-full text-slate-950 font-black leading-tight"
+                    className="inline-flex items-center gap-0.5 px-1.5 rounded-full text-slate-950 font-black leading-tight"
                   >
-                    🎯{landingInfo.badges}停止予定
+                    <Target className="w-3 h-3" />
+                    {landingInfo.badges}停止
                   </span>
-                  <span className="text-amber-200">{landingInfo.labels[0]}</span>
+                  <span className={`px-1 rounded border ${HIGHLIGHT_CATEGORY_CLS[landingInfo.highlightCategory]}`}>
+                    {landingInfo.labels[0]}
+                  </span>
                 </div>
               )}
               {dirColor && !landingInfo && (
                 <div
                   style={{ backgroundColor: dirColor.hex }}
-                  className="font-dq px-1.5 py-0.2 rounded-full border border-white text-slate-950 text-[9px] font-black whitespace-nowrap shadow"
+                  className="px-2 py-0.5 rounded-full border border-white text-slate-950 text-[11px] font-black whitespace-nowrap shadow"
                 >
-                  {dirColor.badge} こっちへ
+                  {dirColor.badge} 進行候補
                 </div>
               )}
             </button>
@@ -2023,6 +2138,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               }}
               type="button"
               data-token={p.id}
+              style={{ opacity: 0, visibility: 'hidden' }}
               onClick={() => {
                 if (clickableToRoll) onRollDice();
               }}
@@ -2068,7 +2184,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 </div>
                 <div
                   style={{ backgroundColor: p.color }}
-                  className="font-dq -mt-0.5 px-2 py-0.5 rounded-full border border-white text-white font-black text-[10px] leading-tight whitespace-nowrap shadow-lg flex items-center gap-1"
+                  className="-mt-0.5 px-2 py-0.5 rounded-full border border-white text-white font-bold text-[11px] leading-tight whitespace-nowrap shadow-lg flex items-center gap-1"
                 >
                   <span>{shortName}</span>
                   <span className="text-amber-200 tabular-nums">Lv{p.level}</span>
@@ -2095,6 +2211,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 }}
                 type="button"
                 data-dir={nid}
+                style={{ opacity: 0, visibility: 'hidden' }}
                 onMouseEnter={() => onHoverBranchTile(nid)}
                 onMouseLeave={() => onHoverBranchTile(null)}
                 onClick={() => onSelectBranchDirection(nid)}
@@ -2110,7 +2227,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                   className="animate-arrow-pulse w-12 h-12 rounded-full hover:brightness-110 border-2 border-white flex flex-col items-center justify-center relative"
                 >
                   {branchCol && (
-                    <span className="font-dq -top-2.5 px-1.5 rounded-full bg-slate-950 text-white border border-white text-[10px] font-black leading-tight absolute shadow">
+                    <span className="-top-2.5 px-1.5 rounded-full bg-slate-950 text-white border border-white text-[11px] font-black leading-tight absolute shadow">
                       {branchCol.badge}
                     </span>
                   )}
@@ -2130,6 +2247,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 ref={(el) => {
                   dirElRefs.current[nid] = el;
                 }}
+                style={{ opacity: 0, visibility: 'hidden' }}
                 className="pointer-events-none absolute top-0 left-0 z-20 w-7 h-7 rounded-full bg-amber-400/95 border-2 border-white shadow flex items-center justify-center"
               >
                 <Navigation
@@ -2150,11 +2268,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
             ref={(el) => {
               popupElRefs.current[pop.id] = el;
             }}
+            style={{ opacity: 0, visibility: 'hidden' }}
             className="absolute top-0 left-0 z-40 pointer-events-none will-change-transform"
           >
             <div
               style={{ color: pop.color }}
-              className="animate-float-up-inner font-dq font-black text-sm sm:text-base whitespace-nowrap bg-slate-950/95 px-2.5 py-0.5 rounded-full border-2 border-amber-400 shadow-lg"
+              className="animate-float-up-inner font-dq font-black text-sm sm:text-base whitespace-nowrap bg-[#0b1120]/95 px-2.5 py-0.5 rounded-full border-2 border-[#d4af37] shadow-lg"
             >
               {pop.text}
             </div>

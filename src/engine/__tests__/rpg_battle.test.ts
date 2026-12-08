@@ -5,6 +5,7 @@ import { CHANCE_CARDS } from '../../data/chanceCards';
 import {
   ALL_JOB_IDS,
   isJobUnlocked,
+  isSecretJobDiscovered,
   JOBS,
 } from '../../data/jobs';
 import {
@@ -43,6 +44,7 @@ import {
   calculateCombatPower,
   changePlayerJob,
   getBattleEra,
+  tryApplyCurseToTile,
   getEffectiveStats,
   getPowerRank,
   grantExpAndLevelUp,
@@ -180,8 +182,22 @@ describe('RPG & Battle Mechanics', () => {
     expect(getBattleEra(8).era).toBe(2);
     expect(getBattleEra(15).era).toBe(3);
 
+    // 進行度ベース(TARGET_NET_WORTH / TURN_LIMIT)のEra判定
+    const netWorthMidState: GameState = {
+      ...state,
+      settings: { ...state.settings, victoryMode: 'TARGET_NET_WORTH', targetNetWorth: 10000 },
+      players: state.players.map((p, idx) => (idx === 0 ? { ...p, cash: 4000 } : p)),
+    };
+    expect(getBattleEra(netWorthMidState).era).toBe(2); // 40% >= 35%
+    const turnLateState: GameState = {
+      ...state,
+      turn: 15,
+      settings: { ...state.settings, victoryMode: 'TURN_LIMIT', turnLimit: 20 },
+    };
+    expect(getBattleEra(turnLateState).era).toBe(3); // 75% >= 66%
+
     const early = initMonsterBattle({ ...state, turn: 2 }, 'p1', 1, []);
-    const late = initMonsterBattle({ ...state, turn: 15 }, 'p1', 1, []);
+    const late = initMonsterBattle(turnLateState, 'p1', 1, []);
     expect(late.battle!.monster!.name).toContain('【覚醒】');
     expect(late.battle!.monster!.rewardGold).toBeGreaterThan(early.battle!.monster!.rewardGold);
 
@@ -351,7 +367,7 @@ describe('RPG & Battle Mechanics', () => {
     expect(afterCashOut.phase).toBe('TURN_END');
   });
 
-  it('keeps DRAGON and LIQUID_METAL_SLIME locked until lucky unlock, applies transform bonuses, 50% damage cut, and +50% EXP', () => {
+  it('keeps DRAGON and LIQUID_METAL_SLIME locked until lucky unlock, gates transform below Lv5, applies adjusted bonuses', () => {
     let state = makeTestState();
     state.players[0] = {
       ...state.players[0],
@@ -363,7 +379,18 @@ describe('RPG & Battle Mechanics', () => {
     expect(isJobUnlocked(state.players[0], 'DRAGON')).toBe(false);
     expect(isJobUnlocked(state.players[0], 'LIQUID_METAL_SLIME')).toBe(false);
 
-    // はぐれメタルのさとりで解放＆即転職（DF+15, SP+15 & EXP+65%）
+    // Lv5未満ではさとり取得でアンロックのみ行い、即時転職しない
+    const lowLvBase: GameState = {
+      ...state,
+      players: state.players.map((p, idx) => (idx === 0 ? { ...p, level: 4 } : p)),
+    };
+    const lowLvUnlock = unlockAndTransformSecretJob(lowLvBase, 'p1', 'DRAGON', [], true);
+    expect(lowLvUnlock.players[0].jobId).toBe('HERO');
+    expect(isSecretJobDiscovered(lowLvUnlock.players[0], 'DRAGON')).toBe(true);
+    expect(isJobUnlocked(lowLvUnlock.players[0], 'DRAGON')).toBe(false);
+    expect(isJobUnlocked({ ...lowLvUnlock.players[0], level: 5 }, 'DRAGON')).toBe(true);
+
+    // はぐれメタルのさとりで解放＆即転職（DF+15, SP+15 & EXP+35%）
     const baseDf = state.players[0].stats.df;
     const baseSp = state.players[0].stats.sp;
     const baseExp = state.players[0].exp;
@@ -375,15 +402,15 @@ describe('RPG & Battle Mechanics', () => {
     expect(metalP.stats.sp).toBe(baseSp + 15);
 
     metalState = grantExpAndLevelUp(metalState, 'p1', 20, []);
-    expect(metalState.players[0].exp - baseExp).toBe(33); // Math.floor(20 * 1.65)
+    expect(metalState.players[0].exp - baseExp).toBe(27); // Math.floor(20 * 1.35)
 
-    // ドラゴンのさとりで解放＆即転職（最大HP+45, AT+6 & 与ダメ+38%）
+    // ドラゴンのさとりで解放＆即転職（最大HP+25, AT+4 & 与ダメ+28%）
     const beforeHpMax = state.players[0].stats.maxHp;
     const beforeAt = state.players[0].stats.at;
     const dragonState = unlockAndTransformSecretJob(state, 'p1', 'DRAGON', [], true);
     expect(dragonState.players[0].jobId).toBe('DRAGON');
-    expect(dragonState.players[0].stats.maxHp).toBe(beforeHpMax + 45);
-    expect(dragonState.players[0].stats.at).toBe(beforeAt + 6);
+    expect(dragonState.players[0].stats.maxHp).toBe(beforeHpMax + 25);
+    expect(dragonState.players[0].stats.at).toBe(beforeAt + 4);
     expect(isJobUnlocked(dragonState.players[0], 'DRAGON')).toBe(true);
 
     // メタルボディの被ダメ-50%確認（同一防御ステータス・十分高い攻撃力で最小ダメージ床を回避して比較）
@@ -509,19 +536,37 @@ describe('RPG & Battle Mechanics', () => {
     const dmgWealth = resolveBattleExchange(wealthState, 'ATTACK', 'BARRIER', []).battle?.logs[0]?.damageToDefender ?? 0;
     expect(dmgWealth).toBeGreaterThan(15);
 
-    // 5. EXP_BOOST & battleWins戦績記録: モンスター撃破でEXP1.5倍＆victoryカウント+1
+    // 5. EXP_BOOST & WARRIOR(+15% EXP) & battleWins戦績記録
     let pveState = initMonsterBattle(base, 'p1', 1, []);
     pveState.battle!.currentAttackerSide = 'A';
     pveState.battle!.monster!.stats.hp = 1;
     pveState.players = pveState.players.map((p) =>
-      p.id === 'p1' ? { ...p, weaponId: 'w_metal_slayer_blade', stats: { ...p.stats, at: 50 } } : p,
+      p.id === 'p1' ? { ...p, jobId: 'WARRIOR', weaponId: 'w_metal_slayer_blade', stats: { ...p.stats, at: 50 } } : p,
     );
-    const expectedExp = Math.round(pveState.battle!.monster!.rewardExp * 1.5);
+    const expectedExp = Math.round(pveState.battle!.monster!.rewardExp * 1.5 * 1.15);
     const pveDone = resolveBattleExchange(pveState, 'ATTACK', 'DEFEND', []);
     expect(pveDone.battleResult?.winnerId).toBe('p1');
     expect(pveDone.battleResult?.rewardExp).toBe(expectedExp);
     expect(pveDone.matchStats?.p1.battleWins).toBe(1);
     expect(pveDone.matchStats?.p1.monsterWins).toBe(1);
+
+    // THIEF: モンスター討伐ゴールド +15%
+    let thiefBase = initMonsterBattle(base, 'p1', 1, []);
+    thiefBase.battle!.currentAttackerSide = 'A';
+    thiefBase.battle!.monster!.stats.hp = 1;
+    const baseMonsterGold = thiefBase.battle!.monster!.rewardGold;
+    const thiefWin = resolveBattleExchange(
+      {
+        ...thiefBase,
+        players: thiefBase.players.map((p) =>
+          p.id === 'p1' ? { ...p, jobId: 'THIEF', stats: { ...p.stats, at: 50 } } : p,
+        ),
+      },
+      'ATTACK',
+      'DEFEND',
+      [],
+    );
+    expect(thiefWin.battleResult?.rewardGold).toBe(Math.round(baseMonsterGold * 1.15));
   });
 
   it('applies buffed HERO / GODHAND / DRUID passives and triggers WARP only on exact landing', () => {
@@ -667,7 +712,7 @@ describe('RPG & Battle Mechanics', () => {
       getShopFee(state, ownedTile, 1500, normalP),
     );
 
-    // ENDURE_GUARD: HP50%以上から致死ダメージをHP1で耐える
+    // ENDURE_GUARD: HP50%以上から致死ダメージをHP1で耐える（PvP単発75%上限も同時に検証）
     let endureState = initPvpBattle(state, 'p1', 'p2', []);
     const atkId =
       endureState.battle!.currentAttackerSide === 'A'
@@ -677,13 +722,30 @@ describe('RPG & Battle Mechanics', () => {
       endureState.battle!.attackerId === atkId
         ? endureState.battle!.defenderId
         : endureState.battle!.attackerId;
-    endureState = {
+    const fullDefState = {
       ...endureState,
       players: endureState.players.map((p) => {
         if (p.id === defId) {
           const equipped = { ...p, armorId: 'a_dragon_scale_mail' };
           const effMax = getEffectiveStats(equipped).maxHp;
           return { ...equipped, stats: { ...equipped.stats, hp: effMax, df: 1 } };
+        }
+        return { ...p, weaponId: 'w_ragnarok_star', stats: { ...p.stats, at: 150 } };
+      }),
+    };
+    const afterCapHit = resolveBattleExchange(fullDefState, 'ATTACK', 'DEFEND', []);
+    const capDef = afterCapHit.players.find((p) => p.id === defId)!;
+    const capMaxHp = getEffectiveStats(capDef).maxHp;
+    expect(capDef.stats.hp).toBeGreaterThanOrEqual(capMaxHp - Math.floor(capMaxHp * 0.75));
+
+    // HP60%開始で致死ダメージをENDURE_GUARDでHP1耐える
+    endureState = {
+      ...endureState,
+      players: endureState.players.map((p) => {
+        if (p.id === defId) {
+          const equipped = { ...p, armorId: 'a_dragon_scale_mail' };
+          const effMax = getEffectiveStats(equipped).maxHp;
+          return { ...equipped, stats: { ...equipped.stats, hp: Math.floor(effMax * 0.6), df: 1 } };
         }
         return { ...p, weaponId: 'w_ragnarok_star', stats: { ...p.stats, at: 150 } };
       }),
@@ -865,7 +927,7 @@ describe('RPG & Battle Mechanics', () => {
       'DEFEND',
       [],
     );
-    expect(dragonWithSlayer.battle!.logs[0].effectiveTag).toBe('🔥ドラゴン特攻!');
+    expect(dragonWithSlayer.battle!.logs[0].effectiveTag).toBe('ドラゴン特攻!');
     expect(dragonWithSlayer.battle!.logs[0].damageToDefender).toBeGreaterThan(
       dragonNoSlayer.battle!.logs[0].damageToDefender,
     );
@@ -896,7 +958,7 @@ describe('RPG & Battle Mechanics', () => {
       'COUNTER',
       [],
     );
-    expect(metalWithSlayer.battle!.logs[0].effectiveTag).toBe('⚡メタル特攻!');
+    expect(metalWithSlayer.battle!.logs[0].effectiveTag).toBe('メタル特攻!');
     expect(metalWithSlayer.battle!.logs[0].damageToDefender).toBeGreaterThan(
       metalNoSlayer.battle!.logs[0].damageToDefender * 2,
     );
@@ -1060,10 +1122,31 @@ describe('RPG & Battle Mechanics', () => {
       power: 'MONSTER_RAID',
       targetTileId: shopId,
     });
-    expect(raidRes.state.tiles[shopId].ownerId).toBeNull();
+    expect(raidRes.state.tiles[shopId].ownerId).toBe('p2');
+    expect(raidRes.state.tiles[shopId].shopValue).toBe(600); // 800 * 0.75
     expect(raidRes.state.tiles[shopId].raidedMonsterTier).toBe(2);
+    expect(getShopFee(raidRes.state, raidRes.state.tiles[shopId], 1500)).toBe(0);
     expect(raidRes.state.players[0].darkLordPowerUsesLeft).toBe(1);
     expect(raidRes.events[0]?.impactLines?.length).toBeGreaterThan(0);
+
+    // KNIGHT: 自店舗呪いの約50%耐性検証
+    const knightShopState: GameState = {
+      ...base,
+      tiles: {
+        ...base.tiles,
+        [shopId]: { ...base.tiles[shopId], ownerId: 'p2', shopValue: 500, cursedTurns: 0 },
+      },
+      players: base.players.map((p) => (p.id === 'p2' ? { ...p, jobId: 'KNIGHT' } : p)),
+    };
+    let resistedCount = 0;
+    let cursedCount = 0;
+    for (let s = 1; s <= 40; s++) {
+      const res = tryApplyCurseToTile(knightShopState, shopId, 3, s * 137);
+      if (res.blockedByKnight) resistedCount++;
+      else cursedCount++;
+    }
+    expect(resistedCount).toBeGreaterThan(5);
+    expect(cursedCount).toBeGreaterThan(5);
 
     const gravRes = reduceGameState(raidRes.state, {
       type: 'USE_DARK_LORD_POWER',
@@ -1096,10 +1179,14 @@ describe('RPG & Battle Mechanics', () => {
     const kmEvents: GameEvent[] = [];
     const beforeKmAt = base.players[0].stats.at;
     const beforeKmDf = base.players[0].stats.df;
-    const afterKm = unlockAndTransformSecretJob(base, 'p1', 'KILLER_MACHINE', kmEvents, true);
+    const baseLv5 = {
+      ...base,
+      players: base.players.map((p, i) => (i === 0 ? { ...p, level: 5 } : p)),
+    };
+    const afterKm = unlockAndTransformSecretJob(baseLv5, 'p1', 'KILLER_MACHINE', kmEvents, true);
     expect(afterKm.players[0].jobId).toBe('KILLER_MACHINE');
-    expect(afterKm.players[0].stats.at).toBe(beforeKmAt + 8);
-    expect(afterKm.players[0].stats.df).toBe(beforeKmDf + 12);
+    expect(afterKm.players[0].stats.at).toBe(beforeKmAt + 5);
+    expect(afterKm.players[0].stats.df).toBe(beforeKmDf + 8);
 
     // バイキルト & まものよび フィールド呪文動作確認
     const spellState: GameState = {

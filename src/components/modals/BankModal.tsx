@@ -1,0 +1,1052 @@
+import React, { useState } from 'react';
+import {
+  Backpack,
+  Building2,
+  Coins,
+  Crown,
+  Flame,
+  Hammer,
+  Landmark,
+  Lightbulb,
+  Link2,
+  Lock,
+  Shuffle,
+  Skull,
+  Sparkles,
+  Sword,
+  Swords,
+  TrendingDown,
+  TrendingUp,
+  Wand2,
+  X,
+} from 'lucide-react';
+import {
+  FIELD_ITEMS,
+  getFieldItem,
+  getFieldSpell,
+  SHOP_ARMORS,
+  SHOP_ATTACK_SPELLS,
+  SHOP_DEFENSE_SPELLS,
+  SHOP_WEAPONS,
+} from '../../data/items';
+import {
+  ADVANCED_JOBS,
+  BASIC_JOBS,
+  isJobUnlocked,
+  isSecretJobDiscovered,
+  JOBS,
+  SECRET_JOBS,
+  ULTIMATE_JOBS,
+} from '../../data/jobs';
+import {
+  getAreaChainCount,
+  getMaxInvestAmount,
+  getStockBuyUnitPrice,
+  getVacantFacilityCost,
+  getVacantFacilityName,
+} from '../../engine/economy';
+import {
+  GameAction,
+  GameState,
+  PlayerState,
+  VacantFacilityType,
+} from '../../types/game';
+import { CharacterPixelSprite } from '../PixelSprites';
+import {
+  EquipCompareCard,
+  InvestShopPanel,
+  LinkedShopChips,
+} from './economyShared';
+
+type BankTab = 'STOCK' | 'INVEST' | 'JOB' | 'GEAR';
+type BankGearTab = 'WEAPON' | 'ARMOR' | 'SPELL_ITEM';
+
+export const StockSellModal: React.FC<{
+  state: GameState;
+  current: PlayerState;
+  onClose: () => void;
+  onDispatch: (action: GameAction) => void;
+}> = ({ state, current, onClose, onDispatch }) => {
+  const heldAreas = state.areaOrder.filter((aid) => (current.stocks[aid] ?? 0) > 0);
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-40 bg-slate-950/80 flex items-center justify-center p-3"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="dq-window-gold rounded-2xl max-w-lg w-full p-5 space-y-3 bg-[var(--bg-surface)]"
+      >
+        <div className="flex items-center justify-between border-b border-white/20 pb-2.5">
+          <h2 className="font-dq font-black text-lg text-emerald-300 flex items-center gap-2">
+            <TrendingDown className="w-5 h-5 text-emerald-400" />
+            保有株の売却
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="dq-cmd px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-slate-800 border border-[var(--border-gold)]/70 font-bold text-xs inline-flex items-center gap-1 min-h-[36px]"
+          >
+            <X className="w-4 h-4" />
+            とじる
+          </button>
+        </div>
+        {heldAreas.length === 0 ? (
+          <div className="py-8 text-center text-sm text-slate-300 font-bold">
+            現在保有している株はありません。
+          </div>
+        ) : (
+          <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+            {heldAreas.map((aid) => {
+              const area = state.areas[aid];
+              const cnt = current.stocks[aid] ?? 0;
+              const tag = String.fromCharCode(65 + state.areaOrder.indexOf(aid));
+              return (
+                <div
+                  key={aid}
+                  className="p-3 rounded-xl border border-slate-700/90 bg-[var(--bg-elevated)] flex items-center justify-between gap-2 flex-wrap"
+                >
+                  <div>
+                    <div className="font-dq font-black text-sm text-white flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-gold)]/60 text-[var(--text-gold)] text-[11px]">
+                        {tag}
+                      </span>
+                      {area.name}
+                    </div>
+                    <div className="text-xs text-slate-300 mt-0.5 tabular-nums">
+                      株価{' '}
+                      <span className="text-[var(--text-gold)] font-bold">
+                        {area.stockPrice.toLocaleString()}G
+                      </span>{' '}
+                      / 保有 {cnt}株
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {[1, 10, cnt].map((n, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={cnt < n}
+                        onClick={() =>
+                          onDispatch({
+                            type: 'SELL_STOCK',
+                            playerId: current.id,
+                            areaId: aid,
+                            shares: n,
+                          })
+                        }
+                        className="dq-cmd px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 border border-emerald-300/70 text-white text-xs font-bold tabular-nums min-h-[36px]"
+                      >
+                        {idx === 2 ? '全売り' : `${n}株売`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const MagicItemModal: React.FC<{
+  state: GameState;
+  current: PlayerState;
+  onClose: () => void;
+  onRequestTileSelection: (callback: (tileId: string) => void, prompt: string) => void;
+  onDispatch: (action: GameAction) => void;
+}> = ({ state, current, onClose, onRequestTileSelection, onDispatch }) => {
+  const [pendingSpellId, setPendingSpellId] = useState<string | null>(null);
+  const selectedSpell = pendingSpellId ? getFieldSpell(pendingSpellId) : null;
+
+  const dlUsesLeft = current.darkLordPowerUsesLeft ?? 0;
+  const dlExhausted = dlUsesLeft <= 0;
+  const hasRivalShop = state.tileOrder.some(
+    (tid) =>
+      state.tiles[tid].type === 'SHOP' &&
+      state.tiles[tid].ownerId &&
+      state.tiles[tid].ownerId !== current.id,
+  );
+
+  return (
+    <div
+      onClick={() => {
+        setPendingSpellId(null);
+        onClose();
+      }}
+      className="fixed inset-0 z-40 bg-slate-950/80 flex items-center justify-center p-3"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="dq-window-gold rounded-2xl max-w-lg w-full p-5 space-y-3 max-h-[85vh] overflow-y-auto bg-[var(--bg-surface)]"
+      >
+        <div className="flex items-center justify-between border-b border-white/20 pb-2.5">
+          <h2 className="font-dq font-black text-lg text-purple-300 flex items-center gap-2">
+            <Wand2 className="w-5 h-5 text-purple-300" />
+            フィールド呪文 ＆ 道具
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingSpellId(null);
+              onClose();
+            }}
+            className="dq-cmd px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-slate-800 border border-[var(--border-gold)]/70 font-bold text-xs inline-flex items-center gap-1 min-h-[36px]"
+          >
+            <X className="w-4 h-4" />
+            とじる
+          </button>
+        </div>
+
+        {selectedSpell ? (
+          <div className="space-y-3 bg-purple-950/50 p-4 rounded-xl border border-purple-400/50">
+            <div className="font-bold text-sm text-[var(--text-gold)]">
+              【{selectedSpell.name}】の対象を選択
+            </div>
+            <p className="text-xs text-slate-200 leading-relaxed">{selectedSpell.flavor}</p>
+
+            {selectedSpell.needsTargetPlayer && (
+              <div className="grid grid-cols-1 gap-1.5">
+                {state.players
+                  .filter((p) => p.id !== current.id && !p.isEliminated)
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        onDispatch({
+                          type: 'USE_FIELD_SPELL',
+                          playerId: current.id,
+                          spellId: selectedSpell.id,
+                          targetPlayerId: p.id,
+                        });
+                        setPendingSpellId(null);
+                        onClose();
+                      }}
+                      className="p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-purple-900/70 border border-purple-400/50 text-left text-xs font-bold flex items-center justify-between"
+                    >
+                      <span style={{ color: p.color }} className="font-black">
+                        {p.name}
+                      </span>
+                      <span className="text-slate-300 tabular-nums">
+                        現金 {p.cash.toLocaleString()}G / HP {p.stats.hp}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            )}
+
+            {selectedSpell.needsTargetArea && (
+              <div className="grid grid-cols-2 gap-1.5">
+                {state.areaOrder.map((aid, idx) => (
+                  <button
+                    key={aid}
+                    type="button"
+                    onClick={() => {
+                      onDispatch({
+                        type: 'USE_FIELD_SPELL',
+                        playerId: current.id,
+                        spellId: selectedSpell.id,
+                        targetAreaId: aid,
+                      });
+                      setPendingSpellId(null);
+                      onClose();
+                    }}
+                    className="p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-purple-900/70 border border-purple-400/50 text-left text-xs font-bold tabular-nums"
+                  >
+                    [{String.fromCharCode(65 + idx)}] {state.areas[aid].name} (
+                    {state.areas[aid].stockPrice.toLocaleString()}G)
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {selectedSpell.needsTargetTile && (
+              <button
+                type="button"
+                onClick={() => {
+                  const sid = selectedSpell.id;
+                  const promptMsg =
+                    selectedSpell.effect === 'WARP_TO_SHOP'
+                      ? `【${selectedSpell.name}】ワープしたいマスを盤面からクリック！`
+                      : selectedSpell.effect === 'SUMMON_MONSTER'
+                        ? `【${selectedSpell.name}】魔物を放つ他人の店舗を盤面からクリック！`
+                        : `【${selectedSpell.name}】を唱える店舗を盤面からクリック！`;
+                  setPendingSpellId(null);
+                  onClose();
+                  onRequestTileSelection((tileId) => {
+                    onDispatch({
+                      type: 'USE_FIELD_SPELL',
+                      playerId: current.id,
+                      spellId: sid,
+                      targetTileId: tileId,
+                    });
+                  }, promptMsg);
+                }}
+                className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow min-h-[44px]"
+              >
+                盤面上のマスをクリックして選択する
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPendingSpellId(null)}
+              className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs"
+            >
+              もどる
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {current.darkLordTurns > 0 && (
+              <div className="p-3.5 rounded-xl bg-gradient-to-r from-purple-950 to-rose-950 border border-purple-400/60 text-white space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-xs text-amber-300 inline-flex items-center gap-1.5">
+                    <Crown className="w-4 h-4 text-fuchsia-300" />
+                    魔王専用奥義（残{current.darkLordTurns}ターン）
+                  </span>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-black/45 border border-purple-300/50 text-amber-200 tabular-nums">
+                    {dlExhausted ? '使用済み (0/2回)' : `残り ${dlUsesLeft} / 2回`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={dlExhausted}
+                    onClick={() => {
+                      onDispatch({
+                        type: 'USE_DARK_LORD_POWER',
+                        playerId: current.id,
+                        power: 'ABYSS_DRAIN',
+                      });
+                      onClose();
+                    }}
+                    className="p-2.5 rounded-xl bg-purple-700 hover:bg-purple-600 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                  >
+                    <Coins className="w-4 h-4 shrink-0" />
+                    <span>やみのいぶき（全員6%/上限500G）</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={dlExhausted}
+                    onClick={() => {
+                      const targetArea =
+                        state.areaOrder.find((aid) =>
+                          state.areas[aid].tileIds.some((tid) => {
+                            const o = state.tiles[tid].ownerId;
+                            return o && o !== current.id;
+                          }),
+                        ) ?? state.areaOrder[0];
+                      onDispatch({
+                        type: 'USE_DARK_LORD_POWER',
+                        playerId: current.id,
+                        power: 'CATASTROPHE',
+                        targetAreaId: targetArea,
+                      });
+                      onClose();
+                    }}
+                    className="p-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                  >
+                    <Flame className="w-4 h-4 shrink-0" />
+                    <span>カタストロフィ（他店エリア3T呪い）</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={dlExhausted || !hasRivalShop}
+                    onClick={() => {
+                      onClose();
+                      onRequestTileSelection((tileId) => {
+                        onDispatch({
+                          type: 'USE_DARK_LORD_POWER',
+                          playerId: current.id,
+                          power: 'MONSTER_RAID',
+                          targetTileId: tileId,
+                        });
+                      }, '【魔物強襲】価値-25%＋3T呪い＋魔物駐留を付与する他人の店舗を盤面からクリック！');
+                    }}
+                    className="p-2.5 rounded-xl bg-red-800 hover:bg-red-700 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                  >
+                    <Skull className="w-4 h-4 shrink-0" />
+                    <span>魔物強襲（所有権維持・価値-25%・呪い・魔物駐留）</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={dlExhausted}
+                    onClick={() => {
+                      onDispatch({
+                        type: 'USE_DARK_LORD_POWER',
+                        playerId: current.id,
+                        power: 'GRAVITY_PRISON',
+                      });
+                      onClose();
+                    }}
+                    className="p-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                  >
+                    <Link2 className="w-4 h-4 shrink-0" />
+                    <span>重力獄（全員15ダメ＋移動制限）</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={dlExhausted}
+                    onClick={() => {
+                      onDispatch({
+                        type: 'USE_DARK_LORD_POWER',
+                        playerId: current.id,
+                        power: 'CHAOS_HARASS',
+                      });
+                      onClose();
+                    }}
+                    className="sm:col-span-2 p-2.5 rounded-xl bg-fuchsia-800 hover:bg-fuchsia-700 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                  >
+                    <Shuffle className="w-4 h-4 shrink-0" />
+                    <span>混沌の悪戯（店奪取・株価暴落・年貢・呪いのランダム効果）</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div className="text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-purple-300" />
+                フィールド魔法
+              </div>
+              {current.fieldSpells.length === 0 ? (
+                <div className="text-xs text-slate-400 py-2">
+                  所持しているフィールド魔法はありません
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {current.fieldSpells.map((sid, idx) => {
+                    const sp = getFieldSpell(sid);
+                    if (!sp) return null;
+                    return (
+                      <div
+                        key={`${sid}_${idx}`}
+                        className="p-3 rounded-xl border border-purple-500/40 bg-[var(--bg-elevated)] flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-bold text-xs text-purple-200">{sp.name}</div>
+                          <div className="text-[11px] text-slate-300 mt-0.5">{sp.flavor}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (sp.needsTargetArea || sp.needsTargetPlayer || sp.needsTargetTile) {
+                              setPendingSpellId(sp.id);
+                            } else {
+                              onDispatch({
+                                type: 'USE_FIELD_SPELL',
+                                playerId: current.id,
+                                spellId: sp.id,
+                              });
+                              onClose();
+                            }
+                          }}
+                          className="shrink-0 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold min-h-[36px]"
+                        >
+                          詠唱
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <Backpack className="w-3.5 h-3.5 text-sky-300" />
+                アイテム
+              </div>
+              {current.items.length === 0 ? (
+                <div className="text-xs text-slate-400 py-2">
+                  所持しているアイテムはありません
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {current.items.map((iid, idx) => {
+                    const it = getFieldItem(iid);
+                    if (!it) return null;
+                    return (
+                      <div
+                        key={`${iid}_${idx}`}
+                        className="p-3 rounded-xl border border-sky-500/40 bg-[var(--bg-elevated)] flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-bold text-xs text-sky-200">{it.name}</div>
+                          <div className="text-[11px] text-slate-300 mt-0.5">{it.flavor}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (it.needsTargetTile) {
+                              onClose();
+                              onRequestTileSelection((tileId) => {
+                                onDispatch({
+                                  type: 'USE_FIELD_ITEM',
+                                  playerId: current.id,
+                                  itemId: it.id,
+                                  targetTileId: tileId,
+                                });
+                              }, `「${it.name}」で移動したいマスを盤面からクリック！`);
+                            } else {
+                              onDispatch({
+                                type: 'USE_FIELD_ITEM',
+                                playerId: current.id,
+                                itemId: it.id,
+                              });
+                              onClose();
+                            }
+                          }}
+                          className="shrink-0 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold min-h-[36px]"
+                        >
+                          使用
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const PassingBankModal: React.FC<{
+  state: GameState;
+  current: PlayerState;
+  isMyTurn: boolean;
+  actionHint?: string | null;
+  onDispatch: (action: GameAction) => void;
+}> = ({ state, current, isMyTurn, actionHint = null, onDispatch }) => {
+  const bp = state.bankPass;
+  const [bankTab, setBankTab] = useState<BankTab>('STOCK');
+  const [bankGearTab, setBankGearTab] = useState<BankGearTab>('WEAPON');
+  const [selectedInvestTileId, setSelectedInvestTileId] = useState<string | null>(null);
+  const [investAmount, setInvestAmount] = useState(100);
+
+  if (!bp) return null;
+  if (!isMyTurn && current.isCpu) return null;
+
+  const ownInvestableShops = state.tileOrder
+    .map((id) => state.tiles[id])
+    .filter(
+      (t) => t.ownerId === current.id && getMaxInvestAmount(state, t, current.id) > 0,
+    );
+  const activeBankTileId =
+    selectedInvestTileId && ownInvestableShops.some((s) => s.id === selectedInvestTileId)
+      ? selectedInvestTileId
+      : ownInvestableShops[0]?.id ?? null;
+  const activeBankShop = activeBankTileId ? state.tiles[activeBankTileId] : null;
+  const bankMaxInv = activeBankShop
+    ? getMaxInvestAmount(state, activeBankShop, current.id)
+    : 0;
+
+  const gearCatalog =
+    bankGearTab === 'WEAPON'
+      ? SHOP_WEAPONS
+      : bankGearTab === 'ARMOR'
+        ? SHOP_ARMORS
+        : [
+            ...SHOP_ATTACK_SPELLS,
+            ...SHOP_DEFENSE_SPELLS,
+            ...FIELD_ITEMS.slice(0, 4),
+          ];
+
+  return (
+    <div className="fixed inset-0 z-40 bg-slate-950/75 flex items-center justify-center p-3">
+      <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 space-y-3 max-h-[88vh] flex flex-col bg-[var(--bg-surface)]">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 pb-2.5">
+          <div>
+            <h2 className="font-dq font-black text-lg text-[var(--text-gold)] flex items-center gap-2">
+              <Landmark className="w-5 h-5 text-[var(--text-gold)]" />
+              銀行窓口{' '}
+              {bp.remainingSteps > 0 ? (
+                <span className="tabular-nums text-sm text-sky-300">
+                  (残り {bp.remainingSteps}歩)
+                </span>
+              ) : null}
+            </h2>
+            <div className="text-xs text-slate-300 mt-0.5 tabular-nums">
+              {current.name} の所持金:{' '}
+              <span className="font-dq font-black text-[var(--text-gold)] text-sm">
+                {current.cash.toLocaleString()}G
+              </span>
+            </div>
+          </div>
+          {bp.completedLap && (
+            <div className="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/70 text-emerald-300 text-xs font-bold tabular-nums">
+              サラリー +{bp.salaryPaid.toLocaleString()}G / +{bp.expGained}EXP
+            </div>
+          )}
+        </div>
+
+        {!isMyTurn ? (
+          <div className="py-8 text-center text-sm font-bold text-slate-300">
+            {current.name} が銀行で手続きをしています…
+          </div>
+        ) : (
+          <>
+            {actionHint && (
+              <div className="shrink-0 text-xs font-bold bg-indigo-950/70 border border-sky-400/50 text-sky-200 px-3 py-2 rounded-xl">
+                {actionHint}
+              </div>
+            )}
+
+            <div className="shrink-0 flex gap-1.5 overflow-x-auto pb-1">
+              {bp.canBuyStock && (
+                <button
+                  type="button"
+                  onClick={() => setBankTab('STOCK')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                    bankTab === 'STOCK'
+                      ? 'bg-amber-400 text-slate-950 shadow font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                  }`}
+                >
+                  <TrendingUp className="w-4 h-4" />
+                  株購入
+                </button>
+              )}
+              {bp.canInvestOwnShop && (
+                <button
+                  type="button"
+                  onClick={() => setBankTab('INVEST')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                    bankTab === 'INVEST'
+                      ? 'bg-emerald-500 text-white shadow font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                  }`}
+                >
+                  <Hammer className="w-4 h-4" />
+                  自店増資 {bp.hasBankInvested ? '(済)' : ''}
+                </button>
+              )}
+              {bp.canChangeJob && (
+                <button
+                  type="button"
+                  onClick={() => setBankTab('JOB')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                    bankTab === 'JOB'
+                      ? 'bg-indigo-500 text-white shadow font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                  }`}
+                >
+                  <Swords className="w-4 h-4" />
+                  転職
+                </button>
+              )}
+              {bp.canBuyEquipment && (
+                <button
+                  type="button"
+                  onClick={() => setBankTab('GEAR')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                    bankTab === 'GEAR'
+                      ? 'bg-amber-500 text-slate-950 shadow font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                  }`}
+                >
+                  <Sword className="w-4 h-4" />
+                  出張武具・道具
+                </button>
+              )}
+            </div>
+
+            <div className="overflow-y-auto flex-1 space-y-2.5 pr-1">
+              {bankTab === 'STOCK' && bp.canBuyStock && (
+                <div className="space-y-2.5">
+                  <div className="text-xs bg-indigo-950/55 border border-indigo-400/40 rounded-xl p-2.5 text-sky-200 flex items-center gap-2">
+                    <Lightbulb className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>
+                      自店や増資予定のお店が含まれるエリアの株を買うと、増資ごとの株価上昇＆配当が狙えます。
+                    </span>
+                  </div>
+                  {state.areaOrder.map((aid, idx) => {
+                    const area = state.areas[aid];
+                    const tag = String.fromCharCode(65 + idx);
+                    const unit = getStockBuyUnitPrice(area, current);
+                    const hold = current.stocks[aid] ?? 0;
+                    const ownShops = getAreaChainCount(state, aid, current.id);
+                    const maxBuy = Math.min(
+                      99 - hold,
+                      Math.floor(Math.max(0, current.cash) / Math.max(1, unit)),
+                    );
+                    return (
+                      <div
+                        key={aid}
+                        className="p-3.5 rounded-xl border border-slate-700 bg-[var(--bg-elevated)] space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-gold)]/60 text-[var(--text-gold)] font-black text-xs">
+                              {tag}
+                            </span>
+                            <div>
+                              <div className="font-bold text-sm text-white flex items-center gap-1.5">
+                                <span>{area.name}</span>
+                                {ownShops > 0 && (
+                                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-400/20 border border-[var(--border-gold)]/50 text-amber-300 font-bold">
+                                    自店{ownShops}軒
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-slate-300 tabular-nums">
+                                1株{' '}
+                                <span className="font-bold text-[var(--text-gold)]">
+                                  {unit.toLocaleString()}G
+                                </span>{' '}
+                                / 保有 {hold}株
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[1, 5, 10].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                disabled={current.cash < unit * n || hold + n > 99}
+                                onClick={() =>
+                                  onDispatch({
+                                    type: 'BUY_STOCK',
+                                    playerId: current.id,
+                                    areaId: aid,
+                                    shares: n,
+                                  })
+                                }
+                                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-35 text-white text-xs font-bold tabular-nums min-h-[36px]"
+                              >
+                                +{n}株 ({(unit * n).toLocaleString()}G)
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              disabled={maxBuy <= 0}
+                              onClick={() =>
+                                onDispatch({
+                                  type: 'BUY_STOCK',
+                                  playerId: current.id,
+                                  areaId: aid,
+                                  shares: maxBuy,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-slate-950 text-xs font-black tabular-nums min-h-[36px]"
+                            >
+                              MAX (+{maxBuy})
+                            </button>
+                          </div>
+                        </div>
+                        <LinkedShopChips state={state} areaId={aid} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {bankTab === 'INVEST' && bp.canInvestOwnShop && (
+                <div className="space-y-3">
+                  {bp.hasBankInvested ? (
+                    <div className="py-8 text-center text-sm font-bold text-emerald-300 bg-emerald-950/45 rounded-xl border border-emerald-400/50">
+                      今回の銀行通過での増資は完了しました。
+                    </div>
+                  ) : ownInvestableShops.length === 0 || !activeBankShop ? (
+                    <div className="py-8 text-center text-sm text-slate-400 font-bold">
+                      増資できるお店がありません。
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ownInvestableShops.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setSelectedInvestTileId(s.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border tabular-nums ${
+                              s.id === activeBankShop.id
+                                ? 'bg-emerald-500 text-white border-emerald-300'
+                                : 'bg-[var(--bg-elevated)] border-slate-700 text-slate-300 hover:bg-slate-800'
+                            }`}
+                          >
+                            {s.name} ({(s.shopValue ?? s.basePrice ?? 0).toLocaleString()}G)
+                          </button>
+                        ))}
+                      </div>
+
+                      <InvestShopPanel
+                        state={state}
+                        current={current}
+                        targetTile={activeBankShop}
+                        maxInvest={bankMaxInv}
+                        amount={investAmount}
+                        onChangeAmount={setInvestAmount}
+                        onInvest={(amount) =>
+                          onDispatch({
+                            type: 'INVEST_SHOP',
+                            playerId: current.id,
+                            tileId: activeBankShop.id,
+                            amount,
+                          })
+                        }
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+
+              {bankTab === 'JOB' && bp.canChangeJob && (
+                <div className="space-y-3">
+                  {(
+                    [
+                      ['基本職', BASIC_JOBS],
+                      ['上級職 (Lv.3〜5以上＆基本職マスターで解放)', ADVANCED_JOBS],
+                      ['最上位職 (Lv.7〜8以上＆上級職で解放)', ULTIMATE_JOBS],
+                      ['レア隠し職 (さとり／設計図＋Lv5以上で転職可)', SECRET_JOBS],
+                    ] as const
+                  ).map(([groupTitle, jobList]) => (
+                    <div key={groupTitle} className="space-y-2">
+                      <div className="font-dq text-xs font-black text-[var(--text-gold)] border-b border-white/15 pb-1">
+                        {groupTitle}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {jobList.map((jid) => {
+                          const j = JOBS[jid];
+                          const unlocked = isJobUnlocked(current, jid);
+                          const discovered =
+                            j.tier === 'SECRET'
+                              ? isSecretJobDiscovered(current, jid)
+                              : true;
+                          const isCur = current.jobId === jid;
+                          const isMastered = current.masteredJobs.includes(jid);
+                          const isSecretUndiscovered = j.tier === 'SECRET' && !discovered;
+                          const isSecretLevelGated =
+                            j.tier === 'SECRET' && discovered && !unlocked;
+
+                          return (
+                            <div
+                              key={jid}
+                              className={`p-3 rounded-xl border flex items-start gap-2.5 ${
+                                isCur
+                                  ? 'border-amber-400 bg-indigo-950/75'
+                                  : unlocked
+                                    ? j.tier === 'SECRET'
+                                      ? 'border-amber-400/90 bg-amber-950/35'
+                                      : 'border-emerald-400/70 bg-[var(--bg-elevated)]'
+                                    : isSecretLevelGated
+                                      ? 'border-amber-500/50 bg-[var(--bg-elevated)]/90 opacity-90'
+                                      : 'border-slate-700 bg-[var(--bg-elevated)]/60 opacity-65'
+                              }`}
+                            >
+                              <div className="shrink-0 rounded-lg bg-[var(--bg-surface)] border border-white/20 p-0.5">
+                                {isSecretUndiscovered ? (
+                                  <div className="w-[38px] h-[38px] flex items-center justify-center font-dq font-black text-amber-300 text-lg">
+                                    <Lock className="w-5 h-5" />
+                                  </div>
+                                ) : (
+                                  <CharacterPixelSprite
+                                    characterId={current.characterId}
+                                    jobId={jid}
+                                    playerColor={current.color}
+                                    size={38}
+                                  />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="font-dq font-black text-sm text-white truncate">
+                                    {isSecretUndiscovered ? '？？？ (シークレット)' : j.name}
+                                  </span>
+                                  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-white/25 text-[var(--text-gold)] shrink-0">
+                                    {isCur
+                                      ? '現在'
+                                      : isSecretLevelGated
+                                        ? '解放済(Lv5〜)'
+                                        : isMastered
+                                          ? '経験済'
+                                          : j.tier === 'SECRET'
+                                            ? '隠し職'
+                                            : j.tier === 'ULTIMATE'
+                                              ? '最上位'
+                                              : j.tier === 'ADVANCED'
+                                                ? '上級'
+                                                : '基本'}
+                                  </span>
+                                </div>
+                                <div className="text-xs text-emerald-200 mt-0.5 leading-snug">
+                                  {isSecretUndiscovered
+                                    ? '宝箱・カジノ・チャンスで「さとり／設計図」を入手すると正体が判明します'
+                                    : `${j.passiveName}: ${j.passiveDesc}`}
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                  条件: {j.unlockDesc}
+                                </div>
+                                {isSecretLevelGated && (
+                                  <div className="mt-1.5 text-[11px] font-bold text-amber-300">
+                                    解放済（Lv5以上で転職可）
+                                  </div>
+                                )}
+                                {!isCur && unlocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onDispatch({
+                                        type: 'CHANGE_JOB',
+                                        playerId: current.id,
+                                        jobId: jid,
+                                      })
+                                    }
+                                    className="dq-cmd mt-2 w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs min-h-[34px]"
+                                  >
+                                    転職する
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {bankTab === 'GEAR' && bp.canBuyEquipment && (
+                <div className="space-y-2.5">
+                  <div className="text-xs bg-amber-950/45 border border-amber-400/50 rounded-xl p-2.5 text-amber-200 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>
+                      SSR・URなど激レア武具は非売品です。宝箱・モンスター討伐・チャンス・カジノで獲得できます。
+                    </span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        ['WEAPON', '武器'],
+                        ['ARMOR', '防具'],
+                        ['SPELL_ITEM', '呪文・道具'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setBankGearTab(id)}
+                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border min-h-[36px] ${
+                          bankGearTab === id
+                            ? 'bg-amber-400 text-slate-950 border-white font-black'
+                            : 'bg-[var(--bg-elevated)] text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {gearCatalog.map((item) => (
+                      <EquipCompareCard
+                        key={item.id}
+                        item={item}
+                        player={current}
+                        onBuy={() =>
+                          onDispatch({
+                            type: 'BUY_EQUIPMENT',
+                            playerId: current.id,
+                            itemId: item.id,
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onDispatch({ type: 'FINISH_BANK_PASS', playerId: current.id })}
+              className="dq-cmd shrink-0 w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 border-2 border-white text-slate-950 font-black text-sm shadow min-h-[48px]"
+            >
+              銀行を出て次へ進む
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const VacantBuildModal: React.FC<{
+  state: GameState;
+  current: PlayerState;
+  isMyTurn: boolean;
+  onDispatch: (action: GameAction) => void;
+}> = ({ state, current, isMyTurn, onDispatch }) => {
+  const tid = state.pendingVacantTileId;
+  if (!tid) return null;
+  if (!isMyTurn && current.isCpu) return null;
+
+  const facilities: VacantFacilityType[] = [
+    'CHECKPOINT',
+    'TAX_OFFICE',
+    'ARCANE_TOWER',
+    'GUILD_BRANCH',
+  ];
+
+  return (
+    <div className="fixed inset-0 z-40 bg-slate-950/80 flex items-center justify-center p-3">
+      <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-3 bg-[var(--bg-surface)]">
+        <h2 className="font-dq font-black text-lg text-emerald-300 border-b border-white/20 pb-2.5 flex items-center gap-2">
+          <Building2 className="w-5 h-5 text-emerald-400 shrink-0" />
+          <span>{state.tiles[tid]?.name} に施設を建設 (+20EXP)</span>
+        </h2>
+        {!isMyTurn ? (
+          <div className="py-6 text-center text-sm font-bold text-slate-300">
+            {current.name} が施設を選んでいます…
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {facilities.map((f) => {
+              const cost = getVacantFacilityCost(f);
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  disabled={current.cash < cost}
+                  onClick={() =>
+                    onDispatch({
+                      type: 'BUILD_VACANT',
+                      playerId: current.id,
+                      tileId: tid,
+                      facilityType: f,
+                    })
+                  }
+                  className="dq-cmd w-full p-3 rounded-xl border border-emerald-400/60 bg-[var(--bg-elevated)] hover:bg-emerald-950/60 disabled:opacity-40 text-left flex justify-between items-center min-h-[48px]"
+                >
+                  <span className="font-bold text-xs text-white flex items-center gap-2">
+                    <Hammer className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>{getVacantFacilityName(f)}</span>
+                  </span>
+                  <span className="font-dq font-black text-base text-[var(--text-gold)] tabular-nums">
+                    {cost.toLocaleString()}G
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() =>
+                onDispatch({ type: 'SKIP_VACANT_BUILD', playerId: current.id })
+              }
+              className="dq-cmd w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs min-h-[44px]"
+            >
+              建設しない
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

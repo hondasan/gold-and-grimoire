@@ -6,6 +6,7 @@ interface DiceOverlayProps {
   playerName: string;
   playerColor: string;
   isDarkLord: boolean;
+  speedMult?: 0.7 | 1 | 2;
 }
 
 const TARGET_ROTATION: Record<number, { x: number; y: number }> = {
@@ -20,7 +21,7 @@ const TARGET_ROTATION: Record<number, { x: number; y: number }> = {
 const PipGrid: React.FC<{ value: number }> = ({ value }) => {
   if (value > 6) {
     return (
-      <div className="w-full h-full flex items-center justify-center font-display font-black text-2xl text-amber-600">
+      <div className="w-full h-full flex items-center justify-center font-dq font-black text-2xl text-amber-600 tabular-nums">
         {value}
       </div>
     );
@@ -62,6 +63,7 @@ export const DiceOverlay: React.FC<DiceOverlayProps> = ({
   playerName,
   playerColor,
   isDarkLord,
+  speedMult = 1,
 }) => {
   const [visible, setVisible] = useState(false);
   const [settled, setSettled] = useState(false);
@@ -70,36 +72,37 @@ export const DiceOverlay: React.FC<DiceOverlayProps> = ({
     if (!diceKey || !rolls || rolls.length === 0) return;
     setVisible(true);
     setSettled(false);
-    const t1 = window.setTimeout(() => setSettled(true), 60);
-    const t2 = window.setTimeout(() => setVisible(false), 1150);
+    const factor = speedMult === 2 ? 0.55 : speedMult === 0.7 ? 1.25 : 1.0;
+    const hideDelay = Math.max(550, Math.round(1150 * factor));
+    const t1 = window.setTimeout(() => setSettled(true), 50);
+    const t2 = window.setTimeout(() => setVisible(false), hideDelay);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [diceKey, rolls]);
+  }, [diceKey, rolls, speedMult]);
 
   if (!visible || !rolls || rolls.length === 0) return null;
   const total = rolls.reduce((a, b) => a + b, 0);
 
   return (
-    <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center">
+    <div className="fixed inset-0 z-60 pointer-events-none flex items-center justify-center">
       <div className="dq-window-gold animate-dice-drop px-8 py-6 rounded-2xl flex flex-col items-center gap-4">
-        <div className="font-dq flex items-center gap-2 text-xs sm:text-sm font-black text-amber-200">
+        <div className="font-dq flex items-center gap-2 text-sm font-black text-[#fde68a]">
           <span
             className="w-3 h-3 rounded-full border border-white"
             style={{ backgroundColor: playerColor }}
           />
-          <span>{playerName} の サイコロ！</span>
+          <span>{playerName} のサイコロ</span>
         </div>
 
         <div className="flex items-center gap-5">
           {rolls.map((val, idx) => {
             if (val > 6) {
-              // 7〜8面ダイス（上級マップ）
               return (
                 <div
                   key={idx}
-                  className={`w-16 h-16 rounded-2xl border-4 flex items-center justify-center font-display font-black text-3xl shadow-xl transition-transform duration-500 ${
+                  className={`w-16 h-16 rounded-2xl border-4 flex items-center justify-center font-dq font-black text-3xl shadow-xl transition-transform duration-500 tabular-nums ${
                     isDarkLord
                       ? 'bg-gradient-to-br from-purple-700 to-rose-700 border-purple-300 text-white'
                       : 'bg-gradient-to-br from-amber-300 to-yellow-500 border-amber-100 text-amber-950'
@@ -153,9 +156,9 @@ export const DiceOverlay: React.FC<DiceOverlayProps> = ({
           })}
         </div>
 
-        <div className="animate-pop-bounce px-5 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-black text-xl shadow-lg">
+        <div className="animate-pop-bounce px-5 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-dq font-black text-xl shadow-lg tabular-nums">
           {rolls.length > 1 ? `${rolls.join(' + ')} = ` : ''}
-          {total} 歩！
+          {total} 歩
         </div>
       </div>
     </div>

@@ -16,6 +16,7 @@ import {
   getAreaChainCount,
   getInvestActualCost,
   getMaxInvestAmount,
+  getShopFee,
   getShopPurchaseCost,
   getStockBuyUnitPrice,
   getVacantFacilityCost,
@@ -99,6 +100,28 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
         }
       }
 
+      if (diff === 'HARD' && player.cash < 1200) {
+        for (const aid of state.areaOrder) {
+          const held = player.stocks[aid] ?? 0;
+          if (held < 10) continue;
+          const area = state.areas[aid];
+          if (!area) continue;
+          const areaTiles = area.tileIds.map((id) => state.tiles[id]).filter(Boolean);
+          const avgBase =
+            areaTiles.reduce((sum, t) => sum + (t.basePrice ?? 250), 0) /
+            Math.max(1, areaTiles.length);
+          const baselineStock = Math.max(15, Math.floor(avgBase / 11));
+          const myChains = getAreaChainCount(state, aid, playerId);
+          // 自店舗を増資した後の高値売り抜け、または十分値上がりした株の利益確定
+          const isHighPrice =
+            area.stockPrice >= Math.floor(baselineStock * 1.25) ||
+            (myChains > 0 && area.stockPrice >= baselineStock + 6);
+          if (isHighPrice && area.turnTradeDelta >= 0) {
+            return { type: 'SELL_STOCK', playerId, areaId: aid, shares: held };
+          }
+        }
+      }
+
       const spellThreshold = pers === 'TRICKSTER' ? 65 : diff === 'HARD' ? 45 : 25;
       if (player.fieldSpells.length > 0 && pseudoRand < spellThreshold) {
         const spellId = player.fieldSpells[0];
@@ -174,9 +197,37 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
       for (const p of state.players) holidayMap[p.id] = p.holidayTurns > 0;
 
       const myWorth = calculatePlayerNetWorth(state, playerId);
-      const readyToWin =
-        state.settings.victoryMode === 'TARGET_NET_WORTH' &&
-        myWorth >= state.settings.targetNetWorth;
+      const isTargetMode = state.settings.victoryMode === 'TARGET_NET_WORTH';
+      const nearGoal =
+        isTargetMode && myWorth >= Math.floor(state.settings.targetNetWorth * 0.9);
+      const readyToWin = isTargetMode && myWorth >= state.settings.targetNetWorth;
+
+      // HARD CPU用: 目標（銀行または未取得マーク）までの最短距離BFS
+      const distToGoal: Record<string, number> = {};
+      if (diff === 'HARD' && (nearGoal || player.marks.length >= 4)) {
+        const goalIds = state.tileOrder.filter((tid) => {
+          const t = state.tiles[tid];
+          if (!t) return false;
+          if (player.marks.length >= 4 || readyToWin) return t.type === 'BANK';
+          return t.type === 'MARK' && t.mark && !player.marks.includes(t.mark);
+        });
+        const queue: string[] = [];
+        for (const gid of goalIds) {
+          distToGoal[gid] = 0;
+          queue.push(gid);
+        }
+        while (queue.length > 0) {
+          const cur = queue.shift()!;
+          const d = distToGoal[cur];
+          for (const prevId of state.tileOrder) {
+            if (distToGoal[prevId] !== undefined) continue;
+            if (state.tiles[prevId]?.neighbors.includes(cur)) {
+              distToGoal[prevId] = d + 1;
+              queue.push(prevId);
+            }
+          }
+        }
+      }
 
       let bestNext = sm.validNextTileIds[0];
       let bestScore = -999999;
@@ -239,8 +290,15 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
           const tile = state.tiles[opt.targetTileId];
           if (opt.passedBank || nextTile?.type === 'BANK') {
             if (readyToWin) score += 50000;
+            else if (nearGoal && player.marks.length >= 4) score += 15000;
             if (player.marks.length >= 4) score += 2200;
             else if (player.cash >= 300) score += 250;
+          }
+          if (diff === 'HARD' && (nearGoal || player.marks.length >= 4)) {
+            const d = distToGoal[opt.targetTileId];
+            if (d !== undefined) {
+              score += Math.max(0, 20 - d) * (nearGoal ? 450 : 180);
+            }
           }
           if (opt.usedWarp && !bankReachableByRoad && (readyToWin || player.marks.length >= 4)) {
             score += 18000;
@@ -260,9 +318,15 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
             } else if (tile.ownerId === playerId) {
               score += 240;
             } else if (tile.ownerId) {
-              score -= (tile.shopValue ?? 250) * 0.4;
+              const estFee = getShopFee(state, tile, player.cash, player);
+              const dangerMult = diff === 'HARD' && nearGoal ? 1.5 : 0.7;
+              score -= Math.max((tile.shopValue ?? 250) * 0.4, estFee * dangerMult);
             }
-          } else if (tile?.type === 'VACANT' && !tile.ownerId && player.cash >= 300) {
+          } else if (
+            tile?.type === 'VACANT' &&
+            !tile.ownerId &&
+            player.cash >= getVacantFacilityCost('CHECKPOINT')
+          ) {
             score += 320;
           } else if (tile?.type === 'STOCK' && player.cash >= 300) {
             score += 260;
@@ -370,7 +434,17 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
           return { type: 'INVEST_SHOP', playerId, tileId: tile.id, amount: amt };
         }
       } else if (ctx.mode === 'PAID_FEE_BUYOUT_OPTION') {
-        if (player.cash >= ctx.buyoutCost + 200 && diff !== 'EASY') {
+        const isRivalReach =
+          diff === 'HARD' &&
+          tile.type === 'SHOP' &&
+          tile.ownerId &&
+          tile.areaId &&
+          state.areas[tile.areaId] &&
+          state.areas[tile.areaId].tileIds.length >= 2 &&
+          getAreaChainCount(state, tile.areaId, tile.ownerId) >=
+            state.areas[tile.areaId].tileIds.length - 1;
+        const safetyMargin = isRivalReach ? 80 : 200;
+        if (player.cash >= ctx.buyoutCost + safetyMargin && diff !== 'EASY') {
           return { type: 'BUYOUT_SHOP_5X', playerId, tileId: tile.id };
         }
       }
@@ -496,7 +570,8 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
           if ((c.streak ?? 0) >= 2) {
             return { type: 'CASINO_CASH_OUT', playerId };
           }
-          const choice = (c.currentCard ?? 7) <= 7 ? 'HIGH' : 'LOW';
+          const cur = c.currentCard ?? 7;
+          const choice = cur <= 7 ? 'HIGH' : 'LOW';
           return { type: 'CASINO_PLAY_STEP', playerId, choice };
         }
         if (c.gameType === 'ROULETTE') {
@@ -535,10 +610,23 @@ export function computeCpuAction(state: GameState, playerId: string): GameAction
         let chosen: BattleDefenseCommand = defPool[pseudoRand % defPool.length];
         if (diff === 'HARD') {
           const atkP = state.players.find((p) => p.id === atkActorId);
-          if (atkP && getEffectiveStats(atkP).mg > getEffectiveStats(atkP).at && pseudoRand < 55) {
+          const atkEff = atkP ? getEffectiveStats(atkP) : b.monster?.stats ?? null;
+          const defEff = getEffectiveStats(player);
+          const oppIsMage =
+            atkEff &&
+            atkEff.mg >= atkEff.at * 0.85 &&
+            (atkP ? Boolean(atkP.attackSpellId) : true);
+          if (oppIsMage && pseudoRand < 65) {
             chosen = 'BARRIER';
-          } else if (pseudoRand < 40) {
+          } else if (
+            atkEff &&
+            atkEff.at > atkEff.mg &&
+            (defEff.hp <= defEff.maxHp * 0.6 || atkEff.at >= 20) &&
+            pseudoRand < 55
+          ) {
             chosen = 'COUNTER';
+          } else if (pseudoRand < 45) {
+            chosen = 'DEFEND';
           }
         }
         return { type: 'BATTLE_DEFENSE_CMD', playerId, command: chosen };

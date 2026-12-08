@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Dices, Gauge, HelpCircle, Lightbulb, LogOut, Music, Trophy } from 'lucide-react';
+import {
+  ChevronRight,
+  Compass,
+  Gauge,
+  HelpCircle,
+  Lightbulb,
+  LogOut,
+  Music,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { ActionDock } from './components/ActionDock';
 import { BoardView, FloatingPopup } from './components/BoardView';
@@ -10,6 +20,7 @@ import { EventFeed, FeedEntry } from './components/EventFeed';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import { LevelUpBanner } from './components/LevelUpBanner';
 import { LobbyScreen } from './components/LobbyScreen';
+import { UiNotificationItem, useNotificationQueue } from './components/notificationQueue';
 import { PlayerHud, PlayerImpactBadge } from './components/PlayerHud';
 import { StockTicker } from './components/StockTicker';
 import { BattleModal } from './components/modals/BattleModal';
@@ -30,7 +41,6 @@ import {
   GameEvent,
   GameState,
   JobId,
-  LevelUpBannerInfo,
   LobbyPlayerSlot,
   LobbySettings,
   StampMessage,
@@ -47,7 +57,6 @@ export function App() {
   );
   const [roomStatus, setRoomStatus] = useState<RoomStatus | null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
-  const [cutinEvent, setCutinEvent] = useState<GameEvent | null>(null);
   const [diceTrigger, setDiceTrigger] = useState<{
     key: string;
     rolls: number[];
@@ -69,14 +78,10 @@ export function App() {
   const [showNegotiationBuilder, setShowNegotiationBuilder] = useState(false);
   const [showHelpGuide, setShowHelpGuide] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
-  const [showLogs, setShowLogs] = useState(false);
-  const [showYourTurnBanner, setShowYourTurnBanner] = useState(false);
-  const [levelUpBannerInfo, setLevelUpBannerInfo] = useState<LevelUpBannerInfo | null>(null);
   const [hoveredAreaId, setHoveredAreaId] = useState<string | null>(null);
   const [pinnedAreaId, setPinnedAreaId] = useState<string | null>(null);
   const [showHints, setShowHints] = useState(true);
   const [feedEntries, setFeedEntries] = useState<FeedEntry[]>([]);
-  const [eventToast, setEventToast] = useState<GameEvent | null>(null);
   const [focusTileRequest, setFocusTileRequest] = useState<{ seq: number; tileId: string } | null>(
     null,
   );
@@ -86,16 +91,47 @@ export function App() {
     callback: (tileId: string) => void;
   } | null>(null);
 
+  const {
+    activeNotification,
+    enqueueNotifications,
+    dismissNotification,
+    clearNotifications,
+  } = useNotificationQueue(speedMult);
+
   const transportRef = useRef<GameTransport | null>(null);
   const lastLocalConfigRef = useRef<{
     settings: LobbySettings;
     slots: LobbyPlayerSlot[];
   } | null>(null);
-  const cutinTimerRef = useRef<number | null>(null);
-  const levelUpTimerRef = useRef<number | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
+  const miscTimersRef = useRef<Set<number>>(new Set());
+
+  // Transport コールバックから最新状態を参照するための Ref（古いクロージャ防止）
+  const isViewingModalRef = useRef(false);
+  isViewingModalRef.current = showStockBoard || Boolean(inspectedPlayerId) || showHelpGuide;
+  const speedMultRef = useRef(speedMult);
+  speedMultRef.current = speedMult;
+  const activeNotificationRef = useRef(activeNotification);
+  activeNotificationRef.current = activeNotification;
+
+  const scheduleMiscTimer = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      miscTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    miscTimersRef.current.add(id);
+  };
+
+  const clearMiscTimers = () => {
+    for (const id of miscTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    miscTimersRef.current.clear();
+  };
 
   const resetInGameOverlays = () => {
+    clearMiscTimers();
+    clearNotifications();
+    prevTurnKeyRef.current = '';
     setShowStockBoard(false);
     setShowStockSellModal(false);
     setShowMagicItemModal(false);
@@ -106,14 +142,11 @@ export function App() {
     setDiceTrigger(null);
     setFloatingPopups([]);
     setPlayerImpacts([]);
-    setLevelUpBannerInfo(null);
-    setCutinEvent(null);
-    setEventToast(null);
+    setRecentStamps([]);
     setFeedEntries([]);
     setFocusTileRequest(null);
     setHoveredAreaId(null);
     setPinnedAreaId(null);
-    setShowLogs(false);
   };
 
   const cleanupTransport = () => {
@@ -124,9 +157,7 @@ export function App() {
   useEffect(() => {
     return () => {
       cleanupTransport();
-      if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
-      if (levelUpTimerRef.current !== null) window.clearTimeout(levelUpTimerRef.current);
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      clearMiscTimers();
     };
   }, []);
 
@@ -135,11 +166,12 @@ export function App() {
       soundEngine.playForEvent(ev.type);
     }
 
+    const isViewingModal = isViewingModalRef.current;
+    const speedFactor = speedMultRef.current === 2 ? 0.55 : speedMultRef.current === 0.7 ? 1.25 : 1.0;
+
     const diceEv = events.find((e) => e.type === 'DICE_ROLLED');
     if (diceEv && nextState.rolledDice) {
       const actor = nextState.players.find((p) => p.id === diceEv.actorId);
-      const isViewingModal =
-        showStockBoard || Boolean(inspectedPlayerId) || showHelpGuide;
       if (!(actor?.isCpu && isViewingModal)) {
         setDiceTrigger({
           key: `${nextState.seq}_${diceEv.id}`,
@@ -162,9 +194,9 @@ export function App() {
     if (pops.length > 0) {
       setFloatingPopups((prev) => [...prev, ...pops]);
       const ids = new Set(pops.map((p) => p.id));
-      window.setTimeout(() => {
+      scheduleMiscTimer(() => {
         setFloatingPopups((prev) => prev.filter((p) => !ids.has(p.id)));
-      }, 1550);
+      }, Math.max(850, Math.round(1550 * speedFactor)));
     }
 
     const pImpacts: PlayerImpactBadge[] = [];
@@ -183,30 +215,12 @@ export function App() {
     if (pImpacts.length > 0) {
       setPlayerImpacts((prev) => [...prev, ...pImpacts]);
       const impIds = new Set(pImpacts.map((x) => x.id));
-      window.setTimeout(() => {
+      scheduleMiscTimer(() => {
         setPlayerImpacts((prev) => prev.filter((x) => !impIds.has(x.id)));
-      }, 4200);
+      }, Math.max(1800, Math.round(3400 * speedFactor)));
     }
 
-    const lvEv = [...events].reverse().find((e) => e.levelUpInfo);
-    if (lvEv?.levelUpInfo) {
-      const actor = nextState.players.find((p) => p.id === lvEv.levelUpInfo!.playerId);
-      const isHuman = Boolean(actor && !actor.isCpu);
-      setLevelUpBannerInfo(lvEv.levelUpInfo);
-      if (levelUpTimerRef.current !== null) window.clearTimeout(levelUpTimerRef.current);
-      levelUpTimerRef.current = window.setTimeout(
-        () => setLevelUpBannerInfo(null),
-        isHuman ? 4600 : 2100,
-      );
-    }
-
-    const bossLeaveEv = events.find((e) => e.type === 'FIELD_BOSS_LEAVE');
-    const big =
-      bossLeaveEv ?? [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
-    const isViewingModal =
-      showStockBoard || Boolean(inspectedPlayerId) || showHelpGuide;
-
-    // 実況タイムライン用（移動・ダイスのみのノイズ以外の全イベントを記録）
+    // 実況タイムライン用
     const feedable = events.filter(
       (e) => e.type !== 'DICE_ROLLED' && e.type !== 'PLAYER_MOVED' && e.type !== 'BATTLE_CLASH',
     );
@@ -226,10 +240,28 @@ export function App() {
       setFeedEntries((prev) => [...added, ...prev].slice(0, 25));
     }
 
+    const queued: UiNotificationItem[] = [];
+
+    const lvEv = [...events].reverse().find((e) => e.levelUpInfo);
+    if (lvEv?.levelUpInfo) {
+      const actor = nextState.players.find((p) => p.id === lvEv.levelUpInfo!.playerId);
+      const isHuman = Boolean(actor && !actor.isCpu);
+      queued.push({
+        id: `lv_${nextState.seq}_${lvEv.id}`,
+        kind: 'LEVEL_UP',
+        priority: 100,
+        durationMs: isHuman ? 4200 : 1900,
+        info: lvEv.levelUpInfo,
+        jobId: actor?.jobId,
+        isHumanPlayer: isHuman,
+      });
+    }
+
+    const bossLeaveEv = events.find((e) => e.type === 'FIELD_BOSS_LEAVE');
+    const big =
+      bossLeaveEv ?? [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
+
     if (big && nextState.phase !== 'BATTLE' && nextState.phase !== 'PVP_REWARD' && !isViewingModal) {
-      setEventToast(null);
-      setCutinEvent(big);
-      if (cutinTimerRef.current !== null) window.clearTimeout(cutinTimerRef.current);
       const isCelebration =
         big.type === 'AREA_MONOPOLY' ||
         big.type === 'SHOP_ROYAL_EVOLVE' ||
@@ -244,10 +276,20 @@ export function App() {
         big.type === 'SPELL_CAST' ||
         big.type === 'DARK_LORD_RISE' ||
         Boolean(big.impactLines && big.impactLines.length > 0);
-      cutinTimerRef.current = window.setTimeout(
-        () => setCutinEvent(null),
-        big.type === 'FIELD_BOSS_LEAVE' ? 4500 : isImpactNotice ? 4200 : isCelebration ? 3200 : 2300,
-      );
+      queued.push({
+        id: `cutin_${nextState.seq}_${big.id}`,
+        kind: 'CUTIN',
+        priority: 80,
+        durationMs:
+          big.type === 'FIELD_BOSS_LEAVE'
+            ? 3800
+            : isImpactNotice
+              ? 3400
+              : isCelebration
+                ? 2800
+                : 2100,
+        event: big,
+      });
     } else if (
       nextState.phase !== 'BATTLE' &&
       nextState.phase !== 'PVP_REWARD' &&
@@ -272,17 +314,25 @@ export function App() {
       ]);
       const toastEv = [...events].reverse().find((e) => toastTypes.has(e.type) && !e.isCutin);
       if (toastEv) {
-        setEventToast(toastEv);
-        if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = window.setTimeout(() => setEventToast(null), 2600);
+        queued.push({
+          id: `toast_${nextState.seq}_${toastEv.id}`,
+          kind: 'TOAST',
+          priority: 40,
+          durationMs: 2200,
+          event: toastEv,
+        });
       }
+    }
+
+    if (queued.length > 0) {
+      enqueueNotifications(queued);
     }
   };
 
   const handleStamp = (stamp: StampMessage) => {
     soundEngine.playStamp();
     setRecentStamps((prev) => [...prev.slice(-2), stamp]);
-    window.setTimeout(() => {
+    scheduleMiscTimer(() => {
       setRecentStamps((prev) => prev.filter((s) => s.id !== stamp.id));
     }, 3200);
   };
@@ -316,9 +366,9 @@ export function App() {
     setRoomStatus(null);
     lastLocalConfigRef.current = { settings, slots };
     resetInGameOverlays();
-    setSpeedMult(1);
+    setSpeedMult(2);
     const tr = new LocalTransport(settings, slots, callbacks);
-    tr.setSpeed(1);
+    tr.setSpeed(2);
     transportRef.current = tr;
   };
 
@@ -474,7 +524,7 @@ export function App() {
     showHelpGuide ||
     Boolean(inspectedPlayerId);
 
-  // BGMモード自動切替（ロビー: NONE / 戦闘: BATTLE / 盤面: FIELD）
+  // BGMモード自動切替
   useEffect(() => {
     if (!gameState) {
       soundEngine.setBgmMode('NONE');
@@ -485,35 +535,54 @@ export function App() {
     }
   }, [gameState?.phase, Boolean(gameState)]);
 
-  // 「あなたの番！」開始演出＆専用ジングルトリガー
+  // 「あなたの番！」を優先度付き通知キューへ投入
+  const currentTurnNumber = gameState?.turn ?? 0;
+  const currentPhase = gameState?.phase ?? 'PRE_ROLL';
   useEffect(() => {
-    if (!gameState) return;
-    const key = `${gameState.turn}_${currentPlayer?.id}_${gameState.phase}`;
+    if (!gameState || !currentPlayer) return;
+    const key = `${currentTurnNumber}_${currentPlayer.id}_${currentPhase}`;
     if (isMyPreRoll && prevTurnKeyRef.current !== key) {
       prevTurnKeyRef.current = key;
       soundEngine.playYourTurn();
-      setShowYourTurnBanner(true);
-      const t = window.setTimeout(() => setShowYourTurnBanner(false), 1350);
-      return () => window.clearTimeout(t);
-    }
-    if (!isMyPreRoll) {
+      enqueueNotifications([
+        {
+          id: `your_turn_${key}`,
+          kind: 'YOUR_TURN',
+          priority: 60,
+          durationMs: 1300,
+          playerName: currentPlayer.name,
+          characterId: currentPlayer.characterId,
+          jobId: currentPlayer.jobId,
+          playerColor: currentPlayer.color,
+          level: currentPlayer.level,
+        },
+      ]);
+    } else if (!isMyPreRoll) {
       prevTurnKeyRef.current = key;
     }
-  }, [gameState, currentPlayer?.id, isMyPreRoll]);
+  }, [currentTurnNumber, currentPlayer?.id, currentPhase, isMyPreRoll, enqueueNotifications]);
 
-  // Spaceキーで一発サイコロ振り
+  // Spaceキー：通知表示中ならスキップ優先、それ以外はPRE_ROLLサイコロ振り
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && isMyPreRoll && !anySubModalOpen && currentPlayer) {
-        const tag = (e.target as HTMLElement)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code !== 'Space') return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (activeNotificationRef.current) {
+        e.preventDefault();
+        dismissNotification();
+        return;
+      }
+
+      if (isMyPreRoll && !anySubModalOpen && currentPlayer) {
         e.preventDefault();
         dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isMyPreRoll, anySubModalOpen, currentPlayer?.id]);
+  }, [isMyPreRoll, anySubModalOpen, currentPlayer?.id, dismissNotification]);
 
   if (!gameState || !currentPlayer) {
     return (
@@ -542,41 +611,38 @@ export function App() {
   }
 
   const highlightedAreaId = hoveredAreaId ?? pinnedAreaId;
-  const battleEra = getBattleEra(gameState.turn);
+  const battleEra = getBattleEra(gameState);
   const viewerPlayerId = roomStatus?.myPlayerId ?? controlledPlayerIds[0] ?? null;
   const actionHint = showHints ? getActionHint(gameState, viewerPlayerId) : null;
 
   return (
-    <div
-      className={`h-screen w-screen flex flex-col overflow-hidden bg-slate-950 ${
-        isMyTurn ? 'ring-inset ring-4 ring-amber-400/70' : ''
-      }`}
-    >
-      {/* 漆黒×白二重枠のRPGヘッダー */}
-      <header className="bg-[#070b14] text-white border-b-2 border-white/80 px-2.5 py-1 flex items-center justify-between gap-2 text-xs shrink-0 shadow">
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#0b1120] text-[#f8fafc]">
+      {/* 上部ヘッダー（固定高さ 44px・1段スリムバー） */}
+      <header className="h-[44px] shrink-0 bg-[#0b1120] text-[#f8fafc] border-b border-[#d4af37]/70 px-3 flex items-center justify-between gap-2 text-xs z-20">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-dq font-black text-xs sm:text-sm truncate text-amber-300">
-            🎲 {gameState.mapName}
+          <Compass className="w-4 h-4 text-[#d4af37] shrink-0" />
+          <span className="font-dq font-black text-sm sm:text-base truncate text-[#fde68a]">
+            {gameState.mapName}
           </span>
-          <span className="font-dq hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 border border-white/40 font-bold text-[11px]">
-            <Trophy className="w-3 h-3 text-amber-300" />
+          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#131c31] border border-[#d4af37]/40 font-bold text-xs tabular-nums">
+            <Trophy className="w-3.5 h-3.5 text-amber-300" />
             {gameState.settings.victoryMode === 'TARGET_NET_WORTH'
               ? `目標 ${gameState.settings.targetNetWorth.toLocaleString()}G (T${gameState.turn})`
               : `${gameState.turn} / ${gameState.settings.turnLimit} ターン`}
           </span>
           <span
-            className={`hidden md:inline-flex px-2 py-0.5 rounded-full font-black text-[10px] border ${
+            className={`hidden md:inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] border ${
               battleEra.era === 3
-                ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                ? 'bg-rose-500/20 border-rose-400 text-rose-200'
                 : battleEra.era === 2
-                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                  : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                  : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
             }`}
           >
             {battleEra.label}
           </span>
           {roomStatus?.roomId && (
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300/50 font-mono font-bold text-[11px]">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/50 font-mono font-bold text-[11px]">
               ROOM: {roomStatus.roomId}
             </span>
           )}
@@ -586,10 +652,10 @@ export function App() {
           <button
             type="button"
             onClick={toggleBgm}
-            className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
+            className={`h-[30px] px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer ${
               bgmEnabled
-                ? 'bg-amber-400/25 border border-amber-400/70 text-amber-200'
-                : 'bg-white/10 text-slate-400 hover:bg-white/20'
+                ? 'bg-amber-400/20 border border-[#d4af37]/70 text-[#fde68a]'
+                : 'bg-[#131c31] border border-slate-700 text-slate-400 hover:text-white'
             }`}
             title="8bit BGM ON/OFF"
           >
@@ -600,10 +666,10 @@ export function App() {
           <button
             type="button"
             onClick={() => setShowHints((v) => !v)}
-            className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
+            className={`h-[30px] px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer ${
               showHints
-                ? 'bg-emerald-500/30 border border-emerald-400/50 text-emerald-200'
-                : 'bg-white/10 text-slate-400 hover:bg-white/20'
+                ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                : 'bg-[#131c31] border border-slate-700 text-slate-400 hover:text-white'
             }`}
             title="おすすめ一言ヒント ON/OFF"
           >
@@ -614,12 +680,12 @@ export function App() {
           <button
             type="button"
             onClick={toggleSpeed}
-            className={`px-2 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 transition ${
+            className={`h-[30px] px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer tabular-nums ${
               speedMult === 2
                 ? 'bg-amber-400 text-slate-950'
                 : speedMult === 0.7
-                  ? 'bg-sky-400/30 border border-sky-300 text-sky-200'
-                  : 'bg-white/15 hover:bg-white/25 text-white'
+                  ? 'bg-sky-400/25 border border-sky-300 text-sky-200'
+                  : 'bg-[#131c31] border border-slate-700 hover:border-slate-500 text-white'
             }`}
             title="進行速度切替（ゆっくり0.7x / 標準1x / 高速2x）"
           >
@@ -630,7 +696,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setShowHelpGuide(true)}
-            className="px-2 py-1 rounded-lg bg-sky-500/40 hover:bg-sky-500/60 font-black text-[11px] flex items-center gap-1 transition"
+            className="h-[30px] px-2.5 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-100 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
           >
             <HelpCircle className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">遊び方</span>
@@ -639,7 +705,7 @@ export function App() {
           <button
             type="button"
             onClick={returnToLobby}
-            className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 font-bold text-[11px] flex items-center gap-1 transition"
+            className="h-[30px] px-2.5 rounded-lg bg-[#131c31] hover:bg-slate-800 border border-slate-700 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">ロビー</span>
@@ -647,7 +713,7 @@ export function App() {
         </div>
       </header>
 
-      {/* 折りたたみ可能な株価ティッカー（盤面エリア連動） */}
+      {/* 株価ティッカー（固定高さ 36px） */}
       <StockTicker
         state={gameState}
         highlightedAreaId={highlightedAreaId}
@@ -659,8 +725,8 @@ export function App() {
         onOpenStockBoard={() => setShowStockBoard(true)}
       />
 
-      {/* フルスクリーン盤面エリア（スマホは上部HUD＋盤面 / PCは盤面全面＋右下リボンHUD＋右上実況窓） */}
-      <main className="relative flex-1 min-h-0 flex flex-col">
+      {/* メイン領域（スマホは固定52px HUD＋flex-1盤面 / PCはflex-1盤面全面） */}
+      <main className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
         <PlayerHud
           state={gameState}
           myPlayerId={viewerPlayerId}
@@ -668,11 +734,12 @@ export function App() {
           onInspectPlayer={(pid) => setInspectedPlayerId(pid)}
         />
 
-        <div className="relative flex-1 min-h-0">
+        <div className="relative flex-1 min-h-0 overflow-hidden">
           <BoardView
             state={gameState}
             viewerPlayerId={viewerPlayerId}
             highlightedAreaId={highlightedAreaId}
+            pinnedAreaId={pinnedAreaId}
             isMyPreRoll={isMyPreRoll}
             onRollDice={() =>
               dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
@@ -700,12 +767,13 @@ export function App() {
             focusTileRequest={focusTileRequest}
           />
 
-          {/* 右上（スマホは上部中央）：折りたたみ可能・カード型ライブ実況タイムライン */}
-          <div className="absolute top-2 right-2 sm:right-3 left-2 sm:left-auto z-25 pointer-events-none flex flex-col items-center sm:items-end gap-1">
+          {/* 右上：折りたたみ型1行ヘッドライン＋実況＆全履歴オーバーレイ (z-20) */}
+          <div className="absolute top-2 right-2 sm:right-3 left-2 sm:left-auto z-20 pointer-events-none flex flex-col items-center sm:items-end gap-1.5">
             <EventFeed
               currentPlayer={currentPlayer}
               headlineText={gameState.lastBannerText}
               entries={feedEntries}
+              logs={gameState.logs}
               onFocusTile={(tileId) =>
                 setFocusTileRequest((prev) => ({ seq: (prev?.seq ?? 0) + 1, tileId }))
               }
@@ -713,142 +781,29 @@ export function App() {
             {actionHint &&
               !anySubModalOpen &&
               (gameState.phase === 'PRE_ROLL' || gameState.phase === 'MOVING') && (
-                <div className="dq-window px-3 py-0.5 rounded-lg text-amber-200 text-[11px] font-bold truncate max-w-[90vw] sm:max-w-[356px]">
+                <div className="dq-window px-3 py-1 rounded-lg text-[#fde68a] text-xs font-bold truncate max-w-[90vw] sm:max-w-[348px] z-30">
                   {actionHint}
                 </div>
               )}
           </div>
 
-          {/* 画面中央上部：中規模重要イベント用の非ブロッキング実況テロップ */}
-          {eventToast && !cutinEvent && !levelUpBannerInfo && (
-            <div className="fixed inset-x-0 top-14 sm:top-16 z-45 pointer-events-none flex justify-center px-3">
-              <div
-                onClick={() => setEventToast(null)}
-                style={eventToast.accentColor ? { borderColor: eventToast.accentColor } : undefined}
-                className="pointer-events-auto dq-window animate-pop-bounce rounded-2xl px-4 py-2 max-w-md w-full shadow-2xl flex items-center gap-3 cursor-pointer"
-              >
-                {(() => {
-                  const toastActor = eventToast.actorId
-                    ? gameState.players.find((p) => p.id === eventToast.actorId)
-                    : null;
-                  return toastActor ? (
-                    <CharPortrait
-                      characterId={toastActor.characterId}
-                      jobId={toastActor.jobId}
-                      playerColor={toastActor.color}
-                      size="xs"
-                      className="rounded-lg border border-amber-300 shrink-0"
-                    />
-                  ) : null;
-                })()}
-                <div className="min-w-0 flex-1">
-                  <div className="font-dq text-xs sm:text-sm font-black text-amber-300 truncate">
-                    {eventToast.title}
-                  </div>
-                  <div className="text-[11px] text-slate-100 truncate">{eventToast.detail}</div>
-                  {eventToast.impactLines && eventToast.impactLines.length > 0 && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {eventToast.impactLines.map((line, i) => (
-                        <span
-                          key={i}
-                          className="font-dq px-1.5 py-0.2 rounded bg-slate-900 border border-amber-400/60 text-amber-200 text-[10px] font-black tabular-nums"
-                        >
-                          {line}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 盤面中央下の大型フローティングサイコロボタン（1行維持・Spaceキー対応・HUD非干渉） */}
-          {isMyPreRoll && !anySubModalOpen && (
-            <div className="absolute bottom-4 left-1/2 sm:left-[calc(50%-120px)] lg:left-[calc(50%-80px)] xl:left-1/2 -translate-x-1/2 z-30">
-              <button
-                type="button"
-                onClick={() =>
-                  dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
-                }
-                className="font-dq whitespace-nowrap px-5 sm:px-7 py-3 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-110 text-slate-950 font-black text-sm sm:text-lg shadow-[0_8px_28px_rgba(251,191,36,0.75)] border-2 border-white flex items-center gap-2 transition transform hover:scale-105 active:scale-95 animate-pop-bounce"
-              >
-                <Dices className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
-                <span>サイコロを振る！</span>
-                <span className="hidden sm:inline text-xs font-black px-2 py-0.5 rounded-full bg-slate-950/15">
-                  Space
-                </span>
-              </button>
-            </div>
-          )}
-
-          {/* 2枚目参考画像風：王道ブルー×金縁の大型「あなたの番！」名前帯カットイン */}
-          {showYourTurnBanner && (
-            <div className="fixed inset-x-0 bottom-24 sm:bottom-28 z-50 pointer-events-none flex justify-center px-3">
-              <div className="animate-pop-bounce relative max-w-2xl w-full bg-gradient-to-r from-transparent via-blue-800/95 to-transparent border-y-2 border-amber-300 py-3 px-6 flex items-center justify-center gap-4 shadow-[0_0_35px_rgba(37,99,235,0.8)]">
-                <CharPortrait
-                  characterId={currentPlayer.characterId}
-                  jobId={currentPlayer.jobId}
-                  playerColor={currentPlayer.color}
-                  size="md"
-                  animated
-                  className="border-amber-300 shadow-lg"
-                />
-                <div className="text-left">
-                  <div className="font-dq text-xs font-black tracking-widest text-amber-300">
-                    ▶ YOUR TURN! あなたのばん！
-                  </div>
-                  <div className="font-dq font-black text-2xl sm:text-3xl text-amber-200 itadaki-num-shadow">
-                    {currentPlayer?.name}
-                    <span className="ml-2 text-base sm:text-lg text-white">
-                      Lv.{currentPlayer?.level}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* マス選択プロンプト */}
+          {/* マス選択プロンプト (z-30) */}
           {tileSelectPrompt && (
-            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-purple-900 text-white px-4 py-2 rounded-2xl shadow-xl border-2 border-purple-300 flex items-center gap-3 text-xs font-black">
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 dq-window-gold text-white px-4 py-2 rounded-2xl shadow-xl flex items-center gap-3 text-xs font-bold">
               <span>{tileSelectPrompt.prompt}</span>
               <button
                 type="button"
                 onClick={() => setTileSelectPrompt(null)}
-                className="px-2 py-0.5 rounded bg-white/20 hover:bg-white/30"
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 cursor-pointer"
               >
                 キャンセル
               </button>
             </div>
           )}
-
-          {/* ログドロワー */}
-          {showLogs && (
-            <div className="dq-window absolute bottom-3 left-3 z-30 w-80 max-w-[90vw] max-h-64 rounded-2xl p-3 flex flex-col">
-              <div className="flex items-center justify-between mb-1.5 border-b border-white/25 pb-1">
-                <span className="font-dq font-black text-xs text-amber-300">📜 ゲーム履歴</span>
-                <button
-                  type="button"
-                  onClick={() => setShowLogs(false)}
-                  className="text-xs font-bold text-slate-300"
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="overflow-y-auto text-[11px] space-y-1 text-slate-200 pr-1">
-                {[...gameState.logs].reverse().map((line, i) => (
-                  <div key={i} className="border-b border-white/10 pb-0.5">
-                    {line}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </main>
 
-      {/* 下部アクションドック */}
+      {/* 下部コマンドドック（固定高さ 64px） */}
       <ActionDock
         state={gameState}
         isMyTurn={isMyTurn}
@@ -862,25 +817,17 @@ export function App() {
         onRollDice={() =>
           dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
         }
-        onSelectBranchDirection={(nextTileId) =>
-          dispatchAction({
-            type: 'STEP_FORWARD',
-            playerId: currentPlayer.id,
-            nextTileId,
-          })
-        }
         onOpenStockSell={() => setShowStockSellModal(true)}
         onOpenMagicItems={() => setShowMagicItemModal(true)}
         onOpenNegotiation={() => setShowNegotiationBuilder(true)}
         onOpenStatus={() =>
           setInspectedPlayerId(roomStatus?.myPlayerId ?? currentPlayer?.id ?? null)
         }
-        onToggleLogs={() => setShowLogs((v) => !v)}
         onSendStamp={(stampId, text) => transportRef.current?.sendStamp(stampId, text)}
         recentStamps={recentStamps}
       />
 
-      {/* 3Dサイコロオーバーレイ */}
+      {/* 3Dサイコロオーバーレイ (z-60) */}
       {diceTrigger && (
         <DiceOverlay
           diceKey={diceTrigger.key}
@@ -888,19 +835,14 @@ export function App() {
           playerName={diceTrigger.playerName}
           playerColor={diceTrigger.playerColor}
           isDarkLord={diceTrigger.isDarkLord}
+          speedMult={speedMult}
         />
       )}
 
-      {/* 遊び方図解モーダル */}
+      {/* 遊び方図解モーダル (z-40) */}
       <HelpGuideModal open={showHelpGuide} onClose={() => setShowHelpGuide(false)} />
 
-      {/* モーダル群 */}
-      <BattleModal
-        state={gameState}
-        controlledPlayerIds={controlledPlayerIds}
-        onDispatch={dispatchAction}
-      />
-
+      {/* 業務モーダル群 (z-40) */}
       <EconomyModals
         state={gameState}
         controlledPlayerIds={controlledPlayerIds}
@@ -917,6 +859,13 @@ export function App() {
         onRequestTileSelection={(callback, prompt) =>
           setTileSelectPrompt({ callback, prompt })
         }
+        onDispatch={dispatchAction}
+      />
+
+      {/* 決戦・特殊モーダル群 (z-50) */}
+      <BattleModal
+        state={gameState}
+        controlledPlayerIds={controlledPlayerIds}
         onDispatch={dispatchAction}
       />
 
@@ -941,21 +890,19 @@ export function App() {
         onReturnToLobby={returnToLobby}
       />
 
-      {/* レベルアップ演出（人間は中央フル祝賀・CPUは上部コンパクト） */}
-      {levelUpBannerInfo && (() => {
-        const lvActor = gameState.players.find((p) => p.id === levelUpBannerInfo.playerId);
-        return (
-          <LevelUpBanner
-            info={levelUpBannerInfo}
-            jobId={lvActor?.jobId}
-            isHumanPlayer={Boolean(lvActor && !lvActor.isCpu)}
-            onDismiss={() => setLevelUpBannerInfo(null)}
-          />
-        );
-      })()}
+      {/* 優先度付き全画面演出＆通知キュー (z-60、クリック／Spaceでスキップ可能) */}
+      {activeNotification?.kind === 'LEVEL_UP' && (
+        <LevelUpBanner
+          key={activeNotification.id}
+          info={activeNotification.info}
+          jobId={activeNotification.jobId}
+          isHumanPlayer={activeNotification.isHumanPlayer}
+          onDismiss={dismissNotification}
+        />
+      )}
 
-      {/* ドラクエ風ビッグイベント・カットイン演出オーバーレイ */}
-      {cutinEvent && (() => {
+      {activeNotification?.kind === 'CUTIN' && (() => {
+        const cutinEvent = activeNotification.event;
         const isCelebration =
           cutinEvent.type === 'AREA_MONOPOLY' ||
           cutinEvent.type === 'SHOP_ROYAL_EVOLVE' ||
@@ -975,8 +922,11 @@ export function App() {
           : null;
         return (
           <div
-            onClick={() => setCutinEvent(null)}
-            className="fixed inset-x-0 top-1/4 sm:top-1/3 z-[68] flex justify-center px-4 cursor-pointer"
+            key={activeNotification.id}
+            role="button"
+            tabIndex={0}
+            onClick={dismissNotification}
+            className="fixed inset-x-0 top-1/4 sm:top-1/3 z-60 flex justify-center px-4 cursor-pointer"
           >
             <div
               className={`${
@@ -994,10 +944,10 @@ export function App() {
             >
               {isCelebration && (
                 <div
-                  className="absolute left-1/2 top-1/2 w-96 h-96 pointer-events-none animate-dq-sunburst opacity-50"
+                  className="absolute left-1/2 top-1/2 w-96 h-96 pointer-events-none animate-dq-sunburst opacity-45"
                   style={{
                     background:
-                      'repeating-conic-gradient(from 0deg, rgba(251,191,36,0.22) 0deg 15deg, transparent 15deg 30deg)',
+                      'repeating-conic-gradient(from 0deg, rgba(212,175,55,0.22) 0deg 15deg, transparent 15deg 30deg)',
                   }}
                 />
               )}
@@ -1024,10 +974,11 @@ export function App() {
                 )
               )}
               <div className="relative min-w-0 flex-1">
-                <div className="font-dq text-base sm:text-xl font-black tracking-wide text-amber-300 drop-shadow truncate">
-                  {isCelebration ? `✨ ${cutinEvent.title}` : cutinEvent.title}
+                <div className="flex items-center gap-1.5 font-dq text-base sm:text-xl font-black tracking-wide text-[#fde68a] truncate">
+                  {isCelebration && <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />}
+                  <span className="truncate">{cutinEvent.title}</span>
                 </div>
-                <div className="font-dq text-xs sm:text-sm text-sky-100 mt-1 leading-snug">
+                <div className="text-xs sm:text-sm text-slate-100 mt-1 leading-snug">
                   {cutinEvent.detail}
                 </div>
                 {cutinEvent.impactLines && cutinEvent.impactLines.length > 0 && (
@@ -1035,9 +986,92 @@ export function App() {
                     {cutinEvent.impactLines.map((line, i) => (
                       <span
                         key={i}
-                        className="font-dq px-2 py-0.5 rounded-lg bg-slate-950/90 border border-amber-300/60 text-amber-200 text-xs font-bold tabular-nums shadow"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0b1120] border border-[#d4af37]/50 text-[#fde68a] text-xs font-bold tabular-nums"
                       >
-                        ▶ {line}
+                        <ChevronRight className="w-3 h-3" />
+                        {line}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {activeNotification?.kind === 'YOUR_TURN' && (
+        <div
+          key={activeNotification.id}
+          role="button"
+          tabIndex={0}
+          onClick={dismissNotification}
+          className="fixed inset-x-0 bottom-24 sm:bottom-28 z-60 flex justify-center px-3 cursor-pointer"
+        >
+          <div className="dq-window-gold animate-pop-bounce relative max-w-xl w-full rounded-2xl py-3 px-6 flex items-center justify-center gap-4 shadow-2xl">
+            <CharPortrait
+              characterId={activeNotification.characterId}
+              jobId={activeNotification.jobId}
+              playerColor={activeNotification.playerColor}
+              size="md"
+              animated
+              className="border-[#d4af37] shadow-lg"
+            />
+            <div className="text-left">
+              <div className="flex items-center gap-1 text-xs font-bold tracking-widest text-[#fde68a]">
+                <ChevronRight className="w-4 h-4" />
+                <span>YOUR TURN</span>
+              </div>
+              <div className="font-dq font-black text-2xl sm:text-3xl text-[#fde68a] itadaki-num-shadow">
+                {activeNotification.playerName}
+                <span className="ml-2 text-base sm:text-lg text-white tabular-nums">
+                  Lv.{activeNotification.level}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeNotification?.kind === 'TOAST' && (() => {
+        const toastEv = activeNotification.event;
+        const toastActor = toastEv.actorId
+          ? gameState.players.find((p) => p.id === toastEv.actorId)
+          : null;
+        return (
+          <div
+            key={activeNotification.id}
+            className="fixed inset-x-0 top-14 sm:top-16 z-60 pointer-events-none flex justify-center px-3"
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={dismissNotification}
+              style={toastEv.accentColor ? { borderColor: toastEv.accentColor } : undefined}
+              className="pointer-events-auto dq-window animate-pop-bounce rounded-2xl px-4 py-2 max-w-md w-full shadow-2xl flex items-center gap-3 cursor-pointer"
+            >
+              {toastActor && (
+                <CharPortrait
+                  characterId={toastActor.characterId}
+                  jobId={toastActor.jobId}
+                  playerColor={toastActor.color}
+                  size="xs"
+                  className="rounded-lg border border-[#d4af37] shrink-0"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="font-dq text-sm font-black text-[#fde68a] truncate">
+                  {toastEv.title}
+                </div>
+                <div className="text-xs text-slate-100 truncate">{toastEv.detail}</div>
+                {toastEv.impactLines && toastEv.impactLines.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {toastEv.impactLines.map((line, i) => (
+                      <span
+                        key={i}
+                        className="px-1.5 py-0.5 rounded bg-[#131c31] border border-[#d4af37]/50 text-[#fde68a] text-[11px] font-bold tabular-nums"
+                      >
+                        {line}
                       </span>
                     ))}
                   </div>

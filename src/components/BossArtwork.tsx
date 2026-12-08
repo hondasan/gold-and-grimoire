@@ -109,8 +109,8 @@ export const BossArtwork: React.FC<BossArtworkProps> = ({
         size={sz.px}
         className="drop-shadow-[0_4px_6px_rgba(0,0,0,0.85)]"
       />
-      <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/80 border border-amber-300/70 text-[8px] font-dq font-black text-amber-300 leading-tight shadow">
-        👑BOSS
+      <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/85 border border-amber-300/70 text-[11px] font-dq font-black text-amber-300 leading-none shadow">
+        BOSS
       </span>
     </div>
   );

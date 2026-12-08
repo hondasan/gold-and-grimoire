@@ -13,7 +13,7 @@ interface SearchFrame {
 
 export function getCheckpointToll(tile: TileState): number {
   const base = tile.shopValue ?? tile.basePrice ?? 260;
-  return Math.max(40, Math.floor(base * 0.35));
+  return Math.min(120, Math.max(30, Math.floor(base * 0.25)));
 }
 
 export function getValidNextTiles(

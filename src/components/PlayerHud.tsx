@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Crown,
+  Heart,
+  Skull,
+  Swords,
+} from 'lucide-react';
 import { JOBS } from '../data/jobs';
 import { calculatePlayerAssetBreakdown } from '../engine/economy';
 import { calculateCombatPower, getEffectiveStats, getPowerRank } from '../engine/rpg';
@@ -28,8 +36,6 @@ const MARK_BADGES: { mark: SuitMark; symbol: string; color: string }[] = [
   { mark: 'CLUB', symbol: '♣', color: 'text-emerald-400' },
 ];
 
-const RANK_SHORT = ['🥇1位', '🥈2位', '🥉3位', '4位'];
-
 export const PlayerHud: React.FC<PlayerHudProps> = ({
   state,
   myPlayerId,
@@ -54,155 +60,99 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
 
   return (
     <>
-      {/* スマホ縦画面専用：上部2段・大きな文字で読めるHUD */}
-      <div className="sm:hidden bg-[#070b14] border-b-2 border-amber-400/70 px-1.5 py-1 space-y-1 shrink-0">
-        {/* 上段：主役（自分）の特大ステータスバー ＋ 展開ボタン */}
+      {/* スマホ縦画面専用：固定高さ h-[52px] コンパクトバー（全員展開はオーバーレイ） */}
+      <div className="sm:hidden relative h-[52px] shrink-0 bg-[#0b1120] border-b border-[#d4af37]/60 px-2 flex items-center gap-1.5 z-20">
         {myPlayer && (() => {
           const myWorth = netWorths[myPlayer.id] ?? 0;
-          const myRank = sortedIds.indexOf(myPlayer.id);
+          const myRank = sortedIds.indexOf(myPlayer.id) + 1;
           const myRankInfo = getPowerRank(myPower);
           const isMyCur = myPlayer.id === currentPlayer?.id;
           return (
-            <div className="flex items-center gap-1">
+            <>
               <button
                 type="button"
                 onClick={() => onInspectPlayer(myPlayer.id)}
-                className={`flex-1 rounded-lg overflow-hidden border-2 text-left transition ${
-                  isMyCur ? 'border-amber-300 ring-1 ring-amber-300' : 'border-amber-500/60'
+                className={`flex-1 h-[40px] rounded-lg overflow-hidden border flex items-center justify-between px-2 gap-2 text-left bg-[#131c31] ${
+                  isMyCur ? 'border-[#d4af37] ring-1 ring-[#d4af37]/70' : 'border-slate-700'
                 }`}
               >
-                <div className="bg-[#1a120b] px-1.5 py-0.5 flex items-center justify-between gap-1 text-[11px]">
-                  <div className="flex items-center gap-1 min-w-0">
-                    {isMyCur && <span className="text-amber-300 font-black">▶</span>}
-                    {!myPlayer.isEliminated && (myPlayer.downTurns > 0 || myPlayer.stats.hp <= 0) && (
-                      <span className="text-rose-300 font-black" title="棺桶">⚰</span>
-                    )}
-                    <span className="font-dq font-black text-white truncate">
-                      {myPlayer.name}
-                    </span>
-                    <span className="font-dq px-1.5 rounded bg-amber-400/25 border border-amber-300/70 text-amber-200 font-black tabular-nums">
-                      Lv{myPlayer.level}
-                    </span>
-                    <span className={`font-dq px-1.5 py-0.2 rounded text-[11px] font-black tabular-nums shadow-sm ${myRankInfo.badgeClass}`}>
-                      ⚔{myPower}[{myRankInfo.rank}]
-                    </span>
-                    {myPlayer.darkLordTurns > 0 && (
-                      <span className="font-dq px-1 rounded bg-purple-700 text-white text-[9px] font-black">
-                        😈魔王
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {MARK_BADGES.map((mb) => (
-                      <span
-                        key={mb.mark}
-                        className={`text-[10px] ${
-                          myPlayer.marks.includes(mb.mark) ? mb.color : 'text-slate-700'
-                        }`}
-                      >
-                        {mb.symbol}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div
-                  style={{ backgroundColor: myPlayer.color }}
-                  className="px-2 py-0.5 flex items-baseline justify-between font-dq font-black text-white itadaki-num-shadow"
-                >
-                  <span className="text-xs">
-                    {RANK_SHORT[myRank] ?? '4位'} / 現金{' '}
-                    <span className="text-[15px]">{myPlayer.cash.toLocaleString()}</span>G
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/80"
+                    style={{ backgroundColor: myPlayer.color }}
+                  />
+                  <span className="text-xs font-bold text-white truncate max-w-[74px]">
+                    {myPlayer.name}
                   </span>
-                  <span className="text-[15px] text-amber-200">
-                    総 {myWorth.toLocaleString()}G
+                  <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-[#d4af37]/50 text-[#fde68a] text-[11px] font-bold tabular-nums shrink-0">
+                    Lv{myPlayer.level}
+                  </span>
+                  <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums shrink-0 ${myRankInfo.badgeClass}`}>
+                    {myRank}位
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-2 shrink-0 tabular-nums">
+                  <span className="font-dq text-sm font-black text-white min-w-[54px] text-right">
+                    {myPlayer.cash.toLocaleString()}G
+                  </span>
+                  <span className="font-dq text-sm font-black text-[#fde68a] min-w-[60px] text-right">
+                    総{myWorth.toLocaleString()}
                   </span>
                 </div>
               </button>
               <button
                 type="button"
                 onClick={() => setMobileExpanded((v) => !v)}
-                className="shrink-0 px-2 py-3 rounded-lg bg-[#1a120b] border-2 border-amber-400/70 text-amber-300 text-xs font-black"
-                title="全員の詳細切替"
+                className="shrink-0 h-[40px] px-2.5 rounded-lg bg-[#131c31] border border-[#d4af37]/60 text-[#fde68a] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                title="全員のステータスを表示"
               >
+                <span>全員</span>
                 {mobileExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
-            </div>
+            </>
           );
         })()}
 
-        {/* 2段目：他プレイヤー（折りたたみ時3列大文字、展開時4人詳細） */}
-        {!mobileExpanded ? (
-          <div className="grid grid-cols-3 gap-1">
-            {state.players
-              .filter((p) => p.id !== myPlayer?.id)
-              .map((p) => {
-                const worth = netWorths[p.id] ?? 0;
-                const power = calculateCombatPower(p);
-                const isCur = p.id === currentPlayer?.id;
-                const eff = getEffectiveStats(p);
-                return (
-                  <button
-                    key={`m3_${p.id}`}
-                    type="button"
-                    onClick={() => onInspectPlayer(p.id)}
-                    className={`rounded-md overflow-hidden border text-left ${
-                      p.isEliminated
-                        ? 'opacity-40 border-slate-700'
-                        : isCur
-                          ? 'border-amber-300 ring-1 ring-amber-300'
-                          : 'border-white/40'
-                    }`}
-                  >
-                    <div className="bg-[#1a120b] px-1 py-0.5 flex items-center justify-between text-[10px] font-dq text-white">
-                      <span className="truncate">
-                        {isCur ? '▶' : ''}
-                        {p.darkLordTurns > 0 ? '😈' : ''}
-                        {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? '⚰' : ''}
-                        {p.name.replace('(CPU)', '').slice(0, 3)}
-                      </span>
-                      <span className="text-amber-300 font-black tabular-nums shrink-0">
-                        Lv{p.level} ⚔{power} ♥{eff.hp}
-                      </span>
-                    </div>
-                    <div
-                      style={{ backgroundColor: p.color }}
-                      className="px-1 py-0.5 flex items-center justify-between font-dq font-black text-white itadaki-num-shadow text-[12px]"
-                    >
-                      <span>{p.cash.toLocaleString()}</span>
-                      <span className="text-amber-200">{worth.toLocaleString()}</span>
-                    </div>
-                  </button>
-                );
-              })}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-1">
+        {/* スマホ展開時：盤面上オーバーレイ（盤面高さを一切変えない） */}
+        {mobileExpanded && (
+          <div className="absolute top-full left-1.5 right-1.5 mt-1 z-30 dq-window-gold rounded-xl p-2 grid grid-cols-2 gap-1.5 shadow-2xl">
             {state.players.map((p) => {
               const worth = netWorths[p.id] ?? 0;
               const power = calculateCombatPower(p);
-              const { rank: pRank, badgeClass } = getPowerRank(power);
+              const eff = getEffectiveStats(p);
+              const rankNum = sortedIds.indexOf(p.id) + 1;
               const isCur = p.id === currentPlayer?.id;
               return (
                 <button
                   key={`mexp_${p.id}`}
                   type="button"
-                  onClick={() => onInspectPlayer(p.id)}
-                  className={`rounded-lg overflow-hidden border-2 text-left ${
-                    isCur ? 'border-amber-300' : 'border-white/50'
-                  }`}
+                  onClick={() => {
+                    onInspectPlayer(p.id);
+                    setMobileExpanded(false);
+                  }}
+                  className={`rounded-lg overflow-hidden border text-left bg-[#131c31] p-1.5 space-y-1 ${
+                    p.isEliminated ? 'opacity-45' : ''
+                  } ${isCur ? 'border-[#d4af37]' : 'border-slate-700'}`}
                 >
-                  <div className="bg-[#1a120b] px-1.5 py-0.5 flex items-center justify-between text-[10px] font-dq text-white">
-                    <span className="truncate">{p.name}</span>
-                    <span className={`px-1 rounded ${badgeClass}`}>
-                      Lv{p.level} ⚔{power}[{pRank}]
+                  <div className="flex items-center justify-between gap-1 text-xs font-bold text-white">
+                    <span className="flex items-center gap-1 truncate">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: p.color }}
+                      />
+                      <span className="truncate">{p.name}</span>
+                    </span>
+                    <span className="text-[11px] text-[#fde68a] tabular-nums shrink-0">
+                      {rankNum}位
                     </span>
                   </div>
-                  <div
-                    style={{ backgroundColor: p.color }}
-                    className="px-1.5 py-0.5 flex items-baseline justify-between font-dq font-black text-white itadaki-num-shadow text-[13px]"
-                  >
-                    <span>G:{p.cash.toLocaleString()}</span>
-                    <span className="text-amber-200">総:{worth.toLocaleString()}</span>
+                  <div className="flex items-baseline justify-between font-dq text-sm font-black tabular-nums">
+                    <span className="text-white">{p.cash.toLocaleString()}G</span>
+                    <span className="text-[#fde68a]">{worth.toLocaleString()}G</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-300 tabular-nums">
+                    <span>Lv{p.level} / 戦{power}</span>
+                    <span className="text-emerald-300">HP {eff.hp}/{eff.maxHp}</span>
                   </div>
                 </button>
               );
@@ -211,8 +161,8 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
         )}
       </div>
 
-      {/* PC・タブレット：画面右下フローティング「いたスト風 4人ゴールドリボンHUD」 */}
-      <div className="hidden sm:flex flex-col gap-1.5 absolute bottom-3 right-3 z-25 w-[310px] lg:w-[348px] pointer-events-auto">
+      {/* PC・タブレット：幅272px スリム3層ゴールドHUD（z-20） */}
+      <div className="hidden sm:flex flex-col gap-1.5 absolute bottom-3 right-3 z-20 w-[272px] pointer-events-auto">
         {state.players.map((p) => {
           const isCurrent = p.id === currentPlayer?.id;
           const isMe = p.id === myPlayerId;
@@ -220,55 +170,64 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
           const rankIdx = sortedIds.indexOf(p.id);
           const power = calculateCombatPower(p);
           const eff = getEffectiveStats(p);
+          const hpRatio = Math.max(0, Math.min(100, Math.round((eff.hp / Math.max(1, eff.maxHp)) * 100)));
           const { rank: pRank, badgeClass } = getPowerRank(power);
           const activeImpacts = playerImpacts.filter((imp) => imp.playerId === p.id);
+          const isDown = !p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0);
 
           return (
             <div key={p.id} className="relative flex items-center">
-              {/* プレイヤー別イベント影響フローティングバッジ */}
+              {/* プレイヤー別イベント影響バッジ（穏やかな表示） */}
               {activeImpacts.length > 0 && (
-                <div className="absolute -top-4 right-1 z-40 flex items-center gap-1 pointer-events-none">
+                <div className="absolute -top-3.5 right-1 z-30 flex items-center gap-1 pointer-events-none">
                   {activeImpacts.slice(-2).map((imp) => (
                     <span
                       key={imp.id}
                       style={{ borderColor: imp.color, color: imp.color }}
-                      className="font-dq px-2 py-0.5 rounded-full bg-slate-950/95 border-2 text-[11px] font-black whitespace-nowrap shadow-xl animate-bounce"
+                      className="px-2 py-0.5 rounded-full bg-[#0b1120] border text-[11px] font-bold whitespace-nowrap shadow-lg tabular-nums"
                     >
                       {imp.text}
                     </span>
                   ))}
                 </div>
               )}
-              {/* 手番を示す輝くゴールド矢印 */}
-              {isCurrent && (
-                <div className="font-dq absolute -left-7 z-30 text-2xl font-black text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.95)] animate-pulse select-none">
-                  ➤
-                </div>
-              )}
 
               <button
                 type="button"
                 onClick={() => onInspectPlayer(p.id)}
-                className={`w-full text-left transition transform hover:-translate-x-1 ${
+                className={`w-full text-left transition-transform duration-150 ease-out hover:-translate-x-1 cursor-pointer ${
                   p.isEliminated ? 'opacity-45 grayscale' : ''
                 }`}
               >
                 <div
-                  className={`rounded-r-lg rounded-tl-md overflow-hidden border-2 shadow-[0_6px_16px_rgba(0,0,0,0.75)] ${
+                  className={`rounded-xl overflow-hidden border-2 bg-[#0b1120] shadow-[0_6px_18px_rgba(0,0,0,0.72)] ${
                     isCurrent
-                      ? 'border-amber-300 ring-2 ring-amber-400/70 shadow-[0_0_18px_rgba(251,191,36,0.65)]'
-                      : 'border-amber-500/70 hover:border-amber-300'
+                      ? 'border-[#d4af37] ring-2 ring-amber-400/50'
+                      : 'border-[#d4af37]/45 hover:border-[#d4af37]'
                   }`}
                 >
-                  {/* 上段：顔アイコン ＋ 名前 ＋ Lv・強さ ＋ 4マーク */}
-                  <div className="bg-gradient-to-r from-[#241911] via-[#362516] to-[#1a120b] px-2 py-0.5 flex items-center justify-between gap-1.5 border-b border-amber-400/50">
+                  {/* 1層目：順位・顔・名前・4マーク・手番 */}
+                  <div className="bg-[#131c31] px-2 py-1 flex items-center justify-between gap-1.5 border-b border-[#d4af37]/30">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) ? (
+                      {isCurrent && (
+                        <ChevronRight className="w-4 h-4 text-amber-300 shrink-0 -ml-0.5" />
+                      )}
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold shrink-0 tabular-nums ${
+                          rankIdx === 0
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-slate-800 text-slate-200'
+                        }`}
+                      >
+                        {rankIdx === 0 && <Crown className="w-3 h-3" />}
+                        {rankIdx + 1}位
+                      </span>
+                      {isDown ? (
                         <div
-                          className="w-6 h-6 rounded border border-rose-400/90 bg-slate-950 flex items-center justify-center shrink-0"
-                          title="棺桶（1ターン休み）"
+                          className="w-6 h-6 rounded border border-rose-400/80 bg-slate-950 flex items-center justify-center shrink-0"
+                          title="棺桶（休み）"
                         >
-                          <CoffinPixelSprite size={20} ribbonColor={p.color} floatingSoul={false} />
+                          <CoffinPixelSprite size={18} ribbonColor={p.color} floatingSoul={false} />
                         </div>
                       ) : (
                         <CharPortrait
@@ -277,43 +236,29 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                           playerColor={p.color}
                           isDarkLord={p.darkLordTurns > 0}
                           size="xs"
-                          className="!w-6 !h-6 rounded border border-amber-300/80"
+                          className="!w-6 !h-6 rounded border border-[#d4af37]/70 shrink-0"
                         />
                       )}
-                      <span className="font-dq font-black text-xs text-white truncate">
+                      <span className="text-xs font-bold text-white truncate">
                         {p.name}
                       </span>
-                      {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) && (
-                        <span className="font-dq px-1 rounded bg-rose-700 border border-rose-300 text-white text-[9px] font-black shrink-0">
-                          ⚰休み
-                        </span>
-                      )}
                       {isMe && (
-                        <span className="font-dq px-1 rounded bg-amber-400 text-slate-950 text-[9px] font-black shrink-0">
+                        <span className="px-1 rounded bg-amber-400 text-slate-950 text-[11px] font-black shrink-0">
                           YOU
                         </span>
                       )}
                       {p.darkLordTurns > 0 && (
-                        <span className="font-dq px-1 rounded bg-purple-700 border border-fuchsia-300 text-white text-[9px] font-black shrink-0">
-                          😈魔王
+                        <span title="魔王降臨中" className="shrink-0">
+                          <Skull className="w-3.5 h-3.5 text-fuchsia-300" />
                         </span>
                       )}
-                      <span className="font-dq px-1.5 py-0.2 rounded bg-slate-900/95 border border-amber-300/70 text-amber-200 text-[11px] font-black tabular-nums shrink-0">
-                        {JOBS[p.jobId].name.slice(0, 3)} Lv{p.level}
-                      </span>
-                      <span className={`font-dq px-1.5 py-0.2 rounded text-[11px] font-black tabular-nums shadow-sm shrink-0 ${badgeClass}`}>
-                        ⚔{power}[{pRank}]
-                      </span>
-                      <span className="font-dq px-1.5 rounded bg-emerald-950/90 border border-emerald-400/50 text-emerald-300 text-[11px] font-black tabular-nums shrink-0">
-                        ♥{eff.hp}/{eff.maxHp}
-                      </span>
                     </div>
 
-                    <div className="flex items-center gap-0.5 shrink-0 bg-slate-950/75 px-1 py-0.5 rounded border border-amber-500/40">
+                    <div className="flex items-center gap-0.5 shrink-0 bg-slate-950/80 px-1.5 py-0.5 rounded border border-[#d4af37]/35">
                       {MARK_BADGES.map((mb) => (
                         <span
                           key={mb.mark}
-                          className={`text-[11px] leading-none ${
+                          className={`text-xs leading-none ${
                             p.marks.includes(mb.mark) ? mb.color + ' font-black' : 'text-slate-700'
                           }`}
                         >
@@ -323,23 +268,51 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                     </div>
                   </div>
 
-                  {/* 下段：カラーリボン帯の上に特大の「現金」と「総資産」 */}
+                  {/* 2層目：現金・総資産（大文字） */}
                   <div
-                    style={{ backgroundColor: p.color }}
-                    className="ribbon-card-clip px-3 py-0.5 flex items-baseline justify-between font-dq font-black text-white itadaki-num-shadow"
+                    style={{ backgroundColor: `${p.color}dd` }}
+                    className="px-2.5 py-1 flex items-baseline justify-between font-dq font-black text-white itadaki-num-shadow tabular-nums"
                   >
-                    <div className="flex items-baseline gap-1.5">
-                      <span className="text-[10px] px-1 rounded bg-black/35 text-amber-200">
-                        {RANK_SHORT[rankIdx] ?? '4位'}
-                      </span>
-                      <span className="text-[17px] lg:text-[18px] tracking-tight">
+                    <div className="flex items-baseline gap-1 min-w-[96px]">
+                      <span className="font-sans text-[11px] text-white/90 font-bold">現金</span>
+                      <span className="text-base tracking-tight">
                         {p.cash.toLocaleString()}
                       </span>
                     </div>
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-[10px] text-white/90">総</span>
-                      <span className="text-[17px] lg:text-[18px] text-amber-200 tracking-tight">
+                    <div className="flex items-baseline gap-1 min-w-[104px] justify-end">
+                      <span className="font-sans text-[11px] text-amber-100 font-bold">総資産</span>
+                      <span className="text-base text-[#fde68a] tracking-tight">
                         {worth.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 3層目：職Lv・戦闘力ランク・HPプログレスバー */}
+                  <div className="bg-[#0b1120] px-2 py-1 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-slate-200 font-bold truncate max-w-[96px]">
+                        {JOBS[p.jobId].name} Lv<span className="tabular-nums">{p.level}</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums shrink-0 ${badgeClass}`}
+                      >
+                        <Swords className="w-3 h-3" />
+                        {power}[{pRank}]
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0 w-[84px]">
+                      <Heart className="w-3 h-3 text-emerald-400 shrink-0" />
+                      <div className="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                        <div
+                          className={`h-full transition-[width] duration-200 ${
+                            hpRatio <= 30 ? 'bg-rose-500' : 'bg-emerald-400'
+                          }`}
+                          style={{ width: `${hpRatio}%` }}
+                        />
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-300 tabular-nums min-w-[24px] text-right">
+                        {eff.hp}
                       </span>
                     </div>
                   </div>

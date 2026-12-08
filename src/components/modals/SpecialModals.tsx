@@ -1,5 +1,16 @@
 import React, { useState } from 'react';
-import { Crown, Flame, Gavel, Gift, Handshake, Sparkles } from 'lucide-react';
+import {
+  Coins,
+  Crown,
+  Flame,
+  Gavel,
+  Gift,
+  Handshake,
+  Skull,
+  Sparkles,
+  Trophy,
+  Zap,
+} from 'lucide-react';
 import { getEquipmentSpecialBadge, getItemRarity, ITEM_BY_ID } from '../../data/items';
 import { JOBS } from '../../data/jobs';
 import { calculatePlayerAssetBreakdown } from '../../engine/economy';
@@ -78,8 +89,8 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     };
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window rounded-2xl max-w-xl w-full p-5 space-y-3 max-h-[88vh] overflow-y-auto">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-xl w-full p-5 space-y-3 max-h-[88vh] overflow-y-auto bg-[var(--bg-surface)]">
           <div className="flex items-center justify-between border-b border-slate-800 pb-2">
             <h2 className="font-black text-lg text-amber-300 flex items-center gap-1.5">
               <Handshake className="w-5 h-5 text-sky-400" />
@@ -201,10 +212,11 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     if (!canRespond && fromP.isCpu && toP.isCpu) return null;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window rounded-2xl max-w-md w-full p-5 space-y-4">
-          <h2 className="font-dq font-black text-lg text-center text-amber-300">
-            🤝 {fromP.name} から {toP.name} への交渉
+      <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-4 bg-[var(--bg-surface)]">
+          <h2 className="font-dq font-black text-lg text-center text-[var(--text-gold)] inline-flex items-center justify-center gap-2 w-full">
+            <Handshake className="w-5 h-5 text-sky-400" />
+            <span>{fromP.name} から {toP.name} への交渉</span>
           </h2>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-400/50">
@@ -260,33 +272,39 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     if (!canAct && target.isCpu) return null;
     const tribute = Math.max(0, Math.floor(target.cash * 0.3));
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window rounded-2xl max-w-lg w-full p-6 border-purple-400 space-y-4">
+      <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-lg w-full p-6 border-purple-400 space-y-4 bg-[var(--bg-surface)]">
           <div className="text-center space-y-1">
-            <Flame className="w-10 h-10 text-purple-400 mx-auto animate-pulse" />
-            <h2 className="font-dq font-black text-xl text-amber-300">魔王の契約 — 禁断の逆転取引</h2>
+            <Flame className="w-10 h-10 text-purple-400 mx-auto" />
+            <h2 className="font-dq font-black text-xl text-[var(--text-gold)]">魔王の契約 — 禁断の逆転取引</h2>
             <p className="text-xs text-purple-100">
-              {target.name} の前に悪魔の契約書が現れた！（1ゲーム1回限り）
+              {target.name} の前に悪魔の契約書が現れた（1ゲーム1回限り）
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            <div className="p-3 rounded-2xl bg-emerald-950/50 border border-emerald-400/50 space-y-1">
-              <div className="font-black text-emerald-300">⚡ 得られる力（メリット）</div>
+            <div className="p-3.5 rounded-xl bg-emerald-950/50 border border-emerald-400/50 space-y-1.5">
+              <div className="font-bold text-emerald-300 inline-flex items-center gap-1.5">
+                <Zap className="w-4 h-4" />
+                得られる力（メリット）
+              </div>
               <ul className="space-y-0.5 text-slate-200 list-disc list-inside">
-                <li>3ターンの間「魔王」化</li>
-                <li>全ステータス <strong className="text-amber-300">1.35倍</strong></li>
+                <li>3ターン以上「魔王」化</li>
+                <li>全ステータス <strong className="text-amber-300">1.7倍</strong>・毎ターンHP12%回復</li>
                 <li>サイコロ <strong className="text-amber-300">2個</strong> 振り放題</li>
-                <li>魔王奥義（<strong>契約中1回限定</strong>）解放</li>
+                <li>魔王奥義（<strong>2回限定</strong>）解放（魔物強襲は所有維持・価値-25%・呪い・魔物駐留）</li>
               </ul>
             </div>
-            <div className="p-3 rounded-2xl bg-rose-950/60 border border-rose-400/60 space-y-1">
-              <div className="font-black text-rose-300">💀 悪魔の代償（リスク）</div>
+            <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-400/60 space-y-1.5">
+              <div className="font-bold text-rose-300 inline-flex items-center gap-1.5">
+                <Skull className="w-4 h-4" />
+                悪魔の代償（リスク）
+              </div>
               <ul className="space-y-0.5 text-rose-100 list-disc list-inside">
-                <li>供物として所持金30% (<strong>-{tribute}G</strong>) 没収</li>
-                <li>期間中 <strong>サラリー＆店収入半減</strong></li>
+                <li>供物として所持金30% (<strong className="tabular-nums">-{tribute.toLocaleString()}G</strong>) 没収</li>
+                <li>期間中 <strong>サラリー＆店収入 0.75倍</strong></li>
                 <li>PvP敗北で解除＆懸賞金奪取</li>
-                <li>3ターン終了後に <strong>HP半減＆移動制限</strong></li>
+                <li>契約解除後に <strong>HP半減＆移動制限</strong></li>
               </ul>
             </div>
           </div>
@@ -340,24 +358,26 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
         ? previewEquipmentPurchase(opener, item.id)
         : null;
 
-    let statBadge = '💰 財宝';
-    if (tr.secretJobId) statBadge = '✨ 激レア転職の書（さとり）';
-    if (item?.kind === 'WEAPON') statBadge = `🗡 武器 / AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
-    if (item?.kind === 'ARMOR') statBadge = `🛡 防具 / DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
-    if (item?.kind === 'ATTACK_SPELL') statBadge = `🔥 攻撃魔法 / 威力${item.power}`;
-    if (item?.kind === 'DEFENSE_SPELL') statBadge = `🔮 防御魔法 / 軽減${Math.round(item.reductionRatio * 100)}%`;
-    if (item?.kind === 'FIELD_SPELL') statBadge = '✨ フィールド魔法';
-    if (item?.kind === 'FIELD_ITEM') statBadge = '🎒 アイテム';
+    let statBadge = '財宝';
+    if (tr.secretJobId) statBadge = '激レア転職の書（さとり）';
+    if (item?.kind === 'WEAPON') statBadge = `武器 / AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
+    if (item?.kind === 'ARMOR') statBadge = `防具 / DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
+    if (item?.kind === 'ATTACK_SPELL') statBadge = `攻撃魔法 / 威力${item.power}`;
+    if (item?.kind === 'DEFENSE_SPELL') statBadge = `防御魔法 / 軽減${Math.round(item.reductionRatio * 100)}%`;
+    if (item?.kind === 'FIELD_SPELL') statBadge = 'フィールド魔法';
+    if (item?.kind === 'FIELD_ITEM') statBadge = 'アイテム';
+
+    const secretNeedsLv5 = Boolean(tr.secretJobId && opener.level < 5);
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-md w-full p-6 text-center space-y-4">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-300 text-xs font-black">
-            <Gift className="w-4 h-4" /> TREASURE CHEST!
+      <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-6 text-center space-y-4 bg-[var(--bg-surface)]">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300 text-amber-300 text-xs font-bold">
+            <Gift className="w-4 h-4" /> TREASURE CHEST
           </div>
           {tr.secretJobId ? (
             <div className="flex flex-col items-center gap-1.5">
-              <div className="rounded-2xl bg-slate-950/90 border-2 border-amber-300 p-2 shadow-[0_0_20px_rgba(251,191,36,0.65)]">
+              <div className="rounded-2xl bg-[var(--bg-elevated)] border-2 border-[var(--border-gold)] p-2 shadow-[0_0_20px_rgba(251,191,36,0.5)]">
                 <CharacterPixelSprite
                   characterId={opener.characterId}
                   jobId={tr.secretJobId}
@@ -366,24 +386,29 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                   size={64}
                 />
               </div>
-              <span className="font-dq text-xs font-black text-amber-300">
-                隠し職業「{JOBS[tr.secretJobId].name}」へ覚醒転職！
+              <span className="font-dq text-xs font-black text-[var(--text-gold)]">
+                {secretNeedsLv5
+                  ? `隠し職業「${JOBS[tr.secretJobId].name}」を解放（Lv5以上で転職可）`
+                  : `隠し職業「${JOBS[tr.secretJobId].name}」へ覚醒転職`}
               </span>
             </div>
           ) : (
-            <div className="text-4xl animate-bounce">🎁</div>
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-amber-400/15 border border-amber-400/50 flex items-center justify-center">
+              <Gift className="w-8 h-8 text-amber-300" />
+            </div>
           )}
           <div>
             <div className="text-[11px] font-bold text-sky-300 flex items-center justify-center gap-1.5 flex-wrap">
               {rarity && (
-                <span className={`px-1.5 py-0.2 rounded text-[10px] font-black ${rarity.badgeClass}`}>
+                <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${rarity.badgeClass}`}>
                   {rarity.label}
                 </span>
               )}
               <span>{statBadge}</span>
               {spBadge && (
-                <span className="px-1.5 py-0.2 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 font-black">
-                  ★{spBadge}
+                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 font-bold inline-flex items-center gap-0.5">
+                  <Sparkles className="w-3 h-3" />
+                  {spBadge}
                 </span>
               )}
             </div>
@@ -392,18 +417,18 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
           </div>
 
           {equipCompare && (
-            <div className="p-3 rounded-2xl bg-slate-950/75 border border-slate-700 text-left text-xs space-y-1">
-              <div className="flex items-center justify-between">
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-slate-700 text-left text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-400">
                   現在: <strong className="text-white">{equipCompare.currentEquippedName ?? 'なし'}</strong>
                 </span>
                 {equipCompare.isAlreadyEquipped ? (
-                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 font-black text-[10px]">
+                  <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 font-bold text-[11px]">
                     同一装備中
                   </span>
                 ) : (
                   <span
-                    className={`px-2 py-0.5 rounded-full font-black text-[10px] ${
+                    className={`px-2 py-0.5 rounded-full font-bold text-[11px] tabular-nums ${
                       equipCompare.powerDelta > 0
                         ? 'bg-emerald-500/20 text-emerald-300'
                         : equipCompare.powerDelta < 0
@@ -413,13 +438,13 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                   >
                     {equipCompare.spellDeltaText
                       ? equipCompare.spellDeltaText
-                      : `⚔戦闘力 ${equipCompare.powerDelta >= 0 ? `+${equipCompare.powerDelta}▲` : `${equipCompare.powerDelta}▼`}`}
+                      : `戦闘力 ${equipCompare.powerDelta >= 0 ? `+${equipCompare.powerDelta}` : equipCompare.powerDelta}`}
                   </span>
                 )}
               </div>
               {equipCompare.tradeInRefund > 0 && !equipCompare.isAlreadyEquipped && (
-                <div className="text-[11px] text-emerald-300 font-bold">
-                  ※ 装備すると今の装備が +{equipCompare.tradeInRefund}G で下取りされます
+                <div className="text-[11px] text-emerald-300 font-bold tabular-nums">
+                  装備すると今の装備が +{equipCompare.tradeInRefund.toLocaleString()}G で下取りされます
                 </div>
               )}
             </div>
@@ -435,9 +460,9 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
               onClick={() =>
                 onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'EQUIP_OR_KEEP' })
               }
-              className="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg"
+              className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg tabular-nums min-h-[48px]"
             >
-              受け取る（+{tr.goldAmount}G）
+              受け取る（+{tr.goldAmount.toLocaleString()}G）
             </button>
           ) : (
             <div className="grid grid-cols-2 gap-2">
@@ -446,15 +471,17 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                 onClick={() =>
                   onDispatch({ type: 'RESOLVE_TREASURE', playerId: opener.id, mode: 'EQUIP_OR_KEEP' })
                 }
-                className="py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white font-black text-xs shadow-lg"
+                className="py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white font-black text-xs shadow-lg min-h-[48px]"
               >
                 {tr.secretJobId
-                  ? '✨ さとりを使って転職！'
+                  ? secretNeedsLv5
+                    ? 'さとりを受け取り解放'
+                    : 'さとりを使って転職'
                   : equipCompare
                     ? equipCompare.tradeInRefund > 0
-                      ? `装備！(下取+${equipCompare.tradeInRefund}G)`
-                      : '装備する！'
-                    : '手に入れる！'}
+                      ? `装備 (下取+${equipCompare.tradeInRefund.toLocaleString()}G)`
+                      : '装備する'
+                    : '手に入れる'}
               </button>
               <button
                 type="button"
@@ -477,8 +504,8 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     if (!isMyTurn && current.isCpu) return null;
     const card = state.pendingChanceCard;
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-md w-full p-6 text-center space-y-4">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-6 text-center space-y-4 bg-[var(--bg-surface)]">
           <div className="font-dq inline-flex items-center gap-1 px-3 py-1 rounded bg-amber-400/20 border border-amber-400/60 text-amber-300 text-xs font-black">
             <Sparkles className="w-4 h-4" /> CHANCE CARD
           </div>
@@ -541,11 +568,12 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const cannotConfirmBankrupt = short > 0 && hasAnySellableAsset;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window rounded-2xl border-rose-400 max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
-          <div className="flex items-center justify-between border-b border-white/25 pb-2">
-            <h2 className="font-dq font-black text-lg text-rose-300">
-              💸 しきんぶそく！ しさんの せいさん
+      <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-3">
+        <div className="dq-window rounded-2xl border-rose-400 max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto bg-[var(--bg-surface)]">
+          <div className="flex items-center justify-between border-b border-white/20 pb-2">
+            <h2 className="font-dq font-black text-lg text-rose-300 inline-flex items-center gap-2">
+              <Coins className="w-5 h-5 text-rose-300" />
+              資金不足・資産の清算
             </h2>
             <span className="font-dq text-xs px-2 py-0.5 rounded bg-slate-900 border border-white/40 text-amber-200">
               {payer.name}
@@ -866,8 +894,8 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
     const minNext = auc.highestBidderId ? auc.currentBid + 50 : auc.startingBid;
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-4">
+      <div className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-4 bg-[var(--bg-surface)]">
           <div className="font-dq flex items-center gap-2 text-amber-300 font-black text-base border-b border-white/25 pb-2">
             <Gavel className="w-5 h-5" /> 店舗オークション！
           </div>
@@ -947,8 +975,8 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
       });
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3">
-        <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[92vh] flex flex-col">
+      <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-3">
+        <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[92vh] flex flex-col bg-[var(--bg-surface)]">
           <div className="text-center shrink-0">
             <Crown className="w-11 h-11 text-amber-400 mx-auto" />
             <h2 className="font-dq text-xl sm:text-2xl font-black text-amber-300 mt-1">
@@ -965,13 +993,14 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
             <button
               type="button"
               onClick={() => setResultTab('RANKING')}
-              className={`dq-cmd font-dq py-2 rounded-xl text-xs font-black border-2 transition ${
+              className={`dq-cmd py-2 rounded-xl text-xs font-bold border transition inline-flex items-center justify-center gap-1.5 ${
                 resultTab === 'RANKING'
-                  ? 'bg-amber-400 text-slate-950 border-white shadow'
-                  : 'bg-slate-900 text-slate-200 border-white/30 hover:bg-slate-800'
+                  ? 'bg-amber-400 text-slate-950 border-white shadow font-black'
+                  : 'bg-[var(--bg-elevated)] text-slate-200 border-slate-700 hover:bg-slate-800'
               }`}
             >
-              🏆 最終順位・資産内訳
+              <Trophy className="w-4 h-4" />
+              最終順位・資産内訳
             </button>
             <button
               type="button"
@@ -1013,7 +1042,7 @@ export const SpecialModals: React.FC<SpecialModalsProps> = ({
                         <div className="font-dq font-black text-sm text-white flex items-center gap-1.5 flex-wrap">
                           <span>{r.player.name}</span>
                           <span className="text-amber-300 text-xs">Lv.{r.player.level}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[11px] font-bold">
                             ⚔{battleWins}勝
                           </span>
                         </div>

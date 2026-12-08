@@ -4,12 +4,15 @@ import {
   buyStockShares,
   distributeDividends,
   getChainMultiplier,
+  getInvestActualCost,
+  getMaxShopTotalValue,
   getShopFee,
   getShopPurchaseCost,
   previewInvestImpact,
   recalculateAllAreas,
   sellStockShares,
 } from '../economy';
+import { getCheckpointToll } from '../board';
 import { createInitialGameState, reduceGameState } from '../reducer';
 import { useFieldSpell } from '../rpg';
 import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
@@ -222,5 +225,137 @@ describe('Economy & Stock System', () => {
     state = { ...state, currentPlayerIndex: 3, phase: 'TURN_END' };
     const nextRound = reduceGameState(state, { type: 'END_TURN', playerId: 'p4' });
     expect(nextRound.state.areas.area_dawn.tradeDelta).toBe(3);
+  });
+
+  it('enforces chain & invest cap multipliers, dividend 25% cap, invest discount 50% cap, checkpoint no-double-charge, and salary rubber-banding', () => {
+    let state = makeTestState();
+
+    // 1. 連鎖倍率 (1.0 / 1.4 / 2.0 / 2.8) & 増資上限倍率 (2.0 / 2.8 / 4.0 / 5.2)
+    expect(getChainMultiplier(1)).toBe(1.0);
+    expect(getChainMultiplier(2)).toBe(1.4);
+    expect(getChainMultiplier(3)).toBe(2.0);
+    expect(getChainMultiplier(4)).toBe(2.8);
+
+    const tile = state.tiles.nw1;
+    const baseP = tile.basePrice ?? 250;
+    state.tiles.nw1 = { ...tile, ownerId: 'p1' };
+    expect(getMaxShopTotalValue(state, state.tiles.nw1, 'p1')).toBe(Math.floor(baseP * 2.0));
+    state.tiles.nw_n1 = { ...state.tiles.nw_n1, ownerId: 'p1' };
+    expect(getMaxShopTotalValue(state, state.tiles.nw1, 'p1')).toBe(Math.floor(baseP * 2.8));
+
+    // 2. 配当インフレ防止（少額買い物料50G＋99株保有＋MERCHANT・アクセサリーでも総配当 <= floor(50 * 0.25) = 12G）
+    state.players[0] = {
+      ...state.players[0],
+      cash: 1000,
+      jobId: 'MERCHANT',
+      armorId: 'a_negotiator_coat',
+      stocks: { area_dawn: 99 },
+    };
+    state.players[1] = {
+      ...state.players[1],
+      cash: 1000,
+      stocks: { area_dawn: 99 },
+    };
+    const p0Before = state.players[0].cash;
+    const p1Before = state.players[1].cash;
+    const divRes = distributeDividends(state, 'area_dawn', 50, []);
+    const totalPaid =
+      (divRes.players[0].cash - p0Before) + (divRes.players[1].cash - p1Before);
+    expect(totalPaid).toBeLessThanOrEqual(Math.floor(50 * 0.25));
+
+    // 3. getInvestActualCost: MERCHANT(0.9) * halfPriceInvestReady(0.5) でも50%OFF上限
+    const merchantHalf = {
+      ...state.players[0],
+      jobId: 'MERCHANT' as const,
+      halfPriceInvestReady: true,
+    };
+    expect(getInvestActualCost(200, merchantHalf)).toBe(100);
+    expect(getInvestActualCost(200, { ...merchantHalf, halfPriceInvestReady: false })).toBe(180);
+
+    // 4. 関所(CHECKPOINT): 通過料30..120G & ちょうど停止時は通過料を二重徴収しない
+    const cpTileId = state.tileOrder.find(
+      (id) => state.tiles[id].type === 'SHOP' && state.tiles[id].neighbors.length > 0,
+    )!;
+    state.tiles[cpTileId] = {
+      ...state.tiles[cpTileId],
+      type: 'VACANT',
+      facilityType: 'CHECKPOINT',
+      ownerId: 'p2',
+      shopValue: 2000,
+      basePrice: 2000,
+    };
+    expect(getCheckpointToll(state.tiles[cpTileId])).toBeLessThanOrEqual(120);
+    expect(getCheckpointToll(state.tiles[cpTileId])).toBeGreaterThanOrEqual(30);
+
+    const neighbors = state.tiles[cpTileId].neighbors;
+    const fromId = neighbors[0];
+    const movingExactState = {
+      ...state,
+      phase: 'MOVING' as const,
+      currentPlayerIndex: 0,
+      stepMove: {
+        totalSteps: 1,
+        remainingSteps: 1,
+        validNextTileIds: [cpTileId],
+        awaitingBranchChoice: false,
+        trail: [fromId],
+      },
+      players: state.players.map((p, i) =>
+        i === 0 ? { ...p, positionTileId: fromId, prevTileId: null, cash: 1000 } : p,
+      ),
+    };
+    const expectedToll = getShopFee(movingExactState, movingExactState.tiles[cpTileId], 1000, movingExactState.players[0]);
+    expect(expectedToll).toBeLessThanOrEqual(120);
+    const stepExact = reduceGameState(movingExactState, {
+      type: 'STEP_FORWARD',
+      playerId: 'p1',
+      nextTileId: cpTileId,
+    });
+    // exact stop時: 通過料と着地料の二重徴収なし（きっかり1回分のみ徴収）
+    expect(stepExact.state.players[0].cash).toBe(1000 - expectedToll);
+
+    // 5. 銀行サラリーのラバーバンディング（最下位は1位より多くもらう）
+    const bankNeighbors = state.tiles.bank.neighbors;
+    const baseSalaryState = {
+      ...state,
+      phase: 'MOVING' as const,
+      currentPlayerIndex: 0,
+      stepMove: {
+        totalSteps: 2,
+        remainingSteps: 2,
+        validNextTileIds: ['bank'],
+        awaitingBranchChoice: false,
+        trail: [bankNeighbors[0]],
+      },
+      players: state.players.map((p, idx) =>
+        idx === 0
+          ? {
+              ...p,
+              level: 3,
+              cash: 500,
+              marks: ['SPADE', 'HEART', 'DIAMOND', 'CLUB'] as any,
+              positionTileId: bankNeighbors[0],
+              prevTileId: null,
+            }
+          : { ...p, cash: 5000 },
+      ),
+    };
+    const fourthBank = reduceGameState(baseSalaryState, {
+      type: 'STEP_FORWARD',
+      playerId: 'p1',
+      nextTileId: 'bank',
+    }).state;
+    const firstSalaryState = {
+      ...baseSalaryState,
+      players: baseSalaryState.players.map((p, idx) =>
+        idx === 0 ? { ...p, cash: 8000 } : { ...p, cash: 500 },
+      ),
+    };
+    const firstBank = reduceGameState(firstSalaryState, {
+      type: 'STEP_FORWARD',
+      playerId: 'p1',
+      nextTileId: 'bank',
+    }).state;
+    expect(fourthBank.bankPass!.salaryPaid).toBeGreaterThan(firstBank.bankPass!.salaryPaid);
   });
 });
