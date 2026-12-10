@@ -33,11 +33,11 @@
   z-index: 60;
 }
 
-/* 王宮ダークネイビー×鍛造ゴールド統一ウィンドウ */
+/* 王宮ダークネイビー×クッキリ白枠・ゴールド強調ウィンドウ */
 .dq-window {
   background: var(--bg-surface);
   color: var(--text-primary);
-  border: 2px solid rgba(226, 232, 240, 0.72);
+  border: 2px solid rgba(248, 250, 252, 0.85);
   box-shadow:
     inset 0 0 0 1px var(--bg-elevated),
     0 10px 28px rgba(0, 0, 0, 0.72);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Coins, Crown, Store } from 'lucide-react';
+import { Store } from 'lucide-react';
 import {
   getAreaChainCount,
   getMaxInvestAmount,
@@ -46,18 +46,15 @@ export const ShopActionModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/80 flex items-center justify-center p-3">
-      <div className="dq-window-gold rounded-2xl max-w-lg w-full p-5 space-y-4 bg-[var(--bg-surface)] max-h-[90vh] overflow-y-auto">
-        <div className="text-center border-b border-white/20 pb-2.5">
-          <h2 className="font-dq font-black text-xl text-[var(--text-gold)] flex items-center justify-center gap-2">
-            <Store className="w-5 h-5 text-[var(--text-gold)]" />
-            <span>{landedTile.name}</span>
+      <div className="dq-window rounded-2xl max-w-lg w-full p-5 space-y-4 bg-[#0b1120] max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between gap-3 border-b border-white/25 pb-2.5">
+          <h2 className="font-dq font-black text-lg sm:text-xl text-[#fde68a] flex items-center gap-2 truncate">
+            <Store className="w-5 h-5 text-[#d4af37] shrink-0" />
+            <span className="truncate">{landedTile.name}</span>
           </h2>
-          <p className="text-xs text-slate-300 mt-1 tabular-nums">
-            所持金:{' '}
-            <span className="font-dq font-black text-[var(--text-gold)] text-sm">
-              {current.cash.toLocaleString()}G
-            </span>
-          </p>
+          <span className="font-dq font-black text-sm text-white tabular-nums shrink-0">
+            所持金 {current.cash.toLocaleString()}G
+          </span>
         </div>
 
         {!isMyTurn ? (
@@ -67,27 +64,24 @@ export const ShopActionModal: React.FC<{
         ) : (
           <>
             {actionHint && (
-              <div className="text-xs font-bold bg-indigo-950/70 border border-sky-400/50 text-sky-200 px-3 py-2 rounded-xl">
+              <div className="text-xs font-bold text-[#fde68a] px-2.5 py-1.5 rounded-lg bg-[#131c31] border border-white/25">
                 {actionHint}
               </div>
             )}
 
             {ctx.mode === 'BUY_EMPTY' && (
-              <div className="space-y-3">
-                <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-slate-700 text-center space-y-1.5">
-                  <div className="text-xs text-slate-300 font-bold">
-                    購入価格（購入で +20EXP）
-                  </div>
-                  <div className="font-dq text-3xl font-black text-[var(--text-gold)] tabular-nums">
+              <div className="space-y-4">
+                <div className="text-center space-y-1.5 py-1">
+                  <div className="font-dq text-3xl font-black text-[#fde68a] tabular-nums">
                     {price.toLocaleString()}G
-                    {price < baseShopPrice && (
-                      <span className="ml-2 text-xs font-sans text-emerald-300">
-                        (商人10%OFF / 元値 {baseShopPrice.toLocaleString()}G)
-                      </span>
-                    )}
                   </div>
+                  {price < baseShopPrice && (
+                    <div className="text-xs text-[#fde68a] tabular-nums">
+                      割引適用（元値 {baseShopPrice.toLocaleString()}G）
+                    </div>
+                  )}
                   {landedTile.areaId && (
-                    <div className="text-xs font-bold text-sky-300 tabular-nums">
+                    <div className="text-xs font-bold text-slate-200 tabular-nums">
                       [{String.fromCharCode(65 + state.areaOrder.indexOf(landedTile.areaId))}]{' '}
                       {state.areas[landedTile.areaId].name}（現在所有{' '}
                       {getAreaChainCount(state, landedTile.areaId, current.id)}軒）
@@ -106,7 +100,7 @@ export const ShopActionModal: React.FC<{
                         tileId: landedTile.id,
                       })
                     }
-                    className="dq-cmd py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 disabled:opacity-40 text-slate-950 border-2 border-white font-black text-sm shadow tabular-nums min-h-[48px]"
+                    className="dq-cmd py-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 border-2 border-[#d4af37] font-black text-sm shadow tabular-nums min-h-[48px] cursor-pointer"
                   >
                     購入する ({price.toLocaleString()}G)
                   </button>
@@ -115,7 +109,7 @@ export const ShopActionModal: React.FC<{
                     onClick={() =>
                       onDispatch({ type: 'SKIP_SHOP_ACTION', playerId: current.id })
                     }
-                    className="dq-cmd py-3 rounded-xl bg-[var(--bg-elevated)] hover:bg-slate-800 border border-slate-600 text-white font-bold text-sm min-h-[48px]"
+                    className="dq-cmd py-3 rounded-xl bg-[#131c31] hover:bg-slate-800 border-2 border-white/75 text-white font-bold text-sm min-h-[48px] cursor-pointer"
                   >
                     見送る
                   </button>
@@ -126,7 +120,7 @@ export const ShopActionModal: React.FC<{
             {ctx.mode === 'INVEST_OWN' && (
               <div className="space-y-3">
                 {sameAreaOwnShops.length > 1 && (
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="text-xs font-bold text-slate-300">
                       同エリアの自店も選択可能:
                     </div>
@@ -136,10 +130,10 @@ export const ShopActionModal: React.FC<{
                           key={s.id}
                           type="button"
                           onClick={() => setSelectedInvestTileId(s.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border tabular-nums ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border-2 tabular-nums cursor-pointer ${
                             s.id === targetTile.id
-                              ? 'bg-emerald-500 text-white border-emerald-300'
-                              : 'bg-[var(--bg-elevated)] border-slate-700 text-slate-300 hover:bg-slate-800'
+                              ? 'bg-[#131c31] text-[#fde68a] border-[#d4af37]'
+                              : 'bg-[#131c31] border-white/35 text-slate-200 hover:border-white/75'
                           }`}
                         >
                           {s.name} ({(s.shopValue ?? s.basePrice ?? 0).toLocaleString()}G)
@@ -177,7 +171,7 @@ export const ShopActionModal: React.FC<{
                   onClick={() =>
                     onDispatch({ type: 'SKIP_SHOP_ACTION', playerId: current.id })
                   }
-                  className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-xs min-h-[44px]"
+                  className="w-full py-2.5 rounded-xl bg-[#131c31] hover:bg-slate-800 border-2 border-white/75 text-white font-bold text-xs min-h-[44px] cursor-pointer"
                 >
                   増資しない
                 </button>
@@ -185,20 +179,16 @@ export const ShopActionModal: React.FC<{
             )}
 
             {ctx.mode === 'PAID_FEE_BUYOUT_OPTION' && (
-              <div className="space-y-3">
-                <div className="p-4 rounded-xl bg-amber-950/35 border border-[var(--border-gold)]/60 space-y-2">
-                  <div className="text-xs text-slate-200 flex items-center gap-1.5">
-                    <Coins className="w-4 h-4 text-rose-300" />
-                    <span>
-                      買い物料{' '}
-                      <span className="font-black text-rose-300 tabular-nums">
-                        {ctx.feePaid.toLocaleString()}G
-                      </span>{' '}
-                      を支払いました。
-                    </span>
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-xl bg-[#131c31] border border-white/40 space-y-1.5">
+                  <div className="text-xs text-slate-200">
+                    買い物料{' '}
+                    <span className="font-black text-rose-400 tabular-nums">
+                      {ctx.feePaid.toLocaleString()}G
+                    </span>{' '}
+                    を支払いました。
                   </div>
-                  <div className="font-dq font-black text-lg text-[var(--text-gold)] flex items-center gap-1.5 tabular-nums">
-                    <Crown className="w-5 h-5 text-amber-300" />
+                  <div className="font-dq font-black text-lg text-[#fde68a] tabular-nums">
                     5倍買い費用: {ctx.buyoutCost.toLocaleString()}G
                   </div>
                 </div>
@@ -213,7 +203,7 @@ export const ShopActionModal: React.FC<{
                         tileId: landedTile.id,
                       })
                     }
-                    className="py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 disabled:opacity-40 text-slate-950 font-black text-sm shadow min-h-[48px]"
+                    className="dq-cmd py-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 border-2 border-[#d4af37] font-black text-sm shadow min-h-[48px] cursor-pointer"
                   >
                     5倍買いする
                   </button>
@@ -222,7 +212,7 @@ export const ShopActionModal: React.FC<{
                     onClick={() =>
                       onDispatch({ type: 'SKIP_SHOP_ACTION', playerId: current.id })
                     }
-                    className="py-3 rounded-xl bg-[var(--bg-elevated)] hover:bg-slate-800 border border-slate-600 text-white font-bold text-sm min-h-[48px]"
+                    className="dq-cmd py-3 rounded-xl bg-[#131c31] hover:bg-slate-800 border-2 border-white/75 text-white font-bold text-sm min-h-[48px] cursor-pointer"
                   >
                     見送る
                   </button>

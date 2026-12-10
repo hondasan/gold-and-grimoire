@@ -269,45 +269,35 @@ export function App() {
         id: `lv_${nextState.seq}_${lvEv.id}`,
         kind: 'LEVEL_UP',
         priority: 100,
-        durationMs: isHuman ? 4200 : 1900,
+        durationMs: isHuman ? 2600 : 1800,
         info: lvEv.levelUpInfo,
         jobId: actor?.jobId,
         isHumanPlayer: isHuman,
       });
     }
 
-    const bossLeaveEv = events.find((e) => e.type === 'FIELD_BOSS_LEAVE');
-    const big =
-      bossLeaveEv ?? [...events].reverse().find((e) => e.isCutin && !e.levelUpInfo);
+    // 盤面中央の大型カットインは最重要5イベントのみに限定
+    const MAJOR_CUTIN_TYPES = new Set([
+      'AREA_MONOPOLY',
+      'DARK_LORD_RISE',
+      'FIELD_BOSS_SPAWN',
+      'FIELD_BOSS_DEFEATED',
+      'SHOP_5X_BUYOUT',
+    ]);
+    const big = [...events]
+      .reverse()
+      .find((e) => MAJOR_CUTIN_TYPES.has(e.type) && !e.levelUpInfo);
 
     if (big && nextState.phase !== 'BATTLE' && nextState.phase !== 'PVP_REWARD' && !isViewingModal) {
       const isCelebration =
         big.type === 'AREA_MONOPOLY' ||
-        big.type === 'SHOP_ROYAL_EVOLVE' ||
-        big.type === 'RARE_LOOT' ||
-        big.type === 'JOB_CHANGED' ||
-        big.type === 'JOB_MASTERED' ||
-        big.type === 'DARK_LORD_REVERT' ||
         big.type === 'FIELD_BOSS_DEFEATED' ||
-        big.type === 'FIELD_BOSS_SPAWN';
-      const isImpactNotice =
-        big.type === 'FIELD_BOSS_ACTION' ||
-        big.type === 'FIELD_BOSS_LEAVE' ||
-        big.type === 'SPELL_CAST' ||
-        big.type === 'DARK_LORD_RISE' ||
-        Boolean(big.impactLines && big.impactLines.length > 0);
+        big.type === 'SHOP_5X_BUYOUT';
       queued.push({
         id: `cutin_${nextState.seq}_${big.id}`,
         kind: 'CUTIN',
         priority: 80,
-        durationMs:
-          big.type === 'FIELD_BOSS_LEAVE'
-            ? 3800
-            : isImpactNotice
-              ? 3400
-              : isCelebration
-                ? 2800
-                : 2100,
+        durationMs: isCelebration ? 2400 : 2600,
         event: big,
       });
     } else if (
@@ -317,23 +307,13 @@ export function App() {
       !lvEv
     ) {
       const toastTypes = new Set([
-        'SHOP_BOUGHT',
-        'SHOP_INVESTED',
-        'SHOP_PAID',
-        'DIVIDEND_PAID',
-        'STOCK_MOVED',
-        'CHANCE_DRAWN',
         'RARE_LOOT',
-        'CASINO_RESULT',
-        'VACANT_BUILT',
-        'JOB_CHANGED',
         'JOB_MASTERED',
-        'BATTLE_END',
-        'ITEM_USED',
-        'MARK_GAINED',
-        'SALARY_PAID',
+        'SHOP_ROYAL_EVOLVE',
+        'DARK_LORD_REVERT',
+        'FIELD_BOSS_LEAVE',
       ]);
-      const toastEv = [...events].reverse().find((e) => toastTypes.has(e.type) && !e.isCutin);
+      const toastEv = [...events].reverse().find((e) => toastTypes.has(e.type));
       if (toastEv) {
         queued.push({
           id: `toast_${nextState.seq}_${toastEv.id}`,
@@ -556,7 +536,7 @@ export function App() {
     }
   }, [gameState?.phase, Boolean(gameState)]);
 
-  // 「あなたの番！」を優先度付き通知キューへ投入
+  // ターン音の再生（YOUR_TURN大型バナーは廃止してActionDockに一本化）
   const currentTurnNumber = gameState?.turn ?? 0;
   const currentPhase = gameState?.phase ?? 'PRE_ROLL';
   useEffect(() => {
@@ -565,23 +545,10 @@ export function App() {
     if (isMyPreRoll && prevTurnKeyRef.current !== key) {
       prevTurnKeyRef.current = key;
       soundEngine.playYourTurn();
-      enqueueNotifications([
-        {
-          id: `your_turn_${key}`,
-          kind: 'YOUR_TURN',
-          priority: 60,
-          durationMs: 1300,
-          playerName: currentPlayer.name,
-          characterId: currentPlayer.characterId,
-          jobId: currentPlayer.jobId,
-          playerColor: currentPlayer.color,
-          level: currentPlayer.level,
-        },
-      ]);
     } else if (!isMyPreRoll) {
       prevTurnKeyRef.current = key;
     }
-  }, [currentTurnNumber, currentPlayer?.id, currentPhase, isMyPreRoll, enqueueNotifications]);
+  }, [currentTurnNumber, currentPlayer?.id, currentPhase, isMyPreRoll]);
 
   // Spaceキー：通知表示中ならスキップ優先、それ以外はPRE_ROLLサイコロ振り
   useEffect(() => {
@@ -645,22 +612,11 @@ export function App() {
           <span className="font-dq font-black text-sm sm:text-base truncate text-[#fde68a]">
             {gameState.mapName}
           </span>
-          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#131c31] border border-[#d4af37]/40 font-bold text-xs tabular-nums">
+          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#131c31] border border-white/35 font-bold text-xs tabular-nums">
             <Trophy className="w-3.5 h-3.5 text-amber-300" />
             {gameState.settings.victoryMode === 'TARGET_NET_WORTH'
               ? `目標 ${gameState.settings.targetNetWorth.toLocaleString()}G (T${gameState.turn})`
               : `${gameState.turn} / ${gameState.settings.turnLimit} ターン`}
-          </span>
-          <span
-            className={`hidden md:inline-flex px-2 py-0.5 rounded-full font-bold text-xs border ${
-              battleEra.era === 3
-                ? 'bg-rose-500/20 border-rose-400 text-rose-200'
-                : battleEra.era === 2
-                  ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                  : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-            }`}
-          >
-            {battleEra.label}
           </span>
           {roomStatus?.roomId && (
             <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/50 font-mono font-bold text-xs">
@@ -810,7 +766,10 @@ export function App() {
             </div>
 
             <div className="space-y-1.5 pt-2 border-t border-slate-700/80">
-              <div className="text-xs font-bold text-slate-300">サウンド・ガイド</div>
+              <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                <span>サウンド・ガイド</span>
+                <span className="text-[#fde68a]">{battleEra.label}</span>
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
@@ -1083,19 +1042,11 @@ export function App() {
         const cutinEvent = activeNotification.event;
         const isCelebration =
           cutinEvent.type === 'AREA_MONOPOLY' ||
-          cutinEvent.type === 'SHOP_ROYAL_EVOLVE' ||
-          cutinEvent.type === 'RARE_LOOT' ||
-          cutinEvent.type === 'JOB_CHANGED' ||
-          cutinEvent.type === 'JOB_MASTERED' ||
           cutinEvent.type === 'SHOP_5X_BUYOUT' ||
-          cutinEvent.type === 'SALARY_PAID' ||
           cutinEvent.type === 'FIELD_BOSS_DEFEATED';
         const isDarkOrBossAlert =
           cutinEvent.type === 'DARK_LORD_RISE' ||
-          cutinEvent.type === 'DARK_LORD_REVERT' ||
-          cutinEvent.type === 'FIELD_BOSS_SPAWN' ||
-          cutinEvent.type === 'FIELD_BOSS_ACTION' ||
-          cutinEvent.type === 'FIELD_BOSS_LEAVE';
+          cutinEvent.type === 'FIELD_BOSS_SPAWN';
         const actor = cutinEvent.actorId
           ? gameState.players.find((p) => p.id === cutinEvent.actorId)
           : null;
@@ -1112,24 +1063,10 @@ export function App() {
                 isCelebration
                   ? 'dq-window-gold'
                   : isDarkOrBossAlert
-                    ? 'dq-window ring-2 ring-fuchsia-400/70'
+                    ? 'dq-window border-rose-400'
                     : 'dq-window'
               } animate-cutin relative rounded-2xl px-5 py-4 flex items-center gap-4 max-w-xl w-full overflow-hidden`}
-              style={
-                !isCelebration && cutinEvent.accentColor
-                  ? { borderColor: cutinEvent.accentColor }
-                  : undefined
-              }
             >
-              {isCelebration && (
-                <div
-                  className="absolute left-1/2 top-1/2 w-96 h-96 pointer-events-none animate-dq-sunburst opacity-45"
-                  style={{
-                    background:
-                      'repeating-conic-gradient(from 0deg, rgba(212,175,55,0.22) 0deg 15deg, transparent 15deg 30deg)',
-                  }}
-                />
-              )}
               {cutinEvent.bossId ? (
                 <div className="relative shrink-0">
                   <BossArtwork
@@ -1147,7 +1084,7 @@ export function App() {
                       jobId={actor.jobId}
                       playerColor={actor.color}
                       size="md"
-                      animated={isCelebration}
+                      animated={false}
                     />
                   </div>
                 )
@@ -1165,7 +1102,7 @@ export function App() {
                     {cutinEvent.impactLines.map((line, i) => (
                       <span
                         key={i}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0b1120] border border-[#d4af37]/50 text-[#fde68a] text-xs font-bold tabular-nums"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0b1120] border border-white/40 text-[#fde68a] text-xs font-bold tabular-nums"
                       >
                         <ChevronRight className="w-3 h-3" />
                         {line}
@@ -1178,39 +1115,6 @@ export function App() {
           </div>
         );
       })()}
-
-      {activeNotification?.kind === 'YOUR_TURN' && (
-        <div
-          key={activeNotification.id}
-          role="button"
-          tabIndex={0}
-          onClick={dismissNotification}
-          className="fixed inset-x-0 bottom-24 sm:bottom-28 z-60 flex justify-center px-3 cursor-pointer"
-        >
-          <div className="dq-window-gold animate-pop-bounce relative max-w-xl w-full rounded-2xl py-3 px-6 flex items-center justify-center gap-4 shadow-2xl">
-            <CharPortrait
-              characterId={activeNotification.characterId}
-              jobId={activeNotification.jobId}
-              playerColor={activeNotification.playerColor}
-              size="md"
-              animated
-              className="border-[#d4af37] shadow-lg"
-            />
-            <div className="text-left">
-              <div className="flex items-center gap-1 text-xs font-bold tracking-widest text-[#fde68a]">
-                <ChevronRight className="w-4 h-4" />
-                <span>YOUR TURN</span>
-              </div>
-              <div className="font-dq font-black text-2xl sm:text-3xl text-[#fde68a] itadaki-num-shadow">
-                {activeNotification.playerName}
-                <span className="ml-2 text-base sm:text-lg text-white tabular-nums">
-                  Lv.{activeNotification.level}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {activeNotification?.kind === 'TOAST' && (() => {
         const toastEv = activeNotification.event;
@@ -1226,7 +1130,6 @@ export function App() {
               role="button"
               tabIndex={0}
               onClick={dismissNotification}
-              style={toastEv.accentColor ? { borderColor: toastEv.accentColor } : undefined}
               className="pointer-events-auto dq-window animate-pop-bounce rounded-2xl px-4 py-2 max-w-md w-full shadow-2xl flex items-center gap-3 cursor-pointer"
             >
               {toastActor && (
@@ -1235,7 +1138,7 @@ export function App() {
                   jobId={toastActor.jobId}
                   playerColor={toastActor.color}
                   size="xs"
-                  className="rounded-lg border border-[#d4af37] shrink-0"
+                  className="rounded-lg border border-white/60 shrink-0"
                 />
               )}
               <div className="min-w-0 flex-1">
@@ -1248,7 +1151,7 @@ export function App() {
                     {toastEv.impactLines.map((line, i) => (
                       <span
                         key={i}
-                        className="px-1.5 py-0.5 rounded bg-[#131c31] border border-[#d4af37]/50 text-[#fde68a] text-[11px] font-bold tabular-nums"
+                        className="px-1.5 py-0.5 rounded bg-[#131c31] border border-white/35 text-[#fde68a] text-xs font-bold tabular-nums"
                       >
                         {line}
                       </span>

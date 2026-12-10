@@ -6,12 +6,8 @@ import {
   Coins,
   Crown,
   Eye,
-  Flame,
-  Flag,
-  Gift,
   Minimize2,
   Shield,
-  Skull,
   Sparkles,
   Store,
   Sword,
@@ -19,7 +15,6 @@ import {
   Tag,
   Trophy,
   Wind,
-  Zap,
 } from 'lucide-react';
 import { soundEngine } from '../../audio/soundEngine';
 import { PRANK_TITLES } from '../../data/characters';
@@ -51,7 +46,6 @@ import {
   PlayerStats,
 } from '../../types/game';
 import { BossArtwork } from '../BossArtwork';
-import { CharPortrait } from '../CharPortrait';
 import {
   CharacterPixelSprite,
   CoffinPixelSprite,
@@ -72,19 +66,19 @@ const DEF_CMD_LABEL: Record<BattleDefenseCommand, string> = {
   SURRENDER: 'こうさん',
 };
 
-function getAtkCmdBadgeStyle(cmd: BattleAttackCommand): string {
-  if (cmd === 'SPECIAL') return 'bg-rose-600 border-rose-200 text-white';
-  if (cmd === 'MAGIC') return 'bg-purple-600 border-purple-200 text-white';
-  if (cmd === 'FLEE') return 'bg-slate-700 border-slate-300 text-white';
-  return 'bg-sky-600 border-sky-200 text-white';
-}
+const ATK_CMD_HINT: Record<BattleAttackCommand, string> = {
+  ATTACK: '安定ダメージ・カウンターに強い',
+  SPECIAL: '大ダメージ・ぼうぎょを砕く（カウンター注意）',
+  MAGIC: 'まりょく依存・ぼうぎょやカウンターを貫通',
+  FLEE: 'すばやさ依存で バトルから にげだす',
+};
 
-function getDefCmdBadgeStyle(cmd: BattleDefenseCommand): string {
-  if (cmd === 'COUNTER') return 'bg-amber-500 border-white text-slate-950';
-  if (cmd === 'BARRIER') return 'bg-violet-600 border-violet-200 text-white';
-  if (cmd === 'SURRENDER') return 'bg-slate-700 border-slate-300 text-white';
-  return 'bg-cyan-600 border-cyan-200 text-white';
-}
+const DEF_CMD_HINT: Record<BattleDefenseCommand, string> = {
+  DEFEND: 'たたかうの ダメージを 大幅に けいげん',
+  COUNTER: '相手の 必殺を ばいがえし（たたかうに弱い）',
+  BARRIER: '相手の じゅもんを けいげん＆反射',
+  SURRENDER: 'そのばで バトルを おわる',
+};
 
 function estimateCommandDamageRange(
   cmd: BattleAttackCommand,
@@ -161,6 +155,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   const [clashStage, setClashStage] = useState<'IDLE' | 'LUNGE' | 'IMPACT'>('IDLE');
   const [clashKey, setClashKey] = useState(0);
   const [hoveredAtkCmd, setHoveredAtkCmd] = useState<BattleAttackCommand | null>(null);
+  const [hoveredDefCmd, setHoveredDefCmd] = useState<BattleDefenseCommand | null>(null);
   const [showBattleDetails, setShowBattleDetails] = useState(false);
   const [spectatorMinimized, setSpectatorMinimized] = useState(false);
   const lastSeenBattleLogsRef = useRef<number>(0);
@@ -179,9 +174,41 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     lastSeenBattleLogsRef.current = 0;
     setClashStage('IDLE');
     setHoveredAtkCmd(null);
+    setHoveredDefCmd(null);
     setShowBattleDetails(false);
     setSpectatorMinimized(false);
   }, [battleSessionKey]);
+
+  const pendingAckType =
+    state.phase === 'BATTLE_RESULT' &&
+    state.battleResult &&
+    controlledPlayerIds.includes(state.battleResult.ackPlayerId)
+      ? ('ACK_BATTLE_RESULT' as const)
+      : state.phase === 'PVP_REWARD_RESULT' &&
+          state.pvpRewardSummary &&
+          controlledPlayerIds.includes(state.pvpRewardSummary.ackPlayerId)
+        ? ('ACK_PVP_REWARD_RESULT' as const)
+        : null;
+  const pendingAckPlayerId =
+    pendingAckType === 'ACK_BATTLE_RESULT'
+      ? state.battleResult?.ackPlayerId
+      : pendingAckType === 'ACK_PVP_REWARD_RESULT'
+        ? state.pvpRewardSummary?.ackPlayerId
+        : undefined;
+
+  useEffect(() => {
+    if (!pendingAckType || !pendingAckPlayerId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.code !== 'Enter') return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (document.querySelector('[data-dq-overlay="levelup"]')) return;
+      e.preventDefault();
+      onDispatch({ type: pendingAckType, playerId: pendingAckPlayerId });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingAckType, pendingAckPlayerId, onDispatch]);
 
   useEffect(() => {
     if (
@@ -256,114 +283,70 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   const renderCommandEffectOverlay = (opts: {
     keyVal: string | number;
     stage: 'IDLE' | 'LUNGE' | 'IMPACT';
-    atkName: string;
-    defName: string;
     atkCmd: BattleAttackCommand;
     defCmd: BattleDefenseCommand;
-    spellName?: string | null;
-    isCrit?: boolean;
     isCounterReverse: boolean;
   }) => {
-    const isImpact = opts.stage === 'IMPACT';
-    const atkActionWord = opts.spellName
-      ? `${ATK_CMD_LABEL[opts.atkCmd]}（${opts.spellName}）`
-      : ATK_CMD_LABEL[opts.atkCmd];
+    if (opts.stage !== 'IMPACT') return null;
     return (
       <div
         key={`clash_fx_${opts.keyVal}`}
-        className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-start pt-2 px-2"
+        className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
       >
-        <div className="animate-dq-clash-banner relative rounded-xl bg-[#0b1120]/95 border-2 border-[#d4af37] px-3.5 py-2 shadow-[0_8px_22px_rgba(0,0,0,0.9)] text-center max-w-full">
-          <div className="font-dq text-xs sm:text-sm font-black text-white flex items-center justify-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="text-sky-200">{opts.atkName}</span>
-              <span className={`px-2 py-0.5 rounded-md border text-xs font-black ${getAtkCmdBadgeStyle(opts.atkCmd)}`}>
-                {atkActionWord}
-              </span>
-            </span>
-            <span className="text-[#fde68a]">▶</span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="text-rose-200">{opts.defName}</span>
-              <span className={`px-2 py-0.5 rounded-md border text-xs font-black ${getDefCmdBadgeStyle(opts.defCmd)}`}>
-                {DEF_CMD_LABEL[opts.defCmd]}
-              </span>
-            </span>
+        {opts.isCounterReverse ? (
+          <div className="animate-dq-counter-bolt flex flex-col items-center">
+            <svg width="118" height="60" viewBox="0 0 118 60" className="drop-shadow-[0_0_16px_rgba(251,191,36,0.95)]">
+              <polygon
+                points="64,2 30,30 52,30 38,58 88,24 62,24"
+                fill="#fde047"
+                stroke="#dc2626"
+                strokeWidth="3"
+              />
+              <circle cx="59" cy="30" r="24" fill="none" stroke="#fbbf24" strokeWidth="2.5" strokeDasharray="8 4" />
+            </svg>
           </div>
-          {(opts.isCrit || opts.isCounterReverse) && (
-            <div className="flex items-center justify-center gap-1.5 mt-1">
-              {opts.isCrit && (
-                <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-xs font-black inline-flex items-center gap-0.5">
-                  <Zap className="w-3.5 h-3.5" />
-                  かいしんの いちげき！
-                </span>
-              )}
-              {opts.isCounterReverse && (
-                <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-xs font-black">
-                  カウンター せいこう！
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {isImpact && (
-          <div className="mt-2 flex items-center justify-center">
-            {opts.isCounterReverse ? (
-              <div className="animate-dq-counter-bolt flex flex-col items-center">
-                <svg width="118" height="60" viewBox="0 0 118 60" className="drop-shadow-[0_0_16px_rgba(251,191,36,0.95)]">
-                  <polygon
-                    points="64,2 30,30 52,30 38,58 88,24 62,24"
-                    fill="#fde047"
-                    stroke="#dc2626"
-                    strokeWidth="3"
-                  />
-                  <circle cx="59" cy="30" r="24" fill="none" stroke="#fbbf24" strokeWidth="2.5" strokeDasharray="8 4" />
-                </svg>
-              </div>
-            ) : opts.atkCmd === 'MAGIC' ? (
-              <div className="relative flex items-center justify-center">
-                <svg width="110" height="60" viewBox="0 0 110 60" className="animate-dq-magic-spin drop-shadow-[0_0_16px_rgba(192,132,252,0.95)]">
-                  <circle cx="55" cy="30" r="24" fill="none" stroke="#e879f9" strokeWidth="3.5" strokeDasharray="7 3" />
-                  <circle cx="55" cy="30" r="15" fill="none" stroke="#38bdf8" strokeWidth="2.5" />
-                  <polygon points="55,4 61,23 80,30 61,37 55,56 49,37 30,30 49,23" fill="#f0abfc" />
-                </svg>
-                {opts.defCmd === 'BARRIER' && (
-                  <svg width="96" height="56" viewBox="0 0 96 56" className="animate-dq-shield-pulse -ml-8 drop-shadow-[0_0_14px_rgba(56,189,248,0.95)]">
-                    <polygon points="48,4 82,16 82,40 48,52 14,40 14,16" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" strokeWidth="3" />
-                  </svg>
-                )}
-              </div>
-            ) : opts.atkCmd === 'SPECIAL' ? (
-              <div className="animate-dq-slash flex items-center justify-center">
-                <svg width="132" height="62" viewBox="0 0 132 62" className="drop-shadow-[0_0_18px_rgba(249,115,22,0.95)]">
-                  <path d="M12 52 Q66 26 120 8" stroke="#ffffff" strokeWidth="6" fill="none" strokeLinecap="round" />
-                  <path d="M16 10 Q68 32 116 52" stroke="#facc15" strokeWidth="5.5" fill="none" strokeLinecap="round" />
-                  <path d="M8 31 L124 31" stroke="#fb7185" strokeWidth="3.5" strokeDasharray="10 4" strokeLinecap="round" />
-                  <circle cx="66" cy="31" r="10" fill="#fef08a" opacity="0.85" />
-                </svg>
-              </div>
-            ) : opts.defCmd === 'DEFEND' ? (
-              <div className="animate-dq-shield-pulse flex items-center gap-2">
-                <svg width="88" height="54" viewBox="0 0 88 54" className="drop-shadow-[0_0_14px_rgba(56,189,248,0.9)]">
-                  <path d="M44 4 L72 14 L68 36 L44 50 L20 36 L16 14 Z" fill="rgba(56,189,248,0.28)" stroke="#7dd3fc" strokeWidth="3.5" />
-                  <path d="M12 36 Q40 20 68 10" stroke="#ffffff" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-                </svg>
-              </div>
-            ) : (
-              <div className="animate-dq-slash flex items-center justify-center">
-                <svg width="102" height="50" viewBox="0 0 102 50" className="drop-shadow-[0_0_12px_rgba(255,255,255,0.95)]">
-                  <path d="M12 40 Q52 20 90 6" stroke="#ffffff" strokeWidth="4.5" fill="none" strokeLinecap="round" />
-                  <path d="M22 10 Q54 25 84 40" stroke="#fbbf24" strokeWidth="4" fill="none" strokeLinecap="round" />
-                </svg>
-              </div>
+        ) : opts.atkCmd === 'MAGIC' ? (
+          <div className="relative flex items-center justify-center">
+            <svg width="110" height="60" viewBox="0 0 110 60" className="animate-dq-magic-spin drop-shadow-[0_0_16px_rgba(192,132,252,0.95)]">
+              <circle cx="55" cy="30" r="24" fill="none" stroke="#e879f9" strokeWidth="3.5" strokeDasharray="7 3" />
+              <circle cx="55" cy="30" r="15" fill="none" stroke="#38bdf8" strokeWidth="2.5" />
+              <polygon points="55,4 61,23 80,30 61,37 55,56 49,37 30,30 49,23" fill="#f0abfc" />
+            </svg>
+            {opts.defCmd === 'BARRIER' && (
+              <svg width="96" height="56" viewBox="0 0 96 56" className="animate-dq-shield-pulse -ml-8 drop-shadow-[0_0_14px_rgba(56,189,248,0.95)]">
+                <polygon points="48,4 82,16 82,40 48,52 14,40 14,16" fill="rgba(56,189,248,0.22)" stroke="#38bdf8" strokeWidth="3" />
+              </svg>
             )}
+          </div>
+        ) : opts.atkCmd === 'SPECIAL' ? (
+          <div className="animate-dq-slash flex items-center justify-center">
+            <svg width="132" height="62" viewBox="0 0 132 62" className="drop-shadow-[0_0_18px_rgba(249,115,22,0.95)]">
+              <path d="M12 52 Q66 26 120 8" stroke="#ffffff" strokeWidth="6" fill="none" strokeLinecap="round" />
+              <path d="M16 10 Q68 32 116 52" stroke="#facc15" strokeWidth="5.5" fill="none" strokeLinecap="round" />
+              <path d="M8 31 L124 31" stroke="#fb7185" strokeWidth="3.5" strokeDasharray="10 4" strokeLinecap="round" />
+              <circle cx="66" cy="31" r="10" fill="#fef08a" opacity="0.85" />
+            </svg>
+          </div>
+        ) : opts.defCmd === 'DEFEND' ? (
+          <div className="animate-dq-shield-pulse flex items-center gap-2">
+            <svg width="88" height="54" viewBox="0 0 88 54" className="drop-shadow-[0_0_14px_rgba(56,189,248,0.9)]">
+              <path d="M44 4 L72 14 L68 36 L44 50 L20 36 L16 14 Z" fill="rgba(56,189,248,0.28)" stroke="#7dd3fc" strokeWidth="3.5" />
+              <path d="M12 36 Q40 20 68 10" stroke="#ffffff" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+            </svg>
+          </div>
+        ) : (
+          <div className="animate-dq-slash flex items-center justify-center">
+            <svg width="102" height="50" viewBox="0 0 102 50" className="drop-shadow-[0_0_12px_rgba(255,255,255,0.95)]">
+              <path d="M12 40 Q52 20 90 6" stroke="#ffffff" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+              <path d="M22 10 Q54 25 84 40" stroke="#fbbf24" strokeWidth="4" fill="none" strokeLinecap="round" />
+            </svg>
           </div>
         )}
       </div>
     );
   };
 
-  // 0-A. バトル決着リザルト画面（余計な演出画面を挟まずシンプルに結果表示）
+  // 0-A. バトル決着リザルト画面（戦場維持＋ドラクエ式メッセージ1窓）
   if (state.phase === 'BATTLE_RESULT' && state.battleResult) {
     const res = state.battleResult;
     const canAck = controlledPlayerIds.includes(res.ackPlayerId);
@@ -377,156 +360,215 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     }
 
     const isAckWinner = res.winnerId === res.ackPlayerId;
-    const winnerPlayer = res.winnerId
-      ? state.players.find((p) => p.id === res.winnerId)
-      : null;
-    const loserPlayer = res.loserId
-      ? state.players.find((p) => p.id === res.loserId)
-      : null;
+    const totalGold = res.rewardGold + res.bountyGold;
+    const bountySuffix =
+      res.bountyGold > 0 ? `（うち懸賞金 ${res.bountyGold.toLocaleString()}G）` : '';
+    const gainLine =
+      totalGold > 0 && res.rewardExp > 0
+        ? `▶ ${totalGold.toLocaleString()}G${bountySuffix} と ${res.rewardExp.toLocaleString()} の けいけんちを てにいれた！`
+        : totalGold > 0
+          ? `▶ ${totalGold.toLocaleString()}G${bountySuffix} を てにいれた！`
+          : res.rewardExp > 0
+            ? `▶ ${res.rewardExp.toLocaleString()} の けいけんちを てにいれた！`
+            : null;
+
+    const outcomeLine = res.endedByFlee
+      ? `▶ ${atkP?.name ?? res.winnerName ?? ''} は にげだした！`
+      : !res.isPvp && isAckWinner
+        ? `▶ ${res.monsterName ?? res.loserName} を たおした！`
+        : res.isPvp && isAckWinner
+          ? `▶ ${res.winnerName} は ${res.loserName} に しょうりした！`
+          : `▶ ${res.loserName} は たおれてしまった…`;
+
+    const hpA = Math.max(0, res.finalHpA ?? atkP?.stats.hp ?? 0);
+    const maxHpA = Math.max(1, res.finalMaxHpA ?? atkP?.stats.maxHp ?? 100);
+    const hpB = Math.max(0, res.finalHpB ?? defP?.stats.hp ?? 0);
+    const maxHpB = Math.max(1, res.finalMaxHpB ?? defP?.stats.maxHp ?? 100);
+    const aIsLoser = Boolean(atkP && res.loserId === atkP.id && !res.endedByFlee);
+    const bIsLoser = Boolean(!res.endedByFlee && res.loserId && res.loserId === res.defenderId);
+
+    const handleAckResult = () => {
+      if (!canAck) return;
+      onDispatch({ type: 'ACK_BATTLE_RESULT', playerId: res.ackPlayerId });
+    };
 
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-3">
-        <div
-          className={`rounded-2xl max-w-md w-full p-6 text-center space-y-4 bg-[var(--bg-surface)] ${
-            res.endedByFlee
-              ? 'dq-window'
-              : isAckWinner
-                ? 'dq-window-gold'
-                : 'dq-window border-rose-500'
-          }`}
-        >
-          {!canAck && (
-            <div className="flex justify-end">{renderSpectatorBadgeAndMinimize()}</div>
-          )}
-          <div className="font-dq text-xs font-black tracking-widest uppercase text-[var(--text-gold)]">
-            {res.endedByFlee ? 'ESCAPE' : isAckWinner ? 'VICTORY!' : 'DEFEAT...'}
+      <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-2 sm:p-4">
+        <div className="dq-window rounded-2xl max-w-2xl w-full p-3.5 sm:p-5 space-y-2.5 bg-[#0b1120]">
+          {/* ヘッダー */}
+          <div className="flex items-center justify-between gap-2 border-b border-white/20 pb-2">
+            <span className="font-dq font-black text-base sm:text-lg text-[#fde68a] truncate">
+              {res.isPvp
+                ? `${defP?.name ?? res.finalDefenderName ?? ''} との たいけつ`
+                : `${res.monsterName ?? res.finalDefenderName ?? ''} せん`}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!canAck && renderSpectatorBadgeAndMinimize()}
+              <span className="font-dq px-2.5 py-1 rounded-lg bg-[#131c31] border border-white/40 text-xs font-black text-white">
+                けっちゃく
+              </span>
+            </div>
           </div>
-          <h2 className="font-dq text-2xl font-black flex items-center justify-center gap-2">
-            {res.endedByFlee ? (
-              <>
-                <Wind className="w-6 h-6 text-sky-300" />
-                <span>戦場から逃げ出した</span>
-              </>
-            ) : res.isFieldBoss && isAckWinner ? (
-              <>
-                <Crown className="w-6 h-6 text-[var(--text-gold)]" />
-                <span>{res.winnerName} がボス撃破</span>
-              </>
-            ) : isAckWinner ? (
-              <>
-                <Trophy className="w-6 h-6 text-[var(--text-gold)]" />
-                <span>{res.winnerName} の勝利</span>
-              </>
-            ) : (
-              <>
-                <Skull className="w-6 h-6 text-rose-400" />
-                <span>{res.loserName} は倒れた…</span>
-              </>
-            )}
-          </h2>
 
-          {!res.endedByFlee && (
-            <div className="flex items-center justify-center gap-4">
-              {winnerPlayer && (isAckWinner || !res.loserInCoffin) && (
-                <div className="flex flex-col items-center gap-1">
-                  <CharPortrait
-                    characterId={winnerPlayer.characterId}
-                    jobId={winnerPlayer.jobId}
-                    playerColor={winnerPlayer.color}
-                    size="lg"
-                    animated
-                  />
-                  <span className="font-dq text-xs font-black text-amber-200 inline-flex items-center gap-1">
-                    <Trophy className="w-3.5 h-3.5 text-[var(--text-gold)]" />
-                    {winnerPlayer.name}
-                  </span>
-                </div>
-              )}
-
-              {res.loserInCoffin && (
-                <div className="flex flex-col items-center gap-1 bg-[var(--bg-elevated)] border-2 border-rose-400/70 rounded-2xl px-4 py-2.5 shadow-inner animate-battle-shake">
-                  <CoffinPixelSprite
-                    size={isAckWinner ? 54 : 74}
-                    ribbonColor={loserPlayer?.color ?? '#ef4444'}
-                    floatingSoul
-                  />
-                  <span className="font-dq text-xs font-black text-rose-300 inline-flex items-center gap-1">
-                    <Skull className="w-3.5 h-3.5" />
-                    {res.loserName} 棺桶入り…
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {res.finalAtkCmd && res.finalDefCmd && !res.endedByFlee && (
-            <div className="bg-[#0b1120] rounded-xl p-3 border-2 border-white/60 text-left space-y-1">
-              <div className="font-dq text-sm text-white leading-relaxed">
-                ▶ {res.finalAttackerName} の【
-                <span className="text-amber-300">
-                  {res.finalSpellName ? res.finalSpellName : ATK_CMD_LABEL[res.finalAtkCmd]}
+          {/* 上段：戦闘中と同じ2枠HPステータス */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="dq-window rounded-xl px-3 py-2 space-y-1">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="font-dq font-black text-xs sm:text-sm text-white truncate">
+                  {atkP?.name ?? res.finalAttackerName}
                 </span>
-                】 ／ {res.finalDefenderName} の【{DEF_CMD_LABEL[res.finalDefCmd]}】
+                {atkP && (
+                  <span className="font-dq text-xs font-bold text-[#fde68a] shrink-0 tabular-nums">
+                    Lv.{atkP.level}
+                  </span>
+                )}
               </div>
-              {(typeof res.damageToDefender === 'number' && res.damageToDefender > 0) ||
-              (typeof res.damageToAttacker === 'number' && res.damageToAttacker > 0) ? (
-                <div className="font-dq text-xs font-black text-amber-300 tabular-nums">
-                  {typeof res.damageToDefender === 'number' &&
-                    res.damageToDefender > 0 &&
-                    `▶ ${res.finalDefenderName} に ${res.damageToDefender} のダメージ！ `}
-                  {typeof res.damageToAttacker === 'number' &&
-                    res.damageToAttacker > 0 &&
-                    `▶ 反撃！ ${res.finalAttackerName} に ${res.damageToAttacker} のダメージ！`}
-                </div>
-              ) : null}
+              <div className="flex items-baseline justify-between font-dq">
+                <span className="text-xs font-black text-emerald-300">HP</span>
+                <span className="text-base sm:text-lg font-black text-white tabular-nums">
+                  {hpA} <span className="text-xs text-emerald-300">/ {maxHpA}</span>
+                </span>
+              </div>
+              <BattleHpBar hp={hpA} maxHp={maxHpA} fillClass="bg-emerald-500" />
             </div>
-          )}
 
-          <div className="bg-slate-950/70 rounded-2xl p-3 border border-white/15 text-xs space-y-1.5">
-            <div className="font-bold text-sky-200">{res.lastLogNote}</div>
-            <div className="text-amber-300 font-black">{res.damageSummary}</div>
-            {(res.rewardGold > 0 || res.bountyGold > 0 || res.rewardExp > 0) && (
-              <div className="pt-1 border-t border-white/10 text-emerald-300 font-black">
-                {res.rewardGold > 0 && `獲得: +${res.rewardGold}G `}
-                {res.bountyGold > 0 && `懸賞金: +${res.bountyGold}G `}
-                {res.rewardExp > 0 && `EXP: +${res.rewardExp}`}
+            <div className="dq-window rounded-xl px-3 py-2 space-y-1">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="font-dq font-black text-xs sm:text-sm text-rose-200 truncate">
+                  {defP ? defP.name : (res.monsterName ?? res.finalDefenderName)}
+                </span>
+                {defP && (
+                  <span className="font-dq text-xs font-bold text-rose-300 shrink-0 tabular-nums">
+                    Lv.{defP.level}
+                  </span>
+                )}
               </div>
+              <div className="flex items-baseline justify-between font-dq">
+                <span className="text-xs font-black text-rose-300">HP</span>
+                <span className="text-base sm:text-lg font-black text-white tabular-nums">
+                  {hpB} <span className="text-xs text-rose-300">/ {maxHpB}</span>
+                </span>
+              </div>
+              <BattleHpBar hp={hpB} maxHp={maxHpB} fillClass="bg-rose-500" />
+            </div>
+          </div>
+
+          {/* 中段：戦場ビューポート維持（勝者は生存／モンスター敗北時は消滅／プレイヤー敗者は棺桶） */}
+          <div className="relative rounded-xl border-2 border-white/75 overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-emerald-950 p-3 min-h-[168px] flex items-end">
+            <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-emerald-950 via-emerald-900/60 to-transparent pointer-events-none" />
+            <div className="relative z-10 w-full grid grid-cols-2 gap-4 items-end pt-8">
+              <div className="flex flex-col items-center">
+                {atkP &&
+                  (aIsLoser || hpA <= 0 ? (
+                    <CoffinPixelSprite size={58} ribbonColor={atkP.color} floatingSoul />
+                  ) : (
+                    <CharacterPixelSprite
+                      characterId={atkP.characterId}
+                      jobId={atkP.jobId}
+                      playerColor={atkP.color}
+                      isDarkLord={atkP.darkLordTurns > 0}
+                      animated
+                      size={68}
+                    />
+                  ))}
+                <div className="w-16 h-2.5 rounded-full bg-black/55 -mt-1" />
+              </div>
+
+              <div className="flex flex-col items-center min-h-[76px] justify-end">
+                {res.isPvp && defP ? (
+                  <>
+                    {bIsLoser || hpB <= 0 ? (
+                      <CoffinPixelSprite size={58} ribbonColor={defP.color} floatingSoul />
+                    ) : (
+                      <CharacterPixelSprite
+                        characterId={defP.characterId}
+                        jobId={defP.jobId}
+                        playerColor={defP.color}
+                        isDarkLord={defP.darkLordTurns > 0}
+                        animated
+                        size={68}
+                      />
+                    )}
+                    <div className="w-16 h-2.5 rounded-full bg-black/55 -mt-1" />
+                  </>
+                ) : !bIsLoser ? (
+                  <>
+                    {res.isFieldBoss ? (
+                      <BossArtwork
+                        bossId={res.defenderId}
+                        spriteDefId={res.monsterDefId ?? 'm_ancient_dragon'}
+                        name={res.monsterName ?? res.finalDefenderName}
+                        size="battle"
+                      />
+                    ) : (
+                      <MonsterPixelSprite
+                        monsterId={res.monsterDefId ?? 'm_slime_knight'}
+                        size={96}
+                        className="drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)]"
+                      />
+                    )}
+                    <div className="w-20 h-2.5 rounded-full bg-black/55 -mt-1.5" />
+                  </>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {/* 下段：ドラクエ風メッセージ窓 1つに集約 */}
+          <div
+            role={canAck ? 'button' : undefined}
+            tabIndex={canAck ? 0 : undefined}
+            onClick={handleAckResult}
+            onKeyDown={(e) => {
+              if (canAck && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                handleAckResult();
+              }
+            }}
+            className={`dq-window rounded-xl px-4 py-3 bg-[#0b1120] font-dq text-sm sm:text-base leading-relaxed space-y-1.5 ${
+              canAck ? 'cursor-pointer hover:border-[#d4af37]' : ''
+            }`}
+          >
+            <div className="text-white font-black">{outcomeLine}</div>
+            {gainLine && (
+              <div className="text-[#fde68a] font-black tabular-nums">{gainLine}</div>
             )}
             {res.droppedItemName && (
-              <div className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold inline-flex items-center justify-center gap-1.5 w-full">
-                <Gift className="w-4 h-4 shrink-0" />
-                <span>ドロップ獲得: {res.droppedItemName}</span>
+              <div className="text-[#fde68a] font-black">
+                ▶ {res.droppedItemName} を てにいれた！
               </div>
             )}
-            {!isAckWinner && !res.endedByFlee && (
+            {!res.isPvp && !isAckWinner && !res.endedByFlee && (
               <div className="text-rose-300 font-bold">
-                {res.isPvp ? 'このあと勝者による戦利品選択へ進みます…' : 'HPが0になった場合は銀行で1ターン休みになります。'}
+                ▶ ぎんこうで 1ターン やすみになる…
               </div>
             )}
-          </div>
-
-          {canAck ? (
-            <button
-              type="button"
-              onClick={() =>
-                onDispatch({ type: 'ACK_BATTLE_RESULT', playerId: res.ackPlayerId })
-              }
-              className="dq-cmd font-dq w-full py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white flex items-center justify-center gap-1"
-            >
-              <span className="dq-cursor text-slate-950">▶</span>
-              <span>{res.isPvp && !res.endedByFlee ? 'つぎへ（戦利品をえらぶ）' : 'ＯＫ（つぎへすすむ）'}</span>
-            </button>
-          ) : (
-            <div className="font-dq text-xs font-bold text-slate-300">
-              {ackPlayer?.name ?? ''} が かくにんしています…
+            <div className="flex justify-end pt-1">
+              {canAck ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleAckResult();
+                  }}
+                  className="dq-cmd px-4 py-1.5 rounded-lg bg-[#131c31] hover:bg-slate-800 border-2 border-[#d4af37] text-[#fde68a] font-dq font-black text-sm inline-flex items-center gap-1 min-h-[40px] cursor-pointer"
+                >
+                  <span className="dq-cursor">▶</span>
+                  <span>{res.isPvp && !res.endedByFlee ? '戦利品をえらぶ' : 'つぎへ'}</span>
+                </button>
+              ) : (
+                <span className="font-dq text-xs font-bold text-slate-300">
+                  {ackPlayer?.name ?? ''} が かくにんしています…
+                </span>
+              )}
             </div>
-          )}
+          </div>
         </div>
       </div>
     );
   }
 
-  // 0-B. PvP略奪レポート画面（負けたあと何を取られたか明確に確認）
+  // 0-B. PvP略奪レポート画面（ドラクエ風1窓シンプル構成）
   if (state.phase === 'PVP_REWARD_RESULT' && state.pvpRewardSummary) {
     const sum = state.pvpRewardSummary;
     const canAck = controlledPlayerIds.includes(sum.ackPlayerId);
@@ -537,39 +579,50 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     if (!canAck && spectatorMinimized) {
       return renderMinimizedRestoreButton(`${sum.winnerName} 戦利品結果`);
     }
-    const isLoserViewing = sum.ackPlayerId === sum.loserId;
+
+    const handleAckPvpSummary = () => {
+      if (!canAck) return;
+      onDispatch({ type: 'ACK_PVP_REWARD_RESULT', playerId: sum.ackPlayerId });
+    };
 
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-3">
         <div
-          className={`rounded-2xl max-w-md w-full p-6 text-center space-y-4 bg-[var(--bg-surface)] ${
-            isLoserViewing ? 'dq-window border-rose-500' : 'dq-window-gold'
+          role={canAck ? 'button' : undefined}
+          tabIndex={canAck ? 0 : undefined}
+          onClick={handleAckPvpSummary}
+          onKeyDown={(e) => {
+            if (canAck && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              handleAckPvpSummary();
+            }
+          }}
+          className={`dq-window rounded-xl max-w-lg w-full p-5 space-y-2.5 bg-[#0b1120] font-dq text-sm sm:text-base leading-relaxed ${
+            canAck ? 'cursor-pointer hover:border-[#d4af37]' : ''
           }`}
         >
           {!canAck && (
             <div className="flex justify-end">{renderSpectatorBadgeAndMinimize()}</div>
           )}
-          <div className="font-dq text-xs font-black tracking-widest text-rose-300">
-            {isLoserViewing ? '戦利品を うばわれた…' : '戦利品を かくとく！'}
+          <div className="text-[#fde68a] font-black">▶ {sum.title}</div>
+          <div className="text-white">{`▶ ${sum.detail}`}</div>
+          <div className="flex justify-end pt-1">
+            {canAck ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleAckPvpSummary();
+                }}
+                className="dq-cmd px-4 py-1.5 rounded-lg bg-[#131c31] hover:bg-slate-800 border-2 border-[#d4af37] text-[#fde68a] font-black text-sm inline-flex items-center gap-1 min-h-[40px] cursor-pointer"
+              >
+                <span className="dq-cursor">▶</span>
+                <span>つぎへ</span>
+              </button>
+            ) : (
+              <span className="text-xs font-bold text-slate-300">かくにんまち…</span>
+            )}
           </div>
-          <h2 className="font-dq text-xl font-black text-amber-200">{sum.title}</h2>
-          <p className="font-dq text-sm text-sky-100 bg-slate-900 p-3 rounded-xl border border-white/30">
-            {sum.detail}
-          </p>
-          {canAck ? (
-            <button
-              type="button"
-              onClick={() =>
-                onDispatch({ type: 'ACK_PVP_REWARD_RESULT', playerId: sum.ackPlayerId })
-              }
-              className="dq-cmd font-dq w-full py-3 rounded-xl bg-amber-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-lg border-2 border-white flex items-center justify-center gap-1"
-            >
-              <span className="dq-cursor text-slate-950">▶</span>
-              <span>かくにんした</span>
-            </button>
-          ) : (
-            <div className="font-dq text-xs font-bold text-slate-300">かくにんまち…</div>
-          )}
         </div>
       </div>
     );
@@ -1159,8 +1212,8 @@ export const BattleModal: React.FC<BattleModalProps> = ({
           </div>
         )}
 
-        {/* 中段：王道ドラクエ風 戦場ビューポート（スプライト対峙＋色分け行動札） */}
-        <div className="relative rounded-xl border-2 border-white/75 overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-emerald-950 p-3 min-h-[168px] flex items-end">
+        {/* 中段：王道ドラクエ風 戦場ビューポート（スプライト対峙＋SVGエフェクトのみ） */}
+        <div className="relative rounded-xl border-2 border-white/80 overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-emerald-950 p-3 min-h-[168px] flex items-end">
           <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-emerald-950 via-emerald-900/60 to-transparent pointer-events-none" />
 
           {latestBattleLog &&
@@ -1168,12 +1221,8 @@ export const BattleModal: React.FC<BattleModalProps> = ({
             renderCommandEffectOverlay({
               keyVal: clashKey,
               stage: clashStage,
-              atkName: latestAtkActorName,
-              defName: latestDefActorName,
               atkCmd: latestBattleLog.atkCmd,
               defCmd: latestBattleLog.defCmd,
-              spellName: latestBattleLog.spellName,
-              isCrit: latestBattleLog.isCrit,
               isCounterReverse,
             })}
 
@@ -1259,23 +1308,23 @@ export const BattleModal: React.FC<BattleModalProps> = ({
           </div>
         </div>
 
-        {/* 下段1：ドラクエ風 黒紺メッセージウィンドウ（直前の行動を常時大きく表示） */}
-        <div className="dq-window rounded-xl px-4 py-3 bg-[#0b1120] border-2 border-white/80 font-dq text-sm sm:text-base leading-relaxed space-y-1 min-h-[78px]">
+        {/* 下段1：ドラクエ風 黒紺＋白枠メッセージウィンドウ（行動テキストを一本化） */}
+        <div className="dq-window rounded-xl px-4 py-3 bg-[#0b1120] font-dq text-sm sm:text-base leading-relaxed space-y-1 min-h-[76px]">
           {!latestBattleLog ? (
             <div className="text-white">
               ▶ {b.isPvp ? `${playerB?.name ?? ''} が しょうぶを いどんできた！` : `${b.monster?.name ?? ''} が あらわれた！`}
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-1.5 text-white">
-                <span>▶ {latestAtkActorName} は</span>
-                <span className={`px-2 py-0.5 rounded border text-xs font-black ${getAtkCmdBadgeStyle(latestBattleLog.atkCmd)}`}>
+              <div className="text-white">
+                ▶ {latestAtkActorName} の{' '}
+                <span className="text-[#fde68a] font-black">
                   {latestBattleLog.spellName
-                    ? `${ATK_CMD_LABEL[latestBattleLog.atkCmd]}「${latestBattleLog.spellName}」`
+                    ? `じゅもん「${latestBattleLog.spellName}」`
                     : ATK_CMD_LABEL[latestBattleLog.atkCmd]}
                 </span>
-                <span>を くりだした！</span>
-                <span className="text-slate-300 text-xs sm:text-sm">
+                ！
+                <span className="text-slate-300 text-xs sm:text-sm ml-1.5">
                   （{latestDefActorName}：{DEF_CMD_LABEL[latestBattleLog.defCmd]}）
                 </span>
               </div>
@@ -1294,149 +1343,129 @@ export const BattleModal: React.FC<BattleModalProps> = ({
           )}
         </div>
 
-        {/* 下段2：コマンドウィンドウ */}
+        {/* 下段2：ドラクエ式 2×2テキストコマンドウィンドウ ＋ 1行ガイド */}
         {!canControl ? (
-          <div className="text-center py-4 font-dq text-sm font-bold text-amber-200">
+          <div className="dq-window rounded-xl py-4 text-center font-dq text-sm font-bold text-[#fde68a] bg-[#0b1120]">
             ▶ {expectedActorName} が コマンドを えらんでいます…
           </div>
         ) : !isWaitingForDef ? (
-          <div className="space-y-2">
-            <div className="font-dq text-xs sm:text-sm font-bold text-[var(--text-gold)] flex items-center gap-1.5">
-              <Zap className="w-4 h-4" />
-              <span>{expectedActorName} は どうする？</span>
+          <div className="dq-window rounded-xl p-3 bg-[#0b1120] space-y-2">
+            <div className="font-dq text-xs sm:text-sm font-bold text-[#fde68a]">
+              ▶ {expectedActorName} は どうする？
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
-                  {
-                    cmd: 'ATTACK' as BattleAttackCommand,
-                    label: 'たたかう',
-                    Icon: Sword,
-                    sub: '安定（カウンターに強い）',
-                    cls: 'from-sky-900 to-[#0b1120] border-sky-400',
-                  },
-                  {
-                    cmd: 'SPECIAL' as BattleAttackCommand,
-                    label: '必殺',
-                    Icon: Flame,
-                    sub: '大威力（ぼうぎょを砕く）',
-                    cls: 'from-rose-900 to-[#0b1120] border-rose-400',
-                  },
+                  { cmd: 'ATTACK' as BattleAttackCommand, label: 'たたかう' },
+                  { cmd: 'SPECIAL' as BattleAttackCommand, label: '必殺' },
                   {
                     cmd: 'MAGIC' as BattleAttackCommand,
                     label: atkSpell ? `じゅもん(${atkSpell.name})` : 'じゅもん',
-                    Icon: Sparkles,
-                    sub: '魔法（ぼうぎょ貫通）',
-                    cls: 'from-purple-900 to-[#0b1120] border-purple-400',
                   },
-                  {
-                    cmd: 'FLEE' as BattleAttackCommand,
-                    label: 'にげる',
-                    Icon: Wind,
-                    sub: 'バトルから 離脱',
-                    cls: 'from-slate-800 to-[#0b1120] border-slate-500',
-                  },
+                  { cmd: 'FLEE' as BattleAttackCommand, label: 'にげる' },
                 ]
-              ).map(({ cmd, label, Icon, sub, cls }) => {
-                const range = estimateCommandDamageRange(cmd, curAtkStats, curDefStats, atkSpell);
-                return (
-                  <button
-                    key={cmd}
-                    type="button"
-                    onMouseEnter={() => setHoveredAtkCmd(cmd)}
-                    onMouseLeave={() => setHoveredAtkCmd(null)}
-                    onFocus={() => setHoveredAtkCmd(cmd)}
-                    onBlur={() => setHoveredAtkCmd(null)}
-                    onClick={() => {
-                      setHoveredAtkCmd(null);
-                      onDispatch({
-                        type: 'BATTLE_ATTACK_CMD',
-                        playerId: expectedActorId,
-                        command: cmd,
-                      });
-                    }}
-                    className={`dq-cmd p-3 rounded-xl bg-gradient-to-br ${cls} border-2 text-left hover:brightness-125 transition active:scale-95 min-h-[60px] cursor-pointer`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-dq font-black text-sm sm:text-base inline-flex items-center gap-1.5 text-white truncate">
-                        <Icon className="w-4 h-4 shrink-0" />
-                        {label}
-                      </span>
-                      {range && (
-                        <span className="text-xs font-bold px-2 py-0.5 rounded bg-black/50 text-amber-200 tabular-nums shrink-0">
-                          {range.min}〜{range.max}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-slate-300 mt-0.5 truncate">{sub}</div>
-                  </button>
-                );
-              })}
+              ).map(({ cmd, label }) => (
+                <button
+                  key={cmd}
+                  type="button"
+                  onMouseEnter={() => setHoveredAtkCmd(cmd)}
+                  onMouseLeave={() => setHoveredAtkCmd(null)}
+                  onFocus={() => setHoveredAtkCmd(cmd)}
+                  onBlur={() => setHoveredAtkCmd(null)}
+                  onClick={() => {
+                    setHoveredAtkCmd(null);
+                    onDispatch({
+                      type: 'BATTLE_ATTACK_CMD',
+                      playerId: expectedActorId,
+                      command: cmd,
+                    });
+                  }}
+                  className="dq-cmd px-3 py-2.5 rounded-lg bg-[#131c31]/75 hover:bg-[#1e293b] border border-white/30 hover:border-[#d4af37] text-left font-dq font-black text-sm sm:text-base text-white flex items-center gap-1.5 min-h-[48px] cursor-pointer"
+                >
+                  <span className="dq-cursor text-[#fde68a] shrink-0">▶</span>
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="min-h-[22px] pt-1 border-t border-white/15 text-xs text-slate-300 tabular-nums truncate">
+              {hoveredAtkCmd ? (
+                (() => {
+                  const range = estimateCommandDamageRange(
+                    hoveredAtkCmd,
+                    curAtkStats,
+                    curDefStats,
+                    atkSpell,
+                  );
+                  return (
+                    <span>
+                      <span className="text-[#fde68a] font-bold">
+                        [{ATK_CMD_LABEL[hoveredAtkCmd]}]
+                      </span>{' '}
+                      {range ? `予想 ${range.min}〜${range.max} ダメージ / ` : ''}
+                      {ATK_CMD_HINT[hoveredAtkCmd]}
+                    </span>
+                  );
+                })()
+              ) : (
+                <span>コマンドを えらんでください</span>
+              )}
             </div>
           </div>
         ) : (
-          <div className="space-y-2">
-            <div className="font-dq text-xs sm:text-sm font-bold text-sky-300 flex items-center gap-2 flex-wrap">
-              <Shield className="w-4 h-4" />
-              <span>{expectedActorName} の まもり</span>
+          <div className="dq-window rounded-xl p-3 bg-[#0b1120] space-y-2">
+            <div className="font-dq text-xs sm:text-sm font-bold text-[#fde68a] flex items-center justify-between gap-2 flex-wrap">
+              <span>▶ {expectedActorName} の まもり</span>
               {!b.isPvp && (
-                <span className="px-2.5 py-0.5 rounded bg-rose-700 border border-rose-300/80 text-white text-xs">
+                <span className="px-2 py-0.5 rounded border border-rose-400 text-rose-300 text-xs">
                   敵は【{ATK_CMD_LABEL[b.pendingAtkCmd!]}】の構え！
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {(
                 [
-                  {
-                    cmd: 'DEFEND' as BattleDefenseCommand,
-                    label: 'ぼうぎょ',
-                    Icon: Shield,
-                    sub: 'たたかうを 大幅軽減',
-                    cls: 'from-sky-900 to-[#0b1120] border-sky-400',
-                  },
-                  {
-                    cmd: 'COUNTER' as BattleDefenseCommand,
-                    label: 'カウンター',
-                    Icon: Zap,
-                    sub: '必殺を 倍返し！',
-                    cls: 'from-amber-900 to-[#0b1120] border-amber-400',
-                  },
+                  { cmd: 'DEFEND' as BattleDefenseCommand, label: 'ぼうぎょ' },
+                  { cmd: 'COUNTER' as BattleDefenseCommand, label: 'カウンター' },
                   {
                     cmd: 'BARRIER' as BattleDefenseCommand,
                     label: defSpell ? `バリア(${defSpell.name})` : 'バリア',
-                    Icon: Sparkles,
-                    sub: 'じゅもんを 軽減＆反射',
-                    cls: 'from-purple-900 to-[#0b1120] border-purple-400',
                   },
-                  {
-                    cmd: 'SURRENDER' as BattleDefenseCommand,
-                    label: 'こうさん',
-                    Icon: Flag,
-                    sub: 'バトルを おわる',
-                    cls: 'from-slate-800 to-[#0b1120] border-slate-500',
-                  },
+                  { cmd: 'SURRENDER' as BattleDefenseCommand, label: 'こうさん' },
                 ]
-              ).map(({ cmd, label, Icon, sub, cls }) => (
+              ).map(({ cmd, label }) => (
                 <button
                   key={cmd}
                   type="button"
-                  onClick={() =>
+                  onMouseEnter={() => setHoveredDefCmd(cmd)}
+                  onMouseLeave={() => setHoveredDefCmd(null)}
+                  onFocus={() => setHoveredDefCmd(cmd)}
+                  onBlur={() => setHoveredDefCmd(null)}
+                  onClick={() => {
+                    setHoveredDefCmd(null);
                     onDispatch({
                       type: 'BATTLE_DEFENSE_CMD',
                       playerId: expectedActorId,
                       command: cmd,
-                    })
-                  }
-                  className={`dq-cmd p-3 rounded-xl bg-gradient-to-br ${cls} border-2 text-left hover:brightness-125 transition active:scale-95 min-h-[60px] cursor-pointer`}
+                    });
+                  }}
+                  className="dq-cmd px-3 py-2.5 rounded-lg bg-[#131c31]/75 hover:bg-[#1e293b] border border-white/30 hover:border-[#d4af37] text-left font-dq font-black text-sm sm:text-base text-white flex items-center gap-1.5 min-h-[48px] cursor-pointer"
                 >
-                  <div className="font-dq font-black text-sm sm:text-base flex items-center gap-1.5 text-white">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{label}</span>
-                  </div>
-                  <div className="text-xs text-slate-300 mt-0.5 truncate">{sub}</div>
+                  <span className="dq-cursor text-[#fde68a] shrink-0">▶</span>
+                  <span className="truncate">{label}</span>
                 </button>
               ))}
+            </div>
+            <div className="min-h-[22px] pt-1 border-t border-white/15 text-xs text-slate-300 truncate">
+              {hoveredDefCmd ? (
+                <span>
+                  <span className="text-[#fde68a] font-bold">
+                    [{DEF_CMD_LABEL[hoveredDefCmd]}]
+                  </span>{' '}
+                  {DEF_CMD_HINT[hoveredDefCmd]}
+                </span>
+              ) : (
+                <span>まもりの コマンドを えらんでください</span>
+              )}
             </div>
           </div>
         )}

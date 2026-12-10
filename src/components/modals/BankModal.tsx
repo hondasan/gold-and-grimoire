@@ -94,17 +94,17 @@ export const StockSellModal: React.FC<{
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="dq-window-gold rounded-2xl max-w-lg w-full p-5 space-y-3 bg-[var(--bg-surface)]"
+        className="dq-window rounded-2xl max-w-lg w-full p-5 space-y-3 bg-[var(--bg-surface)]"
       >
-        <div className="flex items-center justify-between border-b border-white/20 pb-2.5">
-          <h2 className="font-dq font-black text-lg text-emerald-300 flex items-center gap-2">
-            <TrendingDown className="w-5 h-5 text-emerald-400" />
+        <div className="flex items-center justify-between border-b border-white/25 pb-2.5">
+          <h2 className="font-dq font-black text-lg text-[var(--text-gold)] flex items-center gap-2">
+            <TrendingDown className="w-5 h-5 text-[var(--text-gold)]" />
             保有株の売却
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="dq-cmd px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-slate-800 border border-[var(--border-gold)]/70 font-bold text-xs inline-flex items-center gap-1 min-h-[36px]"
+            className="dq-cmd px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-slate-800 border border-white/60 font-bold text-xs inline-flex items-center gap-1 min-h-[36px]"
           >
             <X className="w-4 h-4" />
             とじる
@@ -123,11 +123,11 @@ export const StockSellModal: React.FC<{
               return (
                 <div
                   key={aid}
-                  className="p-3 rounded-xl border border-slate-700/90 bg-[var(--bg-elevated)] flex items-center justify-between gap-2 flex-wrap"
+                  className="p-3 rounded-xl border border-white/50 bg-[#131c31] flex items-center justify-between gap-2 flex-wrap"
                 >
                   <div>
                     <div className="font-dq font-black text-sm text-white flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-gold)]/60 text-[var(--text-gold)] text-[11px]">
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-white/50 text-[var(--text-gold)] text-[11px]">
                         {tag}
                       </span>
                       {area.name}
@@ -154,7 +154,11 @@ export const StockSellModal: React.FC<{
                             shares: n,
                           })
                         }
-                        className="dq-cmd px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 border border-emerald-300/70 text-white text-xs font-bold tabular-nums min-h-[36px]"
+                        className={`dq-cmd px-2.5 py-1.5 rounded-lg disabled:opacity-35 text-xs font-bold tabular-nums min-h-[36px] ${
+                          idx === 2
+                            ? 'bg-amber-400 hover:bg-amber-300 border border-[var(--border-gold)] text-slate-950 font-black'
+                            : 'bg-[var(--bg-surface)] hover:bg-slate-800 border border-white/60 text-white'
+                        }`}
                       >
                         {idx === 2 ? '全売り' : `${n}株売`}
                       </button>
@@ -199,11 +203,11 @@ export const MagicItemModal: React.FC<{
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="dq-window-gold rounded-2xl max-w-lg w-full p-5 space-y-3 max-h-[85vh] overflow-y-auto bg-[var(--bg-surface)]"
+        className="dq-window rounded-2xl max-w-lg w-full p-5 space-y-3 max-h-[85vh] overflow-y-auto bg-[var(--bg-surface)]"
       >
-        <div className="flex items-center justify-between border-b border-white/20 pb-2.5">
-          <h2 className="font-dq font-black text-lg text-purple-300 flex items-center gap-2">
-            <Wand2 className="w-5 h-5 text-purple-300" />
+        <div className="flex items-center justify-between border-b border-white/25 pb-2.5">
+          <h2 className="font-dq font-black text-lg text-[var(--text-gold)] flex items-center gap-2">
+            <Wand2 className="w-5 h-5 text-[var(--text-gold)]" />
             フィールド呪文 ＆ 道具
           </h2>
           <button
@@ -212,7 +216,7 @@ export const MagicItemModal: React.FC<{
               setPendingSpellId(null);
               onClose();
             }}
-            className="dq-cmd px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-slate-800 border border-[var(--border-gold)]/70 font-bold text-xs inline-flex items-center gap-1 min-h-[36px]"
+            className="dq-cmd px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-slate-800 border border-white/60 font-bold text-xs inline-flex items-center gap-1 min-h-[36px]"
           >
             <X className="w-4 h-4" />
             とじる
@@ -220,7 +224,7 @@ export const MagicItemModal: React.FC<{
         </div>
 
         {selectedSpell ? (
-          <div className="space-y-3 bg-purple-950/50 p-4 rounded-xl border border-purple-400/50">
+          <div className="space-y-3 bg-[#131c31] p-4 rounded-xl border border-white/70">
             <div className="font-bold text-sm text-[var(--text-gold)]">
               【{selectedSpell.name}】の対象を選択
             </div>
@@ -244,7 +248,7 @@ export const MagicItemModal: React.FC<{
                         setPendingSpellId(null);
                         onClose();
                       }}
-                      className="p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-purple-900/70 border border-purple-400/50 text-left text-xs font-bold flex items-center justify-between"
+                      className="p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-slate-800 border border-white/60 text-left text-xs font-bold flex items-center justify-between"
                     >
                       <span style={{ color: p.color }} className="font-black">
                         {p.name}
@@ -273,7 +277,7 @@ export const MagicItemModal: React.FC<{
                       setPendingSpellId(null);
                       onClose();
                     }}
-                    className="p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-purple-900/70 border border-purple-400/50 text-left text-xs font-bold tabular-nums"
+                    className="p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-slate-800 border border-white/60 text-left text-xs font-bold tabular-nums"
                   >
                     [{String.fromCharCode(65 + idx)}] {state.areas[aid].name} (
                     {state.areas[aid].stockPrice.toLocaleString()}G)
@@ -304,7 +308,7 @@ export const MagicItemModal: React.FC<{
                     });
                   }, promptMsg);
                 }}
-                className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow min-h-[44px]"
+                className="dq-cmd w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 border border-[var(--border-gold)] text-slate-950 font-black text-xs shadow min-h-[44px]"
               >
                 盤面上のマスをクリックして選択する
               </button>
@@ -313,7 +317,7 @@ export const MagicItemModal: React.FC<{
             <button
               type="button"
               onClick={() => setPendingSpellId(null)}
-              className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs"
+              className="dq-cmd w-full py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-slate-800 border border-white/50 text-slate-200 font-bold text-xs min-h-[40px]"
             >
               もどる
             </button>
@@ -321,13 +325,13 @@ export const MagicItemModal: React.FC<{
         ) : (
           <div className="space-y-3">
             {current.darkLordTurns > 0 && (
-              <div className="p-3.5 rounded-xl bg-gradient-to-r from-purple-950 to-rose-950 border border-purple-400/60 text-white space-y-2.5">
+              <div className="p-3.5 rounded-xl bg-[#131c31] border border-rose-400 text-white space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-xs text-amber-300 inline-flex items-center gap-1.5">
-                    <Crown className="w-4 h-4 text-fuchsia-300" />
+                  <span className="font-bold text-xs text-rose-300 inline-flex items-center gap-1.5">
+                    <Crown className="w-4 h-4 text-rose-300" />
                     魔王専用奥義（残{current.darkLordTurns}ターン）
                   </span>
-                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-black/45 border border-purple-300/50 text-amber-200 tabular-nums">
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-black/45 border border-rose-400/60 text-rose-200 tabular-nums">
                     {dlExhausted ? '使用済み (0/2回)' : `残り ${dlUsesLeft} / 2回`}
                   </span>
                 </div>
@@ -343,9 +347,9 @@ export const MagicItemModal: React.FC<{
                       });
                       onClose();
                     }}
-                    className="p-2.5 rounded-xl bg-purple-700 hover:bg-purple-600 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                    className="p-2.5 rounded-xl bg-[#0b1120] hover:bg-rose-950/60 border border-rose-400/70 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
                   >
-                    <Coins className="w-4 h-4 shrink-0" />
+                    <Coins className="w-4 h-4 shrink-0 text-rose-300" />
                     <span>やみのいぶき（全員6%/上限500G）</span>
                   </button>
                   <button
@@ -367,9 +371,9 @@ export const MagicItemModal: React.FC<{
                       });
                       onClose();
                     }}
-                    className="p-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                    className="p-2.5 rounded-xl bg-[#0b1120] hover:bg-rose-950/60 border border-rose-400/70 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
                   >
-                    <Flame className="w-4 h-4 shrink-0" />
+                    <Flame className="w-4 h-4 shrink-0 text-rose-300" />
                     <span>カタストロフィ（他店エリア3T呪い）</span>
                   </button>
                   <button
@@ -386,9 +390,9 @@ export const MagicItemModal: React.FC<{
                         });
                       }, '【魔物強襲】価値-25%＋3T呪い＋魔物駐留を付与する他人の店舗を盤面からクリック！');
                     }}
-                    className="p-2.5 rounded-xl bg-red-800 hover:bg-red-700 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                    className="p-2.5 rounded-xl bg-[#0b1120] hover:bg-rose-950/60 border border-rose-400/70 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
                   >
-                    <Skull className="w-4 h-4 shrink-0" />
+                    <Skull className="w-4 h-4 shrink-0 text-rose-300" />
                     <span>魔物強襲（所有権維持・価値-25%・呪い・魔物駐留）</span>
                   </button>
                   <button
@@ -402,9 +406,9 @@ export const MagicItemModal: React.FC<{
                       });
                       onClose();
                     }}
-                    className="p-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-600 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                    className="p-2.5 rounded-xl bg-[#0b1120] hover:bg-rose-950/60 border border-rose-400/70 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
                   >
-                    <Link2 className="w-4 h-4 shrink-0" />
+                    <Link2 className="w-4 h-4 shrink-0 text-rose-300" />
                     <span>重力獄（全員15ダメ＋移動制限）</span>
                   </button>
                   <button
@@ -418,9 +422,9 @@ export const MagicItemModal: React.FC<{
                       });
                       onClose();
                     }}
-                    className="sm:col-span-2 p-2.5 rounded-xl bg-fuchsia-800 hover:bg-fuchsia-700 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
+                    className="sm:col-span-2 p-2.5 rounded-xl bg-[#0b1120] hover:bg-rose-950/60 border border-rose-400/70 disabled:opacity-40 text-xs font-bold text-left flex items-center gap-1.5"
                   >
-                    <Shuffle className="w-4 h-4 shrink-0" />
+                    <Shuffle className="w-4 h-4 shrink-0 text-rose-300" />
                     <span>混沌の悪戯（店奪取・株価暴落・年貢・呪いのランダム効果）</span>
                   </button>
                 </div>
@@ -429,7 +433,7 @@ export const MagicItemModal: React.FC<{
 
             <div>
               <div className="text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-purple-300" />
+                <Sparkles className="w-3.5 h-3.5 text-[var(--text-gold)]" />
                 フィールド魔法
               </div>
               {current.fieldSpells.length === 0 ? (
@@ -444,10 +448,10 @@ export const MagicItemModal: React.FC<{
                     return (
                       <div
                         key={`${sid}_${idx}`}
-                        className="p-3 rounded-xl border border-purple-500/40 bg-[var(--bg-elevated)] flex items-center justify-between gap-2"
+                        className="p-3 rounded-xl border border-white/50 bg-[#131c31] flex items-center justify-between gap-2"
                       >
                         <div>
-                          <div className="font-bold text-xs text-purple-200">{sp.name}</div>
+                          <div className="font-bold text-xs text-white">{sp.name}</div>
                           <div className="text-[11px] text-slate-300 mt-0.5">{sp.flavor}</div>
                         </div>
                         <button
@@ -464,7 +468,7 @@ export const MagicItemModal: React.FC<{
                               onClose();
                             }
                           }}
-                          className="shrink-0 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold min-h-[36px]"
+                          className="dq-cmd shrink-0 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 border border-[var(--border-gold)] text-slate-950 text-xs font-black min-h-[36px]"
                         >
                           詠唱
                         </button>
@@ -477,7 +481,7 @@ export const MagicItemModal: React.FC<{
 
             <div>
               <div className="text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
-                <Backpack className="w-3.5 h-3.5 text-sky-300" />
+                <Backpack className="w-3.5 h-3.5 text-[var(--text-gold)]" />
                 アイテム
               </div>
               {current.items.length === 0 ? (
@@ -492,10 +496,10 @@ export const MagicItemModal: React.FC<{
                     return (
                       <div
                         key={`${iid}_${idx}`}
-                        className="p-3 rounded-xl border border-sky-500/40 bg-[var(--bg-elevated)] flex items-center justify-between gap-2"
+                        className="p-3 rounded-xl border border-white/50 bg-[#131c31] flex items-center justify-between gap-2"
                       >
                         <div>
-                          <div className="font-bold text-xs text-sky-200">{it.name}</div>
+                          <div className="font-bold text-xs text-white">{it.name}</div>
                           <div className="text-[11px] text-slate-300 mt-0.5">{it.flavor}</div>
                         </div>
                         <button
@@ -520,7 +524,7 @@ export const MagicItemModal: React.FC<{
                               onClose();
                             }
                           }}
-                          className="shrink-0 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold min-h-[36px]"
+                          className="dq-cmd shrink-0 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 border border-[var(--border-gold)] text-slate-950 text-xs font-black min-h-[36px]"
                         >
                           使用
                         </button>
@@ -580,14 +584,14 @@ export const PassingBankModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/75 flex items-center justify-center p-3">
-      <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-5 space-y-3 max-h-[88vh] flex flex-col bg-[var(--bg-surface)]">
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 pb-2.5">
+      <div className="dq-window rounded-2xl max-w-2xl w-full p-5 space-y-3 max-h-[88vh] flex flex-col bg-[var(--bg-surface)]">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-white/25 pb-2.5">
           <div>
             <h2 className="font-dq font-black text-lg text-[var(--text-gold)] flex items-center gap-2">
               <Landmark className="w-5 h-5 text-[var(--text-gold)]" />
               銀行窓口{' '}
               {bp.remainingSteps > 0 ? (
-                <span className="tabular-nums text-sm text-sky-300">
+                <span className="tabular-nums text-sm text-slate-200">
                   (残り {bp.remainingSteps}歩)
                 </span>
               ) : null}
@@ -600,7 +604,7 @@ export const PassingBankModal: React.FC<{
             </div>
           </div>
           {bp.completedLap && (
-            <div className="px-3 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/70 text-emerald-300 text-xs font-bold tabular-nums">
+            <div className="px-3 py-1 rounded-xl bg-amber-400/15 border border-[var(--border-gold)] text-amber-200 text-xs font-bold tabular-nums">
               サラリー +{bp.salaryPaid.toLocaleString()}G / +{bp.expGained}EXP
             </div>
           )}
@@ -613,7 +617,7 @@ export const PassingBankModal: React.FC<{
         ) : (
           <>
             {actionHint && (
-              <div className="shrink-0 text-xs font-bold bg-indigo-950/70 border border-sky-400/50 text-sky-200 px-3 py-2 rounded-xl">
+              <div className="shrink-0 text-xs font-bold bg-[#131c31] border border-white/60 text-slate-100 px-3 py-2 rounded-xl">
                 {actionHint}
               </div>
             )}
@@ -623,10 +627,10 @@ export const PassingBankModal: React.FC<{
                 <button
                   type="button"
                   onClick={() => setBankTab('STOCK')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] border ${
                     bankTab === 'STOCK'
-                      ? 'bg-amber-400 text-slate-950 shadow font-black'
-                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                      ? 'bg-amber-400 text-slate-950 border-[var(--border-gold)] font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-200 hover:bg-slate-800 border-white/50'
                   }`}
                 >
                   <TrendingUp className="w-4 h-4" />
@@ -637,10 +641,10 @@ export const PassingBankModal: React.FC<{
                 <button
                   type="button"
                   onClick={() => setBankTab('INVEST')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] border ${
                     bankTab === 'INVEST'
-                      ? 'bg-emerald-500 text-white shadow font-black'
-                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                      ? 'bg-amber-400 text-slate-950 border-[var(--border-gold)] font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-200 hover:bg-slate-800 border-white/50'
                   }`}
                 >
                   <Hammer className="w-4 h-4" />
@@ -651,10 +655,10 @@ export const PassingBankModal: React.FC<{
                 <button
                   type="button"
                   onClick={() => setBankTab('JOB')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] border ${
                     bankTab === 'JOB'
-                      ? 'bg-indigo-500 text-white shadow font-black'
-                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                      ? 'bg-amber-400 text-slate-950 border-[var(--border-gold)] font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-200 hover:bg-slate-800 border-white/50'
                   }`}
                 >
                   <Swords className="w-4 h-4" />
@@ -665,10 +669,10 @@ export const PassingBankModal: React.FC<{
                 <button
                   type="button"
                   onClick={() => setBankTab('GEAR')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] ${
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 min-h-[38px] border ${
                     bankTab === 'GEAR'
-                      ? 'bg-amber-500 text-slate-950 shadow font-black'
-                      : 'bg-[var(--bg-elevated)] text-slate-300 hover:bg-slate-800 border border-slate-700'
+                      ? 'bg-amber-400 text-slate-950 border-[var(--border-gold)] font-black'
+                      : 'bg-[var(--bg-elevated)] text-slate-200 hover:bg-slate-800 border-white/50'
                   }`}
                 >
                   <Sword className="w-4 h-4" />
@@ -680,7 +684,7 @@ export const PassingBankModal: React.FC<{
             <div className="overflow-y-auto flex-1 space-y-2.5 pr-1">
               {bankTab === 'STOCK' && bp.canBuyStock && (
                 <div className="space-y-2.5">
-                  <div className="text-xs bg-indigo-950/55 border border-indigo-400/40 rounded-xl p-2.5 text-sky-200 flex items-center gap-2">
+                  <div className="text-xs bg-[#131c31] border border-white/40 rounded-xl p-2.5 text-slate-200 flex items-center gap-2">
                     <Lightbulb className="w-4 h-4 text-amber-300 shrink-0" />
                     <span>
                       自店や増資予定のお店が含まれるエリアの株を買うと、増資ごとの株価上昇＆配当が狙えます。
@@ -699,18 +703,18 @@ export const PassingBankModal: React.FC<{
                     return (
                       <div
                         key={aid}
-                        className="p-3.5 rounded-xl border border-slate-700 bg-[var(--bg-elevated)] space-y-1.5"
+                        className="p-3.5 rounded-xl border border-white/50 bg-[#131c31] space-y-1.5"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-gold)]/60 text-[var(--text-gold)] font-black text-xs">
+                            <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-white/50 text-[var(--text-gold)] font-black text-xs">
                               {tag}
                             </span>
                             <div>
                               <div className="font-bold text-sm text-white flex items-center gap-1.5">
                                 <span>{area.name}</span>
                                 {ownShops > 0 && (
-                                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-400/20 border border-[var(--border-gold)]/50 text-amber-300 font-bold">
+                                  <span className="text-[11px] px-2 py-0.5 rounded bg-amber-400/20 border border-[var(--border-gold)]/70 text-amber-300 font-bold">
                                     自店{ownShops}軒
                                   </span>
                                 )}
@@ -738,7 +742,7 @@ export const PassingBankModal: React.FC<{
                                     shares: n,
                                   })
                                 }
-                                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-35 text-white text-xs font-bold tabular-nums min-h-[36px]"
+                                className="dq-cmd px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] hover:bg-slate-800 border border-white/60 disabled:opacity-35 text-white text-xs font-bold tabular-nums min-h-[36px]"
                               >
                                 +{n}株 ({(unit * n).toLocaleString()}G)
                               </button>
@@ -754,7 +758,7 @@ export const PassingBankModal: React.FC<{
                                   shares: maxBuy,
                                 })
                               }
-                              className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-35 text-slate-950 text-xs font-black tabular-nums min-h-[36px]"
+                              className="dq-cmd px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 border border-[var(--border-gold)] disabled:opacity-35 text-slate-950 text-xs font-black tabular-nums min-h-[36px]"
                             >
                               MAX (+{maxBuy})
                             </button>
@@ -770,7 +774,7 @@ export const PassingBankModal: React.FC<{
               {bankTab === 'INVEST' && bp.canInvestOwnShop && (
                 <div className="space-y-3">
                   {bp.hasBankInvested ? (
-                    <div className="py-8 text-center text-sm font-bold text-emerald-300 bg-emerald-950/45 rounded-xl border border-emerald-400/50">
+                    <div className="py-8 text-center text-sm font-bold text-amber-200 bg-[#131c31] rounded-xl border border-[var(--border-gold)]">
                       今回の銀行通過での増資は完了しました。
                     </div>
                   ) : ownInvestableShops.length === 0 || !activeBankShop ? (
@@ -787,8 +791,8 @@ export const PassingBankModal: React.FC<{
                             onClick={() => setSelectedInvestTileId(s.id)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold border tabular-nums ${
                               s.id === activeBankShop.id
-                                ? 'bg-emerald-500 text-white border-emerald-300'
-                                : 'bg-[var(--bg-elevated)] border-slate-700 text-slate-300 hover:bg-slate-800'
+                                ? 'bg-amber-400 text-slate-950 border-[var(--border-gold)] font-black'
+                                : 'bg-[var(--bg-elevated)] border-white/50 text-slate-200 hover:bg-slate-800'
                             }`}
                           >
                             {s.name} ({(s.shopValue ?? s.basePrice ?? 0).toLocaleString()}G)
@@ -839,9 +843,9 @@ export const PassingBankModal: React.FC<{
 
                 return (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-emerald-400/50 space-y-2">
+                  <div className="p-3 rounded-xl bg-[#131c31] border border-white/60 space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="font-dq text-xs font-black text-emerald-300 tabular-nums">
+                      <span className="font-dq text-xs font-black text-[var(--text-gold)] tabular-nums">
                         継承スキル（最大2枠・装備中 {equippedInherits.length}/2）
                       </span>
                       <span className="text-xs text-slate-300">
@@ -867,10 +871,10 @@ export const PassingBankModal: React.FC<{
                                 onClick={() => handleToggleInherit(mJid)}
                                 className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition min-h-[34px] ${
                                   isSameCurrent
-                                    ? 'border-slate-600 bg-slate-800/70 text-slate-400 cursor-not-allowed'
+                                    ? 'border-slate-700 bg-slate-900/70 text-slate-500 cursor-not-allowed'
                                     : isEq
-                                      ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                                      : 'border-slate-600 bg-[var(--bg-surface)] text-slate-200 hover:border-sky-400'
+                                      ? 'border-[var(--border-gold)] bg-amber-400/20 text-amber-200'
+                                      : 'border-white/50 bg-[var(--bg-surface)] text-slate-200 hover:border-white'
                                 }`}
                               >
                                 ★{mj.name}：{mj.inheritPassiveName}
@@ -880,7 +884,7 @@ export const PassingBankModal: React.FC<{
                           })}
                         </div>
                         {equippedInherits.length > 0 && (
-                          <div className="text-xs text-slate-200 space-y-0.5 pt-1 border-t border-slate-700/70">
+                          <div className="text-xs text-slate-200 space-y-0.5 pt-1 border-t border-white/20">
                             {equippedInherits.map((eJid) => (
                               <div key={`bank_inh_${eJid}`}>
                                 <span className="text-amber-300 font-bold">
@@ -933,13 +937,11 @@ export const PassingBankModal: React.FC<{
                               key={jid}
                               className={`p-3 rounded-xl border flex items-start gap-2.5 ${
                                 isCur
-                                  ? 'border-amber-400 bg-indigo-950/75'
+                                  ? 'border-[var(--border-gold)] bg-amber-400/10'
                                   : unlocked
-                                    ? j.tier === 'SECRET'
-                                      ? 'border-amber-400/90 bg-amber-950/35'
-                                      : 'border-emerald-400/70 bg-[var(--bg-elevated)]'
+                                    ? 'border-white/60 bg-[var(--bg-elevated)]'
                                     : isSecretLevelGated
-                                      ? 'border-amber-500/50 bg-[var(--bg-elevated)]/90 opacity-90'
+                                      ? 'border-[var(--border-gold)]/60 bg-[var(--bg-elevated)]/90 opacity-90'
                                       : 'border-slate-700 bg-[var(--bg-elevated)]/60 opacity-65'
                               }`}
                             >
@@ -962,88 +964,88 @@ export const PassingBankModal: React.FC<{
                                   <span className="font-dq font-black text-sm text-white truncate">
                                     {isSecretUndiscovered ? '？？？ (シークレット)' : j.name}
                                   </span>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    {!isSecretUndiscovered && (
-                                      <span
-                                        className={`text-xs font-bold px-1.5 py-0.5 rounded tabular-nums border ${
-                                          isMastered
-                                            ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                                            : 'bg-slate-800 border-slate-600 text-emerald-300'
-                                        }`}
-                                      >
-                                        {isMastered ? '★MASTER' : `JLv${jLv}/5`}
-                                      </span>
-                                    )}
-                                    <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-white/25 text-[var(--text-gold)] shrink-0">
-                                      {isCur
-                                        ? '現在'
-                                        : isSecretLevelGated
-                                          ? '解放済(Lv5〜)'
-                                          : j.tier === 'SECRET'
-                                            ? '隠し職'
-                                            : j.tier === 'ULTIMATE'
-                                              ? '最上位'
-                                              : j.tier === 'ADVANCED'
-                                                ? '上級'
-                                                : '基本'}
-                                    </span>
-                                  </div>
-                                </div>
-                                {!isSecretUndiscovered && (
-                                  <div className="mt-1 space-y-0.5">
-                                    <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden border border-white/15">
-                                      <div
-                                        className={`h-full ${isMastered ? 'bg-amber-400' : 'bg-emerald-400'}`}
-                                        style={{ width: `${jExpPct}%` }}
-                                      />
-                                    </div>
-                                    <div className="text-xs text-slate-400 tabular-nums flex justify-between">
-                                      <span>
-                                        {isMastered
-                                          ? 'J-EXP MAX'
-                                          : `J-EXP ${jExp}/${nextJExp}`}
-                                      </span>
-                                      {bonusText && (
-                                        <span className="text-amber-300">
-                                          極意:{bonusText}
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {!isSecretUndiscovered && (
+                                        <span
+                                          className={`text-xs font-bold px-1.5 py-0.5 rounded tabular-nums border ${
+                                            isMastered
+                                              ? 'bg-amber-400/20 border-[var(--border-gold)] text-amber-200'
+                                              : 'bg-slate-900 border-white/40 text-slate-200'
+                                          }`}
+                                        >
+                                          {isMastered ? '★MASTER' : `JLv${jLv}/5`}
                                         </span>
                                       )}
+                                      <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-white/30 text-[var(--text-gold)] shrink-0">
+                                        {isCur
+                                          ? '現在'
+                                          : isSecretLevelGated
+                                            ? '解放済(Lv5〜)'
+                                            : j.tier === 'SECRET'
+                                              ? '隠し職'
+                                              : j.tier === 'ULTIMATE'
+                                                ? '最上位'
+                                                : j.tier === 'ADVANCED'
+                                                  ? '上級'
+                                                  : '基本'}
+                                      </span>
                                     </div>
                                   </div>
-                                )}
-                                <div className="text-xs text-emerald-200 mt-1 leading-snug">
-                                  {isSecretUndiscovered
-                                    ? '宝箱・カジノ・チャンスで「さとり／設計図」を入手すると正体が判明します'
-                                    : `${j.passiveName}: ${j.passiveDesc}`}
-                                </div>
-                                {!isSecretUndiscovered && (
-                                  <div className="text-xs text-sky-200 mt-0.5 leading-snug">
-                                    継承[{j.inheritPassiveName}]: {j.inheritPassiveDesc}
+                                  {!isSecretUndiscovered && (
+                                    <div className="mt-1 space-y-0.5">
+                                      <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden border border-white/20">
+                                        <div
+                                          className={`h-full ${isMastered ? 'bg-amber-400' : 'bg-slate-200'}`}
+                                          style={{ width: `${jExpPct}%` }}
+                                        />
+                                      </div>
+                                      <div className="text-xs text-slate-400 tabular-nums flex justify-between">
+                                        <span>
+                                          {isMastered
+                                            ? 'J-EXP MAX'
+                                            : `J-EXP ${jExp}/${nextJExp}`}
+                                        </span>
+                                        {bonusText && (
+                                          <span className="text-amber-300">
+                                            極意:{bonusText}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+                                  <div className="text-xs text-slate-200 mt-1 leading-snug">
+                                    {isSecretUndiscovered
+                                      ? '宝箱・カジノ・チャンスで「さとり／設計図」を入手すると正体が判明します'
+                                      : `${j.passiveName}: ${j.passiveDesc}`}
                                   </div>
-                                )}
-                                <div className="text-xs text-slate-400 mt-0.5">
-                                  条件: {j.unlockDesc}
-                                </div>
-                                {isSecretLevelGated && (
-                                  <div className="mt-1.5 text-xs font-bold text-amber-300">
-                                    解放済（Lv5以上で転職可）
+                                  {!isSecretUndiscovered && (
+                                    <div className="text-xs text-amber-200/90 mt-0.5 leading-snug">
+                                      継承[{j.inheritPassiveName}]: {j.inheritPassiveDesc}
+                                    </div>
+                                  )}
+                                  <div className="text-xs text-slate-400 mt-0.5">
+                                    条件: {j.unlockDesc}
                                   </div>
-                                )}
-                                {!isCur && unlocked && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onDispatch({
-                                        type: 'CHANGE_JOB',
-                                        playerId: current.id,
-                                        jobId: jid,
-                                      })
-                                    }
-                                    className="dq-cmd mt-2 w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs min-h-[34px]"
-                                  >
-                                    転職する
-                                  </button>
-                                )}
+                                  {isSecretLevelGated && (
+                                    <div className="mt-1.5 text-xs font-bold text-amber-300">
+                                      解放済（Lv5以上で転職可）
+                                    </div>
+                                  )}
+                                  {!isCur && unlocked && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onDispatch({
+                                          type: 'CHANGE_JOB',
+                                          playerId: current.id,
+                                          jobId: jid,
+                                        })
+                                      }
+                                      className="dq-cmd mt-2 w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 border border-[var(--border-gold)] text-slate-950 font-black text-xs min-h-[34px]"
+                                    >
+                                      転職する
+                                    </button>
+                                  )}
                               </div>
                             </div>
                           );
@@ -1057,7 +1059,7 @@ export const PassingBankModal: React.FC<{
 
               {bankTab === 'GEAR' && bp.canBuyEquipment && (
                 <div className="space-y-2.5">
-                  <div className="text-xs bg-amber-950/45 border border-amber-400/50 rounded-xl p-2.5 text-amber-200 flex items-center gap-2">
+                  <div className="text-xs bg-[#131c31] border border-[var(--border-gold)]/60 rounded-xl p-2.5 text-amber-200 flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
                     <span>
                       SSR・URなど激レア武具は非売品です。宝箱・モンスター討伐・チャンス・カジノで獲得できます。
@@ -1077,8 +1079,8 @@ export const PassingBankModal: React.FC<{
                         onClick={() => setBankGearTab(id)}
                         className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border min-h-[36px] ${
                           bankGearTab === id
-                            ? 'bg-amber-400 text-slate-950 border-white font-black'
-                            : 'bg-[var(--bg-elevated)] text-slate-300 border-slate-700 hover:bg-slate-800'
+                            ? 'bg-amber-400 text-slate-950 border-[var(--border-gold)] font-black'
+                            : 'bg-[var(--bg-elevated)] text-slate-200 border-white/50 hover:bg-slate-800'
                         }`}
                       >
                         {label}
@@ -1108,7 +1110,7 @@ export const PassingBankModal: React.FC<{
             <button
               type="button"
               onClick={() => onDispatch({ type: 'FINISH_BANK_PASS', playerId: current.id })}
-              className="dq-cmd shrink-0 w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 border-2 border-white text-slate-950 font-black text-sm shadow min-h-[48px]"
+              className="dq-cmd shrink-0 w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 border-2 border-[var(--border-gold)] text-slate-950 font-black text-sm shadow min-h-[48px]"
             >
               銀行を出て次へ進む
             </button>
@@ -1138,9 +1140,9 @@ export const VacantBuildModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/80 flex items-center justify-center p-3">
-      <div className="dq-window-gold rounded-2xl max-w-md w-full p-5 space-y-3 bg-[var(--bg-surface)]">
-        <h2 className="font-dq font-black text-lg text-emerald-300 border-b border-white/20 pb-2.5 flex items-center gap-2">
-          <Building2 className="w-5 h-5 text-emerald-400 shrink-0" />
+      <div className="dq-window rounded-2xl max-w-md w-full p-5 space-y-3 bg-[var(--bg-surface)]">
+        <h2 className="font-dq font-black text-lg text-[var(--text-gold)] border-b border-white/25 pb-2.5 flex items-center gap-2">
+          <Building2 className="w-5 h-5 text-[var(--text-gold)] shrink-0" />
           <span>{state.tiles[tid]?.name} に施設を建設 (+20EXP)</span>
         </h2>
         {!isMyTurn ? (
@@ -1164,10 +1166,10 @@ export const VacantBuildModal: React.FC<{
                       facilityType: f,
                     })
                   }
-                  className="dq-cmd w-full p-3 rounded-xl border border-emerald-400/60 bg-[var(--bg-elevated)] hover:bg-emerald-950/60 disabled:opacity-40 text-left flex justify-between items-center min-h-[48px]"
+                  className="dq-cmd w-full p-3 rounded-xl border border-white/60 bg-[#131c31] hover:bg-slate-800 hover:border-[var(--border-gold)] disabled:opacity-40 text-left flex justify-between items-center min-h-[48px]"
                 >
                   <span className="font-bold text-xs text-white flex items-center gap-2">
-                    <Hammer className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <Hammer className="w-4 h-4 text-[var(--text-gold)] shrink-0" />
                     <span>{getVacantFacilityName(f)}</span>
                   </span>
                   <span className="font-dq font-black text-base text-[var(--text-gold)] tabular-nums">

@@ -73,9 +73,19 @@ export const EquipCompareCard: React.FC<{
 
   let statText = '';
   if (item.kind === 'WEAPON') {
-    statText = `AT+${item.atBonus} MG+${item.mgBonus} SP+${item.spBonus}`;
+    const parts = [
+      item.atBonus ? `AT+${item.atBonus}` : '',
+      item.mgBonus ? `MG+${item.mgBonus}` : '',
+      item.spBonus ? `SP+${item.spBonus}` : '',
+    ].filter(Boolean);
+    statText = parts.join(' / ') || '基本武器';
   } else if (item.kind === 'ARMOR') {
-    statText = `DF+${item.dfBonus} HP+${item.hpBonus} MG+${item.mgBonus}`;
+    const parts = [
+      item.dfBonus ? `DF+${item.dfBonus}` : '',
+      item.hpBonus ? `HP+${item.hpBonus}` : '',
+      item.mgBonus ? `MG+${item.mgBonus}` : '',
+    ].filter(Boolean);
+    statText = parts.join(' / ') || '基本防具';
   } else if (item.kind === 'ATTACK_SPELL') {
     statText = `威力 ${item.power}`;
   } else if (item.kind === 'DEFENSE_SPELL') {
@@ -86,36 +96,38 @@ export const EquipCompareCard: React.FC<{
     statText = '消費アイテム';
   }
 
-  const diffs: [string, number][] = [
-    ['AT', preview.dAt],
-    ['DF', preview.dDf],
-    ['MG', preview.dMg],
-    ['SP', preview.dSp],
-    ['HP', preview.dHp],
-  ];
+  const nonZeroDiffs = (
+    [
+      ['AT', preview.dAt],
+      ['DF', preview.dDf],
+      ['MG', preview.dMg],
+      ['SP', preview.dSp],
+      ['HP', preview.dHp],
+    ] as [string, number][]
+  ).filter(([, v]) => v !== 0);
 
   const badgeEl =
     preview.verdict === 'EQUIPPED' ? (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/70 text-sky-200 text-[11px] font-bold shrink-0">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0b1120] border border-[#d4af37] text-[#fde68a] text-xs font-bold shrink-0">
         <CheckCircle2 className="w-3.5 h-3.5" />
         装備中
       </span>
     ) : preview.verdict === 'UPGRADE' ? (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/70 text-emerald-300 text-[11px] font-bold shrink-0 tabular-nums">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0b1120] border border-white/60 text-[#fde68a] text-xs font-bold shrink-0 tabular-nums">
         <TrendingUp className="w-3.5 h-3.5" />
         {item.kind === 'WEAPON' || item.kind === 'ARMOR'
-          ? `戦闘力 +${preview.powerDelta}`
+          ? `+${preview.powerDelta}`
           : '強化'}
       </span>
     ) : preview.verdict === 'DOWNGRADE' ? (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/70 text-rose-300 text-[11px] font-bold shrink-0 tabular-nums">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0b1120] border border-rose-400 text-rose-400 text-xs font-bold shrink-0 tabular-nums">
         <TrendingDown className="w-3.5 h-3.5" />
         {item.kind === 'WEAPON' || item.kind === 'ARMOR'
-          ? `戦闘力 ${preview.powerDelta}`
-          : '弱体化'}
+          ? `${preview.powerDelta}`
+          : '弱体'}
       </span>
     ) : preview.verdict === 'SIDEGRADE' ? (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-700 border border-slate-500 text-slate-200 text-[11px] font-bold shrink-0">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0b1120] border border-white/35 text-slate-200 text-xs font-bold shrink-0">
         <Minus className="w-3.5 h-3.5" />
         互角
       </span>
@@ -123,86 +135,72 @@ export const EquipCompareCard: React.FC<{
 
   return (
     <div
-      className={`p-3.5 rounded-xl border flex flex-col justify-between gap-2.5 transition ${
+      className={`p-3.5 rounded-xl border-2 flex flex-col justify-between gap-2 transition ${
         preview.isAlreadyEquipped
-          ? 'bg-sky-950/35 border-sky-400/70'
-          : `bg-[var(--bg-elevated)] ${rarity.borderClass} hover:brightness-110`
+          ? 'bg-[#131c31] border-[#d4af37]'
+          : 'bg-[#131c31] border-white/70 hover:border-[#d4af37]'
       }`}
     >
       <div className="space-y-1.5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-bold ${rarity.badgeClass}`}
-            >
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-[#0b1120] border border-white/40 text-xs font-bold text-[#fde68a]">
               {rarity.label}
             </span>
-            <span className="font-bold text-sm text-amber-200 leading-snug truncate">
+            <span className="font-bold text-sm text-white leading-snug truncate">
               {item.name}
             </span>
           </div>
           {badgeEl}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="font-bold text-sky-300 tabular-nums">{statText}</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-[#fde68a] tabular-nums">{statText}</span>
           {specialBadge && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/20 border border-[var(--border-gold)]/70 text-amber-200 font-bold text-[11px]">
-              <Sparkles className="w-3 h-3 shrink-0" />
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0b1120] border border-white/40 text-slate-200 font-bold text-xs">
+              <Sparkles className="w-3 h-3 shrink-0 text-[#fde68a]" />
               {specialBadge}
             </span>
           )}
         </div>
 
-        {diffs.some(([, v]) => v !== 0) && (
-          <div className="flex flex-wrap gap-1 pt-0.5">
-            {diffs
-              .filter(([, v]) => v !== 0)
-              .map(([lbl, v]) => (
-                <span
-                  key={lbl}
-                  className={`px-1.5 py-0.5 rounded text-[11px] font-bold tabular-nums ${
-                    v > 0
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                      : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                  }`}
-                >
-                  {lbl} {v > 0 ? `+${v}` : v}
-                </span>
-              ))}
+        {nonZeroDiffs.length > 0 && (
+          <div className="text-xs font-bold tabular-nums flex flex-wrap gap-x-2 gap-y-0.5">
+            {nonZeroDiffs.map(([lbl, v]) => (
+              <span key={lbl} className={v > 0 ? 'text-[#fde68a]' : 'text-rose-400'}>
+                {lbl} {v > 0 ? `+${v}` : v}
+              </span>
+            ))}
           </div>
         )}
 
         {preview.spellDeltaText && (
-          <div className="text-[11px] font-bold text-emerald-300">
+          <div className="text-xs font-bold text-[#fde68a]">
             {preview.spellDeltaText}
           </div>
         )}
 
         <details className="group pt-0.5">
-          <summary className="list-none inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer select-none">
+          <summary className="list-none inline-flex items-center gap-1 text-xs text-slate-300 hover:text-white cursor-pointer select-none">
             <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" />
-            効果説明を表示
+            説明を見る
           </summary>
-          <p className="mt-1 text-xs text-slate-300 leading-relaxed bg-[var(--bg-surface)]/70 rounded-lg p-2 border border-slate-700/70">
+          <p className="mt-1 text-xs text-slate-200 leading-relaxed bg-[#0b1120] rounded-lg p-2 border border-white/25">
             {item.flavor}
           </p>
         </details>
       </div>
 
-      <div className="pt-2 border-t border-slate-700/80 space-y-2">
+      <div className="pt-2 border-t border-white/20 space-y-2">
         <div className="flex items-center justify-between gap-2 text-xs">
           {preview.tradeInRefund > 0 ? (
             <span className="text-slate-300 tabular-nums">
-              定価 {item.price.toLocaleString()}G / 下取{' '}
-              <span className="text-emerald-300 font-bold">
-                -{preview.tradeInRefund.toLocaleString()}G
-              </span>
+              定価 {item.price.toLocaleString()}G / 下取 -{preview.tradeInRefund.toLocaleString()}G
             </span>
           ) : (
-            <span className="text-slate-400">実質支払額</span>
+            <span className="text-slate-300">支払額</span>
           )}
-          <span className="font-dq font-black text-base text-[var(--text-gold)] tabular-nums">
+          <span className="font-dq font-black text-base text-[#fde68a] tabular-nums">
             {preview.netCost.toLocaleString()}G
           </span>
         </div>
@@ -211,12 +209,12 @@ export const EquipCompareCard: React.FC<{
           type="button"
           disabled={!canAfford}
           onClick={onBuy}
-          className={`w-full py-2 px-3 rounded-xl font-bold text-xs transition min-h-[40px] ${
+          className={`w-full py-2 px-3 rounded-xl font-bold text-xs transition min-h-[40px] cursor-pointer ${
             preview.isAlreadyEquipped
-              ? 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700'
+              ? 'bg-[#0b1120] text-slate-400 cursor-not-allowed border border-white/25'
               : canAfford
-                ? 'bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 text-slate-950 shadow font-black'
-                : 'bg-slate-800/70 text-slate-400 cursor-not-allowed border border-slate-700/70'
+                ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 border-2 border-[#d4af37] shadow font-black'
+                : 'bg-[#0b1120] text-slate-400 cursor-not-allowed border border-white/25'
           }`}
         >
           {preview.isAlreadyEquipped
