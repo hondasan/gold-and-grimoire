@@ -237,7 +237,7 @@ describe('Treasure 16-Slot Roulette & Lobby Map Custom Presets', () => {
     expect(hpTrapRes.state.players[0].downTurns).toBe(0);
   });
 
-  it('preserves fixed structural tiles across all 11 maps under all 4 mapCustomPresets while boosting target event tiles', () => {
+  it('preserves fixed structural tiles across all 12 maps under all 4 mapCustomPresets while boosting target event tiles', () => {
     const fixedTypes = new Set<TileType>([
       'BANK',
       'MARK',

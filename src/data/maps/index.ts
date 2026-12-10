@@ -1,5 +1,6 @@
 import { MapDefinition, TileState } from '../../types/game';
 import { SIMPLE_RING_MAP } from './simpleRing';
+import { DUNGEON_ARENA_MAP } from './dungeonArena';
 import { SUNLIGHT_RING_MAP } from './sunlightRing';
 import { ROYAL_TWIN_RING_MAP } from './royalTwinRing';
 import { PIRATE_WIND_FORT_MAP } from './pirateWindFort';
@@ -36,6 +37,7 @@ function normalizeMap(def: MapDefinition): MapDefinition {
 
 export const MAPS: MapDefinition[] = [
   normalizeMap(SIMPLE_RING_MAP),
+  normalizeMap(DUNGEON_ARENA_MAP),
   normalizeMap(SUNLIGHT_RING_MAP),
   normalizeMap(ROYAL_TWIN_RING_MAP),
   normalizeMap(PIRATE_WIND_FORT_MAP),

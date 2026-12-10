@@ -4,10 +4,11 @@ import { TileState } from '../../types/game';
 import { getBranchPreviewOptions } from '../board';
 
 describe('Map Definitions Integrity', () => {
-  it('all 11 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
-    expect(MAPS.length).toBe(11);
+  it('all 12 maps have symmetric neighbors, zero consecutive branches, bank, 4 marks, valid warps, and full reachability', () => {
+    expect(MAPS.length).toBe(12);
 
     const expectedCounts: Record<string, number> = {
+      dungeon_arena: 29,
       royal_twin_ring: 29,
       pirate_wind_fort: 40,
       theater_aria: 28,
@@ -91,6 +92,11 @@ describe('Map Definitions Integrity', () => {
         }
       }
       expect(visited.size).toBe(map.tiles.length);
+
+      if (map.id === 'dungeon_arena') {
+        expect(map.tiles.filter((t) => t.type === 'TREASURE').length).toBe(5);
+        expect(map.tiles.filter((t) => t.type === 'MONSTER').length).toBe(6);
+      }
 
       if (map.id === 'alefgard') {
         const warpTiles = map.tiles.filter((t) => t.type === 'WARP');

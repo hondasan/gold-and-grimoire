@@ -15,7 +15,6 @@ import {
   Sparkles,
   Star,
   Swords,
-  Target,
   TrendingUp,
 } from 'lucide-react';
 import {
@@ -71,6 +70,7 @@ interface Board3DViewProps {
   viewportBoxRef?: React.RefObject<HTMLDivElement | null>;
   directionCandidateIds: string[];
   branchSummaries: BranchDirectionSummary[];
+  branchFocusBox?: { minX: number; maxX: number; minY: number; maxY: number } | null;
   hoveredBranchTileId: string | null;
   onHoverBranchTile: (tileId: string | null) => void;
   onWebGLFallback?: () => void;
@@ -328,6 +328,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   viewportBoxRef,
   directionCandidateIds,
   branchSummaries,
+  branchFocusBox = null,
   hoveredBranchTileId,
   onHoverBranchTile,
   onWebGLFallback,
@@ -381,6 +382,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       string,
       {
         badges: string;
+        primaryNextTileId: string;
         primaryHex: string;
         labels: string[];
         highlightCategory: HighlightCategory;
@@ -399,6 +401,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         if (!existing) {
           landingMap.set(l.targetTileId, {
             badges: bs.color.badge,
+            primaryNextTileId: bs.nextTileId,
             primaryHex: bs.color.hex,
             labels: [l.shortLabel],
             highlightCategory: l.highlightCategory,
@@ -414,6 +417,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           if (isDirHovered) {
             existing.isHovered = true;
             existing.primaryHex = bs.color.hex;
+            existing.primaryNextTileId = bs.nextTileId;
           }
         }
       });
@@ -504,8 +508,24 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     camTargetRef.current.pitch = getPitchRad(tiltPreset);
   }, [tiltPreset]);
 
-  // カメラモード反応：「FOLLOW」は人間もCPUも手番を自動追従、「OVERVIEW」は全体固定優先、「FREE」は位置保持
+  // カメラモード反応：分岐時は候補全体を見渡す引きカメラへ自動調整、通常はOVERVIEW/FOLLOWを優先
   useEffect(() => {
+    if (canChooseBranch && branchFocusBox && cameraMode !== 'OVERVIEW') {
+      const cx = (branchFocusBox.minX + branchFocusBox.maxX) / 2;
+      const cy = (branchFocusBox.minY + branchFocusBox.maxY) / 2;
+      const [wx, wz] = boardToWorld(cx, cy, W, H);
+      const el = hostRef.current;
+      const cw = el?.clientWidth || 1000;
+      const ch = el?.clientHeight || 680;
+      const aspect = cw / Math.max(1, ch);
+      const spanX = Math.max(12, (branchFocusBox.maxX - branchFocusBox.minX + 220) * WORLD_SCALE);
+      const spanZ = Math.max(12, (branchFocusBox.maxY - branchFocusBox.minY + 220) * WORLD_SCALE);
+      const neededDist = Math.max(spanX / Math.max(0.7, aspect), spanZ) * 1.15;
+      camTargetRef.current.tx = wx;
+      camTargetRef.current.tz = wz;
+      camTargetRef.current.dist = Math.max(30, Math.min(78, neededDist));
+      return;
+    }
     if (cameraMode === 'OVERVIEW') {
       camTargetRef.current.tx = 0;
       camTargetRef.current.tz = 0;
@@ -521,6 +541,8 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       camTargetRef.current.dist = isLargeMap ? 32 : 28;
     }
   }, [
+    canChooseBranch,
+    branchFocusBox,
     cameraMode,
     currentPlayer?.id,
     currentPlayer?.positionTileId,
@@ -1760,8 +1782,11 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       const hitTid = hits[0]?.object?.userData?.tileId as string | undefined;
       if (hitTid && state.tiles[hitTid]) {
         const tile = state.tiles[hitTid];
+        const hitLanding = canChooseBranch ? branchMeta.landingMap.get(hitTid) : undefined;
         if (canChooseBranch && state.stepMove?.validNextTileIds.includes(hitTid)) {
           onSelectBranchDirection(hitTid);
+        } else if (hitLanding) {
+          onSelectBranchDirection(hitLanding.primaryNextTileId);
         } else if (selectingTargetTile && onSelectTargetTile) {
           onSelectTargetTile(hitTid);
         } else {
@@ -1891,12 +1916,14 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               style={{ opacity: 0, visibility: 'hidden' }}
               onMouseEnter={() => {
                 if (isBranchNext) onHoverBranchTile(tile.id);
+                else if (landingInfo) onHoverBranchTile(landingInfo.primaryNextTileId);
               }}
               onMouseLeave={() => {
-                if (isBranchNext) onHoverBranchTile(null);
+                if (isBranchNext || landingInfo) onHoverBranchTile(null);
               }}
               onClick={() => {
                 if (isBranchNext) onSelectBranchDirection(tile.id);
+                else if (landingInfo) onSelectBranchDirection(landingInfo.primaryNextTileId);
                 else if (isTargetCandidate && onSelectTargetTile) onSelectTargetTile(tile.id);
                 else onInspectTile(tile);
               }}
@@ -2093,16 +2120,15 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               {landingInfo && (
                 <div
                   style={{ borderColor: landingInfo.primaryHex }}
-                  className={`px-2 py-0.5 rounded-full bg-[#0b1120]/95 border-2 text-[11px] font-bold whitespace-nowrap shadow-xl flex items-center gap-1 transition-transform ${
-                    landingInfo.isHovered ? 'scale-110 ring-2 ring-white/80' : ''
+                  className={`px-2.5 py-1 rounded-full bg-[#0b1120] border-2 text-xs font-black whitespace-nowrap shadow-xl flex items-center gap-1.5 transition-transform ${
+                    landingInfo.isHovered ? 'scale-110 ring-2 ring-white' : ''
                   }`}
                 >
                   <span
                     style={{ backgroundColor: landingInfo.primaryHex }}
-                    className="inline-flex items-center gap-0.5 px-1.5 rounded-full text-slate-950 font-black leading-tight"
+                    className="inline-flex items-center justify-center w-5 h-5 rounded-full text-slate-950 font-black leading-none shrink-0"
                   >
-                    <Target className="w-3 h-3" />
-                    {landingInfo.badges}停止
+                    {landingInfo.badges}
                   </span>
                   <span className={`px-1 rounded border ${HIGHLIGHT_CATEGORY_CLS[landingInfo.highlightCategory]}`}>
                     {landingInfo.labels[0]}
@@ -2112,7 +2138,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
               {dirColor && !landingInfo && (
                 <div
                   style={{ backgroundColor: dirColor.hex }}
-                  className="px-2 py-0.5 rounded-full border border-white text-slate-950 text-[11px] font-black whitespace-nowrap shadow"
+                  className="px-2 py-0.5 rounded-full border border-white text-slate-950 text-xs font-black whitespace-nowrap shadow"
                 >
                   {dirColor.badge} 進行候補
                 </div>
@@ -2221,18 +2247,18 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 <div
                   style={
                     branchCol
-                      ? { backgroundColor: branchCol.hex, boxShadow: `0 0 22px ${branchCol.hex}` }
+                      ? { backgroundColor: branchCol.hex, boxShadow: `0 0 24px ${branchCol.hex}` }
                       : undefined
                   }
-                  className="animate-arrow-pulse w-12 h-12 rounded-full hover:brightness-110 border-2 border-white flex flex-col items-center justify-center relative"
+                  className="animate-arrow-pulse w-14 h-14 rounded-full hover:brightness-110 border-2 border-white flex flex-col items-center justify-center relative"
                 >
                   {branchCol && (
-                    <span className="-top-2.5 px-1.5 rounded-full bg-slate-950 text-white border border-white text-[11px] font-black leading-tight absolute shadow">
+                    <span className="-top-2.5 px-2 py-0.5 rounded-full bg-slate-950 text-white border border-white text-xs font-black leading-tight absolute shadow">
                       {branchCol.badge}
                     </span>
                   )}
                   <Navigation
-                    className="w-6 h-6 text-slate-950 fill-slate-950"
+                    className="w-7 h-7 text-slate-950 fill-slate-950"
                     style={{ transform: `rotate(${angleDeg}deg)` }}
                   />
                 </div>

@@ -48,6 +48,9 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
   onInspectPlayer,
 }) => {
   const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [desktopExpanded, setDesktopExpanded] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
+  );
 
   const currentPlayer = state.players[state.currentPlayerIndex];
   const refPlayerId =
@@ -166,9 +169,58 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
         )}
       </div>
 
-      {/* PC・タブレット：幅272px スリム3層ゴールドHUD（z-20） */}
-      <div className="hidden sm:flex flex-col gap-1.5 absolute bottom-3 right-3 z-20 w-[272px] pointer-events-auto">
-        {state.players.map((p) => {
+      {/* PC・iPad：スリム折りたたみ対応HUD（z-20、iPad幅では初期コンパクト） */}
+      {!desktopExpanded ? (
+        <div className="hidden sm:flex items-center gap-1.5 absolute bottom-3 right-3 z-20 pointer-events-auto">
+          {myPlayer && (
+            <button
+              type="button"
+              onClick={() => onInspectPlayer(myPlayer.id)}
+              className="dq-window-gold min-h-[44px] rounded-xl px-3 py-1.5 flex items-center gap-2.5 text-left cursor-pointer hover:brightness-110 transition"
+              title="クリックして詳細ステータスを表示"
+            >
+              <span
+                className="w-3 h-3 rounded-full shrink-0 border border-white/80"
+                style={{ backgroundColor: myPlayer.color }}
+              />
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <span className="truncate max-w-[80px]">{myPlayer.name}</span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-[#d4af37]/50 text-[#fde68a] tabular-nums">
+                  {sortedIds.indexOf(myPlayer.id) + 1}位
+                </span>
+                <span className="font-dq text-sm text-[#fde68a] font-black tabular-nums">
+                  総{(netWorths[myPlayer.id] ?? 0).toLocaleString()}G
+                </span>
+              </div>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setDesktopExpanded(true)}
+            className="dq-window-gold min-h-[44px] px-3 rounded-xl text-xs font-bold text-[#fde68a] flex items-center gap-1 cursor-pointer hover:brightness-110 transition"
+            title="全員のステータスを展開"
+          >
+            <span>全員</span>
+            <ChevronUp className="w-4 h-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="hidden sm:flex flex-col gap-1.5 absolute bottom-3 right-3 z-20 w-[252px] pointer-events-auto">
+          <div className="flex items-center justify-between px-1">
+            <span className="px-2 py-0.5 rounded bg-[#0b1120]/90 border border-[#d4af37]/40 text-xs font-bold text-[#fde68a]">
+              プレイヤー状況
+            </span>
+            <button
+              type="button"
+              onClick={() => setDesktopExpanded(false)}
+              className="min-h-[32px] px-2.5 rounded-lg bg-[#0b1120]/95 hover:bg-slate-800 border border-[#d4af37]/50 text-xs font-bold text-slate-200 flex items-center gap-1 cursor-pointer"
+              title="プレイヤーカードをたたむ"
+            >
+              <span>たたむ</span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {state.players.map((p) => {
           const isCurrent = p.id === currentPlayer?.id;
           const isMe = p.id === myPlayerId;
           const worth = netWorths[p.id] ?? 0;
@@ -278,15 +330,15 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
                     style={{ backgroundColor: `${p.color}dd` }}
                     className="px-2.5 py-1 flex items-baseline justify-between font-dq font-black text-white itadaki-num-shadow tabular-nums"
                   >
-                    <div className="flex items-baseline gap-1 min-w-[96px]">
+                    <div className="flex items-baseline gap-1 min-w-[88px]">
                       <span className="font-sans text-[11px] text-white/90 font-bold">現金</span>
-                      <span className="text-base tracking-tight">
+                      <span className="text-sm sm:text-base tracking-tight">
                         {p.cash.toLocaleString()}
                       </span>
                     </div>
-                    <div className="flex items-baseline gap-1 min-w-[104px] justify-end">
+                    <div className="flex items-baseline gap-1 min-w-[96px] justify-end">
                       <span className="font-sans text-[11px] text-amber-100 font-bold">総資産</span>
-                      <span className="text-base text-[#fde68a] tracking-tight">
+                      <span className="text-sm sm:text-base text-[#fde68a] tracking-tight">
                         {worth.toLocaleString()}
                       </span>
                     </div>
@@ -337,7 +389,8 @@ export const PlayerHud: React.FC<PlayerHudProps> = ({
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
     </>
   );
 };

@@ -8,7 +8,7 @@ import { LobbyPlayerSlot, LobbySettings } from '../../types/game';
 import { createInitialGameState, reduceGameState } from '../reducer';
 
 describe('Full 4-CPU Automated Game Simulation', () => {
-  it('completes full TURN_LIMIT games cleanly across all 11 maps without stalling or NaN', () => {
+  it('completes full TURN_LIMIT games cleanly across all 12 maps without stalling or NaN', () => {
     const slots: LobbyPlayerSlot[] = [
       {
         slotIndex: 0,

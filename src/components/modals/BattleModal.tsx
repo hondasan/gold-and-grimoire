@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Backpack,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Crown,
   Eye,
@@ -9,7 +11,6 @@ import {
   Gift,
   Minimize2,
   Shield,
-  SkipForward,
   Skull,
   Sparkles,
   Store,
@@ -59,7 +60,7 @@ import {
 
 const ATK_CMD_LABEL: Record<BattleAttackCommand, string> = {
   ATTACK: 'たたかう',
-  SPECIAL: '必殺とくぎ',
+  SPECIAL: '必殺',
   MAGIC: 'じゅもん',
   FLEE: 'にげる',
 };
@@ -70,6 +71,20 @@ const DEF_CMD_LABEL: Record<BattleDefenseCommand, string> = {
   BARRIER: 'バリア',
   SURRENDER: 'こうさん',
 };
+
+function getAtkCmdBadgeStyle(cmd: BattleAttackCommand): string {
+  if (cmd === 'SPECIAL') return 'bg-rose-600 border-rose-200 text-white';
+  if (cmd === 'MAGIC') return 'bg-purple-600 border-purple-200 text-white';
+  if (cmd === 'FLEE') return 'bg-slate-700 border-slate-300 text-white';
+  return 'bg-sky-600 border-sky-200 text-white';
+}
+
+function getDefCmdBadgeStyle(cmd: BattleDefenseCommand): string {
+  if (cmd === 'COUNTER') return 'bg-amber-500 border-white text-slate-950';
+  if (cmd === 'BARRIER') return 'bg-violet-600 border-violet-200 text-white';
+  if (cmd === 'SURRENDER') return 'bg-slate-700 border-slate-300 text-white';
+  return 'bg-cyan-600 border-cyan-200 text-white';
+}
 
 function estimateCommandDamageRange(
   cmd: BattleAttackCommand,
@@ -146,11 +161,9 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   const [clashStage, setClashStage] = useState<'IDLE' | 'LUNGE' | 'IMPACT'>('IDLE');
   const [clashKey, setClashKey] = useState(0);
   const [hoveredAtkCmd, setHoveredAtkCmd] = useState<BattleAttackCommand | null>(null);
-  const [finalReplayStage, setFinalReplayStage] = useState<'IDLE' | 'LUNGE' | 'IMPACT' | 'KO' | 'DONE'>('DONE');
+  const [showBattleDetails, setShowBattleDetails] = useState(false);
   const [spectatorMinimized, setSpectatorMinimized] = useState(false);
   const lastSeenBattleLogsRef = useRef<number>(0);
-  const lastResultKeyRef = useRef<string | null>(null);
-  const lastResultKoRef = useRef<string | null>(null);
 
   const activeBattleLogCount =
     state.phase === 'BATTLE' && state.battle ? state.battle.logs.length : 0;
@@ -166,6 +179,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     lastSeenBattleLogsRef.current = 0;
     setClashStage('IDLE');
     setHoveredAtkCmd(null);
+    setShowBattleDetails(false);
     setSpectatorMinimized(false);
   }, [battleSessionKey]);
 
@@ -239,104 +253,57 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     };
   }, [state.phase, activeBattleLogCount, latestBattleLog]);
 
-  useEffect(() => {
-    if (state.phase !== 'BATTLE_RESULT' || !state.battleResult) {
-      lastResultKeyRef.current = null;
-      setFinalReplayStage('DONE');
-      return;
-    }
-    const res = state.battleResult;
-    const key = `${state.seq}_${res.winnerId ?? 'flee'}_${res.loserId ?? 'none'}`;
-    if (lastResultKeyRef.current === key) return;
-    lastResultKeyRef.current = key;
-
-    if (res.endedByFlee || !res.finalAtkCmd || !res.finalDefCmd) {
-      setFinalReplayStage('DONE');
-      return;
-    }
-
-    setFinalReplayStage('LUNGE');
-    const t1 = window.setTimeout(() => {
-      setFinalReplayStage('IMPACT');
-      if ((res.damageToAttacker ?? 0) > (res.damageToDefender ?? 0)) {
-        soundEngine.playCounterSpark();
-      } else if (res.finalIsCrit || res.finalAtkCmd === 'SPECIAL' || (res.damageToDefender ?? 0) >= 20) {
-        soundEngine.playCritImpact();
-      } else if (res.finalAtkCmd === 'MAGIC') {
-        soundEngine.playMagic();
-      } else {
-        soundEngine.playSlash();
-      }
-    }, 380);
-    const t2 = window.setTimeout(() => {
-      setFinalReplayStage('KO');
-      if (res.loserInCoffin && lastResultKoRef.current !== key) {
-        lastResultKoRef.current = key;
-        soundEngine.playKoCoffin();
-      }
-    }, 1180);
-    const t3 = window.setTimeout(() => {
-      setFinalReplayStage('DONE');
-    }, 1880);
-
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
-    };
-  }, [state.phase, state.battleResult, state.seq]);
-
   const renderCommandEffectOverlay = (opts: {
     keyVal: string | number;
-    stage: 'IDLE' | 'LUNGE' | 'IMPACT' | 'KO' | 'DONE';
+    stage: 'IDLE' | 'LUNGE' | 'IMPACT';
     atkName: string;
     defName: string;
     atkCmd: BattleAttackCommand;
     defCmd: BattleDefenseCommand;
-    clashLabel?: string | null;
     spellName?: string | null;
-    effectiveTag?: string | null;
     isCrit?: boolean;
     isCounterReverse: boolean;
   }) => {
-    const isImpact = opts.stage === 'IMPACT' || opts.stage === 'KO';
+    const isImpact = opts.stage === 'IMPACT';
+    const atkActionWord = opts.spellName
+      ? `${ATK_CMD_LABEL[opts.atkCmd]}（${opts.spellName}）`
+      : ATK_CMD_LABEL[opts.atkCmd];
     return (
       <div
         key={`clash_fx_${opts.keyVal}`}
         className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-start pt-2 px-2"
       >
-        <div className="animate-dq-clash-banner relative rounded-xl bg-[var(--bg-surface)]/95 border-2 border-[var(--border-gold)] px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.9)] text-center max-w-full">
-          <div className="font-dq text-xs font-black text-white flex items-center justify-center gap-1.5 flex-wrap">
-            <span className="text-sky-200">
-              {opts.atkName}【{opts.spellName ? opts.spellName : ATK_CMD_LABEL[opts.atkCmd]}】
+        <div className="animate-dq-clash-banner relative rounded-xl bg-[#0b1120]/95 border-2 border-[#d4af37] px-3.5 py-2 shadow-[0_8px_22px_rgba(0,0,0,0.9)] text-center max-w-full">
+          <div className="font-dq text-xs sm:text-sm font-black text-white flex items-center justify-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="text-sky-200">{opts.atkName}</span>
+              <span className={`px-2 py-0.5 rounded-md border text-xs font-black ${getAtkCmdBadgeStyle(opts.atkCmd)}`}>
+                {atkActionWord}
+              </span>
             </span>
-            <span className="text-[var(--text-gold)]">VS</span>
-            <span className="text-rose-200">
-              {opts.defName}【{DEF_CMD_LABEL[opts.defCmd]}】
+            <span className="text-[#fde68a]">▶</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="text-rose-200">{opts.defName}</span>
+              <span className={`px-2 py-0.5 rounded-md border text-xs font-black ${getDefCmdBadgeStyle(opts.defCmd)}`}>
+                {DEF_CMD_LABEL[opts.defCmd]}
+              </span>
             </span>
           </div>
-          <div className="flex items-center justify-center gap-1.5 flex-wrap mt-0.5">
-            {opts.effectiveTag && (
-              <span className="px-1.5 py-0.5 rounded bg-orange-600/90 border border-amber-200 text-[11px] font-bold text-white">
-                {opts.effectiveTag}
-              </span>
-            )}
-            {opts.isCrit && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[11px] font-black inline-flex items-center gap-0.5">
-                <Zap className="w-3 h-3" />
-                かいしん
-              </span>
-            )}
-            {opts.clashLabel && (
-              <span
-                className={`font-dq text-xs sm:text-sm font-black ${
-                  opts.isCounterReverse ? 'text-amber-300' : 'text-emerald-300'
-                }`}
-              >
-                {opts.clashLabel}
-              </span>
-            )}
-          </div>
+          {(opts.isCrit || opts.isCounterReverse) && (
+            <div className="flex items-center justify-center gap-1.5 mt-1">
+              {opts.isCrit && (
+                <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-xs font-black inline-flex items-center gap-0.5">
+                  <Zap className="w-3.5 h-3.5" />
+                  かいしんの いちげき！
+                </span>
+              )}
+              {opts.isCounterReverse && (
+                <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-xs font-black">
+                  カウンター せいこう！
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {isImpact && (
@@ -396,7 +363,7 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     );
   };
 
-  // 0-A. バトル決着リザルト画面（最終ターンアニメを再生してから結果カードへ移行）
+  // 0-A. バトル決着リザルト画面（余計な演出画面を挟まずシンプルに結果表示）
   if (state.phase === 'BATTLE_RESULT' && state.battleResult) {
     const res = state.battleResult;
     const canAck = controlledPlayerIds.includes(res.ackPlayerId);
@@ -407,181 +374,6 @@ export const BattleModal: React.FC<BattleModalProps> = ({
     if (!canAck && !hasHuman) return null;
     if (!canAck && spectatorMinimized) {
       return renderMinimizedRestoreButton(`${atkP?.name ?? ''} バトル決着`);
-    }
-
-    if (
-      finalReplayStage !== 'DONE' &&
-      !res.endedByFlee &&
-      res.finalAtkCmd &&
-      res.finalDefCmd
-    ) {
-      const replayCounterRev = (res.damageToAttacker ?? 0) > (res.damageToDefender ?? 0);
-      const replayAtkIsA = (res.finalAttackerId ?? res.attackerId) === res.attackerId;
-      const dmgToA = replayAtkIsA ? (res.damageToAttacker ?? 0) : (res.damageToDefender ?? 0);
-      const dmgToB = replayAtkIsA ? (res.damageToDefender ?? 0) : (res.damageToAttacker ?? 0);
-      const showImpact = finalReplayStage === 'IMPACT' || finalReplayStage === 'KO';
-      const hpADisp = showImpact
-        ? (res.finalHpA ?? atkP?.stats.hp ?? 0)
-        : Math.min(res.finalMaxHpA ?? atkP?.stats.maxHp ?? 100, (res.finalHpA ?? 0) + dmgToA);
-      const maxHpADisp = Math.max(1, res.finalMaxHpA ?? atkP?.stats.maxHp ?? 100);
-      const hpBDisp = showImpact
-        ? (res.finalHpB ?? defP?.stats.hp ?? 0)
-        : Math.min(res.finalMaxHpB ?? defP?.stats.maxHp ?? 100, (res.finalHpB ?? 0) + dmgToB);
-      const maxHpBDisp = Math.max(1, res.finalMaxHpB ?? defP?.stats.maxHp ?? 100);
-      const aDead = finalReplayStage === 'KO' && hpADisp <= 0;
-      const bDead = finalReplayStage === 'KO' && hpBDisp <= 0;
-
-      return (
-        <div className="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-3">
-          <div className="dq-window-gold rounded-2xl max-w-2xl w-full p-4 sm:p-5 space-y-3 bg-[var(--bg-surface)]">
-            <div className="flex items-center justify-between gap-2 border-b border-amber-400/40 pb-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Swords className="w-5 h-5 text-amber-300 shrink-0" />
-                <span className="font-dq font-black text-sm sm:text-base text-[var(--text-gold)] truncate">
-                  最終ターン・決着クラッシュ
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {!canAck && renderSpectatorBadgeAndMinimize()}
-                <button
-                  type="button"
-                  onClick={() => setFinalReplayStage('DONE')}
-                  className="px-3 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-slate-800 border border-[var(--border-gold)]/70 text-[11px] font-bold text-amber-200 transition inline-flex items-center gap-1"
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                  結果へスキップ
-                </button>
-              </div>
-            </div>
-
-            <div className="relative rounded-xl border-2 border-white/75 overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-rose-950/80 p-3 sm:p-4 min-h-[240px]">
-              {renderCommandEffectOverlay({
-                keyVal: `final_${state.seq}`,
-                stage: finalReplayStage,
-                atkName: res.finalAttackerName ?? atkP?.name ?? '',
-                defName: res.finalDefenderName ?? res.monsterName ?? defP?.name ?? '',
-                atkCmd: res.finalAtkCmd,
-                defCmd: res.finalDefCmd,
-                clashLabel: res.finalClashLabel,
-                spellName: res.finalSpellName,
-                effectiveTag: res.finalEffectiveTag,
-                isCrit: res.finalIsCrit,
-                isCounterReverse: replayCounterRev,
-              })}
-
-              <div className="relative z-10 grid grid-cols-2 gap-3 pt-16 items-end">
-                {/* 先攻側カード */}
-                <div
-                  className={`relative dq-window rounded-xl p-2.5 flex flex-col items-center gap-1.5 transition-transform duration-200 ${
-                    finalReplayStage === 'LUNGE' && replayAtkIsA
-                      ? 'translate-x-3 -translate-y-1'
-                      : showImpact && dmgToA > 0
-                        ? 'animate-battle-shake ring-2 ring-rose-400 bg-rose-950/45'
-                        : ''
-                  }`}
-                >
-                  {showImpact && dmgToA > 0 && (
-                    <div className="animate-dq-dmg-pop pointer-events-none absolute -top-4 left-1/2 z-30 px-2.5 py-0.5 rounded-full bg-rose-600 border-2 border-white font-dq font-black text-base text-white shadow-lg tabular-nums">
-                      {replayCounterRev && replayAtkIsA ? '倍返し ' : ''}-{dmgToA}
-                    </div>
-                  )}
-                  {atkP && (aDead ? (
-                    <CoffinPixelSprite size={60} ribbonColor={atkP.color} floatingSoul />
-                  ) : (
-                    <CharacterPixelSprite
-                      characterId={atkP.characterId}
-                      jobId={atkP.jobId}
-                      playerColor={atkP.color}
-                      isDarkLord={atkP.darkLordTurns > 0}
-                      animated
-                      size={64}
-                    />
-                  ))}
-                  <div className="font-dq font-black text-xs sm:text-sm text-white truncate max-w-full">
-                    {atkP?.name ?? res.finalAttackerName}
-                  </div>
-                  <div className="w-full space-y-0.5">
-                    <div className="flex justify-between font-dq text-xs font-black text-emerald-300 tabular-nums">
-                      <span>HP</span>
-                      <span>{hpADisp} / {maxHpADisp}</span>
-                    </div>
-                    <BattleHpBar
-                      hp={hpADisp}
-                      maxHp={maxHpADisp}
-                      fillClass="bg-emerald-400"
-                      heightClass="h-2.5"
-                    />
-                  </div>
-                </div>
-
-                {/* 迎撃側 / モンスターカード */}
-                <div
-                  className={`relative dq-window rounded-xl p-2.5 flex flex-col items-center gap-1.5 transition-transform duration-200 ${
-                    finalReplayStage === 'LUNGE' && !replayAtkIsA
-                      ? '-translate-x-3 -translate-y-1'
-                      : showImpact && dmgToB > 0
-                        ? 'animate-battle-shake ring-2 ring-amber-400 bg-rose-950/45'
-                        : ''
-                  }`}
-                >
-                  {showImpact && dmgToB > 0 && (
-                    <div className="animate-dq-dmg-pop pointer-events-none absolute -top-4 left-1/2 z-30 px-2.5 py-0.5 rounded-full bg-amber-400 border-2 border-white font-dq font-black text-base text-slate-950 shadow-lg tabular-nums">
-                      {res.finalIsCrit ? 'かいしん ' : ''}-{dmgToB}
-                    </div>
-                  )}
-                  {defP ? (
-                    bDead ? (
-                      <CoffinPixelSprite size={60} ribbonColor={defP.color} floatingSoul />
-                    ) : (
-                      <CharacterPixelSprite
-                        characterId={defP.characterId}
-                        jobId={defP.jobId}
-                        playerColor={defP.color}
-                        isDarkLord={defP.darkLordTurns > 0}
-                        animated
-                        size={64}
-                      />
-                    )
-                  ) : res.isFieldBoss ? (
-                    <BossArtwork
-                      bossId={res.defenderId}
-                      spriteDefId={res.monsterDefId ?? 'm_ancient_dragon'}
-                      name={res.monsterName ?? res.finalDefenderName}
-                      size="board"
-                      className={bDead ? 'opacity-30 grayscale scale-90 transition-all duration-300' : ''}
-                    />
-                  ) : (
-                    <MonsterPixelSprite
-                      monsterId={res.monsterDefId ?? 'm_slime_knight'}
-                      size={74}
-                      className={bDead ? 'opacity-30 grayscale scale-90 transition-all duration-300' : ''}
-                    />
-                  )}
-                  <div className="font-dq font-black text-xs sm:text-sm text-rose-200 truncate max-w-full">
-                    {defP?.name ?? res.monsterName ?? res.finalDefenderName}
-                  </div>
-                  <div className="w-full space-y-0.5">
-                    <div className="flex justify-between font-dq text-xs font-black text-rose-300 tabular-nums">
-                      <span>HP</span>
-                      <span>{hpBDisp} / {maxHpBDisp}</span>
-                    </div>
-                    <BattleHpBar
-                      hp={hpBDisp}
-                      maxHp={maxHpBDisp}
-                      fillClass="bg-rose-500"
-                      heightClass="h-2.5"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="dq-window rounded-xl p-2.5 text-center font-dq text-xs sm:text-sm font-bold text-sky-100">
-              {showImpact ? res.lastLogNote : '決着の一撃をくりだした！'}
-            </div>
-          </div>
-        </div>
-      );
     }
 
     const isAckWinner = res.winnerId === res.ackPlayerId;
@@ -668,31 +460,25 @@ export const BattleModal: React.FC<BattleModalProps> = ({
           )}
 
           {res.finalAtkCmd && res.finalDefCmd && !res.endedByFlee && (
-            <div className="bg-[var(--bg-elevated)] rounded-xl px-3 py-2 border border-[var(--border-gold)]/60 space-y-1">
-              <div className="text-[11px] font-bold text-[var(--text-gold)] tracking-wider inline-flex items-center justify-center gap-1">
-                <Swords className="w-3.5 h-3.5" />
-                決着の瞬間（ファイナルクラッシュ）
-              </div>
-              <div className="font-dq text-xs font-black text-white flex items-center justify-center gap-1.5 flex-wrap">
-                <span className="text-sky-200">
-                  {res.finalAttackerName}【{ATK_CMD_LABEL[res.finalAtkCmd]}】
+            <div className="bg-[#0b1120] rounded-xl p-3 border-2 border-white/60 text-left space-y-1">
+              <div className="font-dq text-sm text-white leading-relaxed">
+                ▶ {res.finalAttackerName} の【
+                <span className="text-amber-300">
+                  {res.finalSpellName ? res.finalSpellName : ATK_CMD_LABEL[res.finalAtkCmd]}
                 </span>
-                <span className="text-amber-300">VS</span>
-                <span className="text-rose-200">
-                  {res.finalDefenderName}【{DEF_CMD_LABEL[res.finalDefCmd]}】
-                </span>
+                】 ／ {res.finalDefenderName} の【{DEF_CMD_LABEL[res.finalDefCmd]}】
               </div>
-              {res.finalClashLabel && (
-                <div className="font-dq text-sm font-black text-amber-300">
-                  {res.finalClashLabel}
-                  {typeof res.damageToAttacker === 'number' &&
-                    res.damageToAttacker > 0 &&
-                    `（反撃 -${res.damageToAttacker}!!）`}
+              {(typeof res.damageToDefender === 'number' && res.damageToDefender > 0) ||
+              (typeof res.damageToAttacker === 'number' && res.damageToAttacker > 0) ? (
+                <div className="font-dq text-xs font-black text-amber-300 tabular-nums">
                   {typeof res.damageToDefender === 'number' &&
                     res.damageToDefender > 0 &&
-                    `（-${res.damageToDefender} ダメージ）`}
+                    `▶ ${res.finalDefenderName} に ${res.damageToDefender} のダメージ！ `}
+                  {typeof res.damageToAttacker === 'number' &&
+                    res.damageToAttacker > 0 &&
+                    `▶ 反撃！ ${res.finalAttackerName} に ${res.damageToAttacker} のダメージ！`}
                 </div>
-              )}
+              ) : null}
             </div>
           )}
 
@@ -1203,10 +989,11 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 flex items-center justify-center p-2 sm:p-4">
       <div
-        className={`dq-window-gold rounded-2xl max-w-2xl w-full p-3.5 sm:p-5 space-y-3 max-h-[95vh] overflow-y-auto bg-[var(--bg-surface)] ${
+        className={`dq-window-gold rounded-2xl max-w-2xl w-full p-3.5 sm:p-5 space-y-2.5 max-h-[95vh] overflow-y-auto bg-[var(--bg-surface)] ${
           b.monster?.isFieldBoss ? 'border-rose-400 shadow-[0_0_30px_rgba(244,63,94,0.45)]' : ''
         }`}
       >
+        {/* ヘッダー：バトル名・ラウンド・詳細切替 */}
         <div className="flex items-center justify-between gap-2 border-b border-white/20 pb-2">
           <div className="flex items-center gap-2 min-w-0">
             {b.monster?.isFieldBoss ? (
@@ -1216,26 +1003,166 @@ export const BattleModal: React.FC<BattleModalProps> = ({
             )}
             <span className="font-dq font-black text-base sm:text-lg text-[var(--text-gold)] truncate">
               {b.isPvp
-                ? '直接対決バトル'
+                ? `${playerB?.name ?? ''} との たいけつ！`
                 : b.monster?.isFieldBoss
-                  ? `${b.monster.name} 降臨戦`
-                  : `${b.monster?.name} があらわれた`}
+                  ? `${b.monster.name} が あらわれた！`
+                  : `${b.monster?.name} が あらわれた！`}
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {!isParticipant && renderSpectatorBadgeAndMinimize()}
-            <span className="font-dq px-2.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-gold)]/50 text-xs font-black text-sky-300 tabular-nums">
-              ROUND {b.round} / {b.maxRounds}
+            <span className="font-dq px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-gold)]/50 text-xs font-black text-sky-300 tabular-nums">
+              R{b.round}/{b.maxRounds}
             </span>
+            <button
+              type="button"
+              onClick={() => setShowBattleDetails((v) => !v)}
+              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                showBattleDetails
+                  ? 'bg-amber-400 text-slate-950 border-white'
+                  : 'bg-[var(--bg-elevated)] text-slate-200 border-slate-600 hover:bg-slate-800'
+              }`}
+            >
+              <span>くわしく</span>
+              {showBattleDetails ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
-        {/* 王道ドラクエ風 戦場ビューポート */}
-        <div className="relative rounded-xl border-2 border-white/75 overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-emerald-950 p-3">
-          {/* 地面ライン */}
+        {/* 上段：王道ドラクエ風 シンプルステータス窓（名前・Lv・HPのみ） */}
+        <div className="grid grid-cols-2 gap-2">
+          {/* 自分 / 先攻側 */}
+          <div
+            className={`dq-window rounded-xl px-3 py-2 space-y-1 ${
+              atkActorId === playerA.id ? 'border-amber-300 ring-1 ring-amber-400/50' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-dq font-black text-xs sm:text-sm text-white truncate">
+                  {playerA.name}
+                </span>
+                <span className="font-dq text-xs font-bold text-amber-200 shrink-0 tabular-nums">
+                  Lv.{playerA.level}
+                </span>
+              </div>
+              {firstTurnId === playerA.id && (
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/30 border border-sky-300/70 text-xs font-bold text-sky-200 shrink-0">
+                  先攻
+                </span>
+              )}
+            </div>
+            <div className="flex items-baseline justify-between font-dq">
+              <span className="text-xs font-black text-emerald-300">HP</span>
+              <span className="text-base sm:text-lg font-black text-white tabular-nums">
+                {statsA.hp} <span className="text-xs text-emerald-300">/ {statsA.maxHp}</span>
+              </span>
+            </div>
+            <BattleHpBar
+              hp={statsA.hp}
+              maxHp={statsA.maxHp}
+              fillClass="bg-gradient-to-r from-emerald-500 to-lime-400"
+              previewDmg={previewOnA ? previewDmg : null}
+            />
+          </div>
+
+          {/* 相手（モンスター / ライバル） */}
+          <div
+            className={`dq-window rounded-xl px-3 py-2 space-y-1 ${
+              playerB && atkActorId === playerB.id ? 'border-amber-300 ring-1 ring-amber-400/50' : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-dq font-black text-xs sm:text-sm text-rose-200 truncate">
+                  {playerB ? playerB.name : b.monster?.name}
+                </span>
+                <span className="font-dq text-xs font-bold text-rose-300 shrink-0 tabular-nums">
+                  Lv.{enemyLevel}
+                </span>
+              </div>
+              {playerB && firstTurnId === playerB.id && (
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/30 border border-sky-300/70 text-xs font-bold text-sky-200 shrink-0">
+                  先攻
+                </span>
+              )}
+            </div>
+            <div className="flex items-baseline justify-between font-dq">
+              <span className="text-xs font-black text-rose-300">HP</span>
+              <span className="text-base sm:text-lg font-black text-white tabular-nums">
+                {statsB.hp} <span className="text-xs text-rose-300">/ {statsB.maxHp}</span>
+              </span>
+            </div>
+            <BattleHpBar
+              hp={statsB.hp}
+              maxHp={statsB.maxHp}
+              fillClass="bg-rose-500"
+              previewDmg={previewOnB ? previewDmg : null}
+            />
+          </div>
+        </div>
+
+        {/* 詳細折りたたみパネル（「くわしく」押下時のみ表示） */}
+        {showBattleDetails && (
+          <div className="rounded-xl bg-[var(--bg-elevated)] border border-slate-700 p-2.5 space-y-2 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-bold text-sky-200">
+                  <span>{playerA.name}（{JOBS[playerA.jobId].name}）</span>
+                  <span className={`px-2 py-0.5 rounded text-xs font-black ${rankA.badgeClass}`}>
+                    戦力 {powA} [{rankA.rank}]
+                  </span>
+                </div>
+                {renderStatChips(statsA, statsB)}
+                <div className="text-xs text-slate-200 flex flex-wrap gap-2">
+                  <span>武器: {atkWeapon?.name ?? '素手'}</span>
+                  <span>防具: {atkArmor?.name ?? '普段着'}</span>
+                  <span>攻呪: {atkSpellA?.name ?? '魔力弾'}</span>
+                  <span>防呪: {defSpellA?.name ?? '基本障壁'}</span>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-bold text-rose-200">
+                  <span>{playerB ? `${playerB.name}（${JOBS[playerB.jobId].name}）` : b.monster?.name}</span>
+                  <span className={`px-2 py-0.5 rounded text-xs font-black border ${monsterRelCls}`}>
+                    {monsterRelLabel}・戦力 {powB} [{rankB.rank}]
+                  </span>
+                </div>
+                {renderStatChips(statsB, statsA)}
+                {playerB && (
+                  <div className="text-xs text-slate-200 flex flex-wrap gap-2">
+                    <span>武器: {defWeaponB?.name ?? '素手'}</span>
+                    <span>防具: {defArmorB?.name ?? '普段着'}</span>
+                    <span>攻呪: {atkSpellB?.name ?? '魔力弾'}</span>
+                    <span>防呪: {defSpellB?.name ?? '基本障壁'}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="pt-1.5 border-t border-slate-700/80 text-center text-xs text-slate-200 flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+              <span>
+                <strong className="text-rose-300">必殺</strong> ＞{' '}
+                <strong className="text-sky-300">ぼうぎょ</strong> ＞{' '}
+                <strong className="text-blue-200">たたかう</strong> ＞{' '}
+                <strong className="text-amber-300">カウンター</strong> ＞{' '}
+                <strong className="text-rose-300">必殺</strong>
+              </span>
+              <span className="text-slate-500">|</span>
+              <span>
+                <strong className="text-purple-300">じゅもん</strong>（防御貫通・<strong className="text-violet-300">バリア</strong>に弱い）
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* 中段：王道ドラクエ風 戦場ビューポート（スプライト対峙＋色分け行動札） */}
+        <div className="relative rounded-xl border-2 border-white/75 overflow-hidden bg-gradient-to-b from-indigo-950 via-slate-900 to-emerald-950 p-3 min-h-[168px] flex items-end">
           <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-emerald-950 via-emerald-900/60 to-transparent pointer-events-none" />
 
-          {/* 攻防クラッシュ演出オーバーレイ（コマンド別アニメ＋斬撃/必殺/魔法陣/盾/カウンター稲妻） */}
           {latestBattleLog &&
             clashStage !== 'IDLE' &&
             renderCommandEffectOverlay({
@@ -1245,478 +1172,138 @@ export const BattleModal: React.FC<BattleModalProps> = ({
               defName: latestDefActorName,
               atkCmd: latestBattleLog.atkCmd,
               defCmd: latestBattleLog.defCmd,
-              clashLabel: latestBattleLog.clashLabel,
               spellName: latestBattleLog.spellName,
-              effectiveTag: latestBattleLog.effectiveTag,
               isCrit: latestBattleLog.isCrit,
               isCounterReverse,
             })}
 
-          {!b.isPvp && b.monster ? (
-            /* モンスター戦：中央に大型ドットモンスター＋右上に敵ステータス、左下に自分 */
-            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-              {/* 自分側ステータス＋キャラ */}
-              <div
-                className={`relative sm:col-span-6 dq-window rounded-xl p-2.5 flex items-start gap-2.5 order-2 sm:order-1 transition-transform duration-200 ${
-                  clashStage === 'LUNGE' && latestAttackerIsA
-                    ? 'translate-x-2 -translate-y-1'
-                    : clashStage === 'IMPACT' && latestDmgToA > 0
-                      ? 'animate-battle-shake ring-2 ring-rose-400 bg-rose-950/40'
-                      : ''
-                }`}
-              >
-                {clashStage === 'IMPACT' && latestDmgToA > 0 && (
-                  <div className="animate-dq-dmg-pop pointer-events-none absolute -top-4 left-4 z-30 px-2.5 py-0.5 rounded-full bg-rose-600 border-2 border-white font-dq font-black text-sm text-white shadow-lg">
-                    {isCounterReverse && latestAttackerIsA ? '⚡倍返し ' : ''}-{latestDmgToA}!
-                  </div>
-                )}
-                <div className="flex flex-col items-center gap-1 shrink-0">
-                  {statsA.hp <= 0 ? (
-                    <CoffinPixelSprite size={48} ribbonColor={playerA.color} floatingSoul />
-                  ) : (
-                    <CharacterPixelSprite
-                      characterId={playerA.characterId}
-                      jobId={playerA.jobId}
-                      playerColor={playerA.color}
-                      isDarkLord={playerA.darkLordTurns > 0}
-                      animated
-                      size={54}
-                    />
-                  )}
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[var(--bg-elevated)] border border-slate-600 text-sky-200">
-                    {JOBS[playerA.jobId].name}
-                  </span>
-                </div>
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="font-dq font-black text-xs sm:text-sm text-white truncate">
-                      {playerA.name}
-                    </span>
-                    <span className="font-dq px-1.5 rounded bg-amber-400/25 border border-amber-300 text-xs font-black text-amber-200 tabular-nums">
-                      Lv.{playerA.level}
-                    </span>
-                    <span className={`font-dq px-2 py-0.5 rounded-md text-xs font-black shadow inline-flex items-center gap-1 tabular-nums ${rankA.badgeClass}`}>
-                      <Swords className="w-3 h-3" />
-                      {powA} [{rankA.rank}]
-                    </span>
-                    {firstTurnId === playerA.id && (
-                      <span className="px-1.5 py-0.5 rounded bg-sky-500/30 border border-sky-300/80 text-[11px] font-bold text-sky-200 inline-flex items-center gap-0.5">
-                        <Zap className="w-3 h-3" />
-                        先攻
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-0.5">
-                    <div className="flex justify-between items-center text-xs font-dq font-black text-emerald-300">
-                      <span>HP</span>
-                      <span className="tabular-nums text-base sm:text-lg text-white">
-                        {statsA.hp} <span className="text-xs text-emerald-300">/ {statsA.maxHp}</span>
-                      </span>
-                    </div>
-                    <BattleHpBar
-                      hp={statsA.hp}
-                      maxHp={statsA.maxHp}
-                      fillClass="bg-gradient-to-r from-emerald-500 to-lime-400"
-                      previewDmg={previewOnA ? previewDmg : null}
-                    />
-                  </div>
-                  {renderStatChips(statsA, statsB)}
-                  {(atkWeapon || atkArmor) && (
-                    <div className="text-[11px] text-amber-200 font-bold flex flex-wrap items-center gap-1.5 bg-[var(--bg-surface)]/80 rounded-lg px-2 py-1 border border-slate-700">
-                      {atkWeapon && (
-                        <span className="inline-flex items-center gap-1 flex-wrap">
-                          <span className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${getItemRarity(atkWeapon).badgeClass}`}>
-                            {getItemRarity(atkWeapon).label}
-                          </span>
-                          <Sword className="w-3 h-3 text-amber-300" />
-                          {atkWeapon.name}
-                          {getEquipmentSpecialBadge(atkWeapon) && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/40 text-[11px] text-amber-100">
-                              {getEquipmentSpecialBadge(atkWeapon)}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                      {atkArmor && (
-                        <span className="inline-flex items-center gap-1 flex-wrap text-sky-200">
-                          <Shield className="w-3 h-3 text-sky-300" />
-                          {atkArmor.name}
-                          {getEquipmentSpecialBadge(atkArmor) && (
-                            <span className="px-1.5 py-0.5 rounded bg-sky-400/20 border border-sky-300/40 text-[11px] text-sky-100">
-                              {getEquipmentSpecialBadge(atkArmor)}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* モンスター側 */}
-              <div className="sm:col-span-6 flex flex-col items-center order-1 sm:order-2 space-y-1.5">
-                <div className="dq-window rounded-xl px-3 py-2 w-full space-y-1.5 bg-[var(--bg-elevated)]">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                      <span className="font-dq font-black text-sm text-rose-200 truncate">
-                        {b.monster.name}
-                      </span>
-                      <span className="font-dq px-1.5 rounded bg-rose-500/25 border border-rose-400 text-xs font-black text-rose-200 shrink-0 tabular-nums">
-                        Lv.{enemyLevel}
-                      </span>
-                      <span className={`font-dq px-2 py-0.5 rounded-md text-xs font-black shrink-0 shadow inline-flex items-center gap-1 tabular-nums ${rankB.badgeClass}`}>
-                        <Swords className="w-3 h-3" />
-                        {powB} [{rankB.rank}]
-                      </span>
-                      <span className={`px-1.5 py-0.5 rounded border text-[11px] font-bold shrink-0 ${monsterRelCls}`}>
-                        {monsterRelLabel}
-                      </span>
-                    </div>
-                    <span className="font-dq text-base font-black tabular-nums text-white shrink-0">
-                      <span className="text-[11px] text-rose-300 mr-1">HP</span>
-                      {statsB.hp}/{statsB.maxHp}
-                    </span>
-                  </div>
-                  <BattleHpBar
-                    hp={statsB.hp}
-                    maxHp={statsB.maxHp}
-                    fillClass="bg-rose-500"
-                    heightClass="h-2.5"
-                    previewDmg={previewOnB ? previewDmg : null}
-                  />
-                  <div className="grid grid-cols-4 gap-1 text-center font-dq text-[11px] font-black tabular-nums">
-                    <span className="bg-[var(--bg-surface)] rounded py-0.5 border border-slate-700 text-rose-200">
-                      AT {statsB.at}
-                    </span>
-                    <span className="bg-[var(--bg-surface)] rounded py-0.5 border border-slate-700 text-sky-200">
-                      DF {statsB.df}
-                    </span>
-                    <span className="bg-[var(--bg-surface)] rounded py-0.5 border border-slate-700 text-purple-200">
-                      MG {statsB.mg}
-                    </span>
-                    <span className="bg-[var(--bg-surface)] rounded py-0.5 border border-slate-700 text-amber-200">
-                      SP {statsB.sp}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  key={`mon_hit_${b.logs.length}`}
-                  className={`relative py-1 flex flex-col items-center transition-transform duration-200 ${
-                    clashStage === 'LUNGE' && !latestAttackerIsA
-                      ? '-translate-x-2 translate-y-1'
-                      : clashStage === 'IMPACT' && latestDmgToB > 0
-                        ? 'animate-battle-shake'
-                        : ''
-                  }`}
-                >
-                  {clashStage === 'IMPACT' && latestDmgToB > 0 && (
-                    <div className="animate-dq-dmg-pop pointer-events-none absolute -top-2 z-30 px-2.5 py-0.5 rounded-full bg-amber-400 border-2 border-white font-dq font-black text-base text-slate-950 shadow-lg tabular-nums">
-                      {latestBattleLog?.isCrit ? 'かいしん ' : ''}-{latestDmgToB}
-                    </div>
-                  )}
-                  {b.monster.isFieldBoss ? (
-                    <BossArtwork
-                      bossId={b.defenderId}
-                      spriteDefId={b.monster.spriteDefId ?? b.monster.defId}
-                      name={b.monster.name}
-                      size="battle"
-                      className={clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-125' : ''}
-                    />
-                  ) : (
-                    <MonsterPixelSprite
-                      monsterId={b.monster.spriteDefId ?? b.monster.defId}
-                      size={98}
-                      className={`drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)] ${
-                        clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-150' : ''
-                      }`}
-                    />
-                  )}
-                  <div className="w-24 h-3 rounded-full bg-black/55 -mt-2" />
-                </div>
-              </div>
-            </div>
-          ) : (
-            /* PvP直接対決：双方の見やすいドラクエ風ステータスウィンドウ＋対峙スプライト */
-            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3 items-stretch">
-              {/* プレイヤーA（先攻・仕掛側） */}
-              <div
-                className={`relative dq-window rounded-xl p-2.5 sm:p-3 flex flex-col gap-2 transition-transform duration-200 ${
-                  atkActorId === playerA.id ? 'border-amber-300 ring-2 ring-amber-400/40' : ''
-                } ${
-                  clashStage === 'LUNGE' && latestAttackerIsA
-                    ? 'translate-x-2'
-                    : clashStage === 'IMPACT' && latestDmgToA > 0
-                      ? 'animate-battle-shake ring-2 ring-rose-400 bg-rose-950/40'
-                      : ''
-                }`}
-              >
-                {clashStage === 'IMPACT' && latestDmgToA > 0 && (
-                  <div className="animate-dq-dmg-pop pointer-events-none absolute -top-3 right-2 z-30 px-2.5 py-0.5 rounded-full bg-rose-600 border-2 border-white font-dq font-black text-sm text-white shadow-lg tabular-nums">
-                    {isCounterReverse && latestAttackerIsA ? '倍返し ' : latestBattleLog?.isCrit && !latestAttackerIsA ? 'かいしん ' : ''}-{latestDmgToA}
-                  </div>
-                )}
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className="rounded-xl p-1 border border-white/40 bg-slate-900/80 shrink-0"
-                    style={{ boxShadow: `0 0 12px ${playerA.color}44` }}
-                  >
-                    {statsA.hp <= 0 ? (
-                      <CoffinPixelSprite size={48} ribbonColor={playerA.color} floatingSoul />
-                    ) : (
-                      <CharacterPixelSprite
-                        characterId={playerA.characterId}
-                        jobId={playerA.jobId}
-                        playerColor={playerA.color}
-                        isDarkLord={playerA.darkLordTurns > 0}
-                        animated
-                        size={56}
-                      />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-1 flex-wrap">
-                      <span className="font-dq font-black text-sm text-white truncate">
-                        {playerA.name}
-                      </span>
-                      <span className="font-dq px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300 text-[11px] text-amber-200 font-black tabular-nums">
-                        Lv.{playerA.level}
-                      </span>
-                      {firstTurnId === playerA.id && (
-                        <span className="px-1.5 py-0.5 rounded bg-sky-500/30 border border-sky-300 text-[11px] text-sky-200 font-bold inline-flex items-center gap-0.5">
-                          <Zap className="w-3 h-3" />
-                          先攻
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-slate-600 text-sky-200">
-                        {JOBS[playerA.jobId].name}
-                      </span>
-                      <span className={`font-dq px-2 py-0.5 rounded-md text-xs font-black shadow inline-flex items-center gap-1 tabular-nums ${rankA.badgeClass}`}>
-                        <Swords className="w-3 h-3" />
-                        {powA} [{rankA.rank}]
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* HPバー */}
-                <div className="space-y-0.5">
-                  <div className="font-dq flex justify-between items-center text-xs font-black text-emerald-300">
-                    <span>HP</span>
-                    <span className="text-base sm:text-lg text-white tabular-nums">
-                      {statsA.hp} <span className="text-xs text-emerald-300">/ {statsA.maxHp}</span>
-                    </span>
-                  </div>
-                  <BattleHpBar
-                    hp={statsA.hp}
-                    maxHp={statsA.maxHp}
-                    fillClass="bg-gradient-to-r from-emerald-500 to-lime-400"
-                    previewDmg={previewOnA ? previewDmg : null}
-                  />
-                </div>
-
-                {renderStatChips(statsA, statsB)}
-
-                <div className="text-[11px] text-slate-200 bg-[var(--bg-surface)]/90 border border-slate-700 rounded-lg px-2.5 py-1.5 flex flex-wrap gap-x-2.5 gap-y-1">
-                  <span className="text-amber-200 inline-flex items-center gap-1">
-                    <Sword className="w-3 h-3" />
-                    {atkWeapon ? atkWeapon.name : '素手'}
-                    {atkWeapon && getEquipmentSpecialBadge(atkWeapon) && (
-                      <span className="ml-0.5 px-1.5 rounded bg-amber-400/20 text-[11px] text-amber-100">
-                        {getEquipmentSpecialBadge(atkWeapon)}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-sky-200 inline-flex items-center gap-1">
-                    <Shield className="w-3 h-3" />
-                    {atkArmor ? atkArmor.name : '普段着'}
-                    {atkArmor && getEquipmentSpecialBadge(atkArmor) && (
-                      <span className="ml-0.5 px-1.5 rounded bg-sky-400/20 text-[11px] text-sky-100">
-                        {getEquipmentSpecialBadge(atkArmor)}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-purple-200 truncate inline-flex items-center gap-1">
-                    <Sparkles className="w-3 h-3" />
-                    {atkSpellA ? atkSpellA.name : '魔力弾'}
-                  </span>
-                  <span className="text-indigo-200 truncate inline-flex items-center gap-1">
-                    <Shield className="w-3 h-3 text-indigo-300" />
-                    {defSpellA ? defSpellA.name : '基本障壁'}
-                  </span>
-                </div>
-              </div>
-
-              {/* プレイヤーB（迎撃側） */}
-              {playerB && (
-                <div
-                  className={`relative dq-window rounded-xl p-2.5 sm:p-3 flex flex-col gap-2 transition-transform duration-200 ${
-                    atkActorId === playerB.id ? 'border-amber-300 ring-2 ring-amber-400/40' : ''
-                  } ${
-                    clashStage === 'LUNGE' && !latestAttackerIsA
-                      ? '-translate-x-2'
-                      : clashStage === 'IMPACT' && latestDmgToB > 0
-                        ? 'animate-battle-shake ring-2 ring-rose-400 bg-rose-950/40'
-                        : ''
-                  }`}
-                >
-                  {clashStage === 'IMPACT' && latestDmgToB > 0 && (
-                    <div className="animate-dq-dmg-pop pointer-events-none absolute -top-3 left-2 z-30 px-2.5 py-0.5 rounded-full bg-amber-400 border-2 border-white font-dq font-black text-sm text-slate-950 shadow-lg tabular-nums">
-                      {isCounterReverse && !latestAttackerIsA ? '倍返し ' : latestBattleLog?.isCrit && latestAttackerIsA ? 'かいしん ' : ''}-{latestDmgToB}
-                    </div>
-                  )}
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="rounded-xl p-1 border border-white/40 bg-slate-900/80 shrink-0"
-                      style={{ boxShadow: `0 0 12px ${playerB.color}44` }}
-                    >
-                      {statsB.hp <= 0 ? (
-                        <CoffinPixelSprite size={48} ribbonColor={playerB.color} floatingSoul />
-                      ) : (
-                        <CharacterPixelSprite
-                          characterId={playerB.characterId}
-                          jobId={playerB.jobId}
-                          playerColor={playerB.color}
-                          isDarkLord={playerB.darkLordTurns > 0}
-                          animated
-                          size={56}
-                        />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1 flex-wrap">
-                        <span className="font-dq font-black text-sm text-white truncate">
-                          {playerB.name}
-                        </span>
-                        <span className="font-dq px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300 text-[11px] text-amber-200 font-black tabular-nums">
-                          Lv.{playerB.level}
-                        </span>
-                        {firstTurnId === playerB.id && (
-                          <span className="px-1.5 py-0.5 rounded bg-sky-500/30 border border-sky-300 text-[11px] text-sky-200 font-bold inline-flex items-center gap-0.5">
-                            <Zap className="w-3 h-3" />
-                            先攻
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-slate-600 text-rose-200">
-                          {JOBS[playerB.jobId].name}
-                        </span>
-                        <span className={`font-dq px-2 py-0.5 rounded-md text-xs font-black shadow inline-flex items-center gap-1 tabular-nums ${rankB.badgeClass}`}>
-                          <Swords className="w-3 h-3" />
-                          {powB} [{rankB.rank}]
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <div className="font-dq flex justify-between items-center text-xs font-black text-rose-300">
-                      <span>HP</span>
-                      <span className="text-base sm:text-lg text-white tabular-nums">
-                        {statsB.hp} <span className="text-xs text-rose-300">/ {statsB.maxHp}</span>
-                      </span>
-                    </div>
-                    <BattleHpBar
-                      hp={statsB.hp}
-                      maxHp={statsB.maxHp}
-                      fillClass="bg-gradient-to-r from-rose-500 to-orange-400"
-                      previewDmg={previewOnB ? previewDmg : null}
-                    />
-                  </div>
-
-                  {renderStatChips(statsB, statsA)}
-
-                  <div className="text-[11px] text-slate-200 bg-[var(--bg-surface)]/90 border border-slate-700 rounded-lg px-2.5 py-1.5 flex flex-wrap gap-x-2.5 gap-y-1">
-                    <span className="text-amber-200 inline-flex items-center gap-1">
-                      <Sword className="w-3 h-3" />
-                      {defWeaponB ? defWeaponB.name : '素手'}
-                      {defWeaponB && getEquipmentSpecialBadge(defWeaponB) && (
-                        <span className="ml-0.5 px-1.5 rounded bg-amber-400/20 text-[11px] text-amber-100">
-                          {getEquipmentSpecialBadge(defWeaponB)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-sky-200 inline-flex items-center gap-1">
-                      <Shield className="w-3 h-3" />
-                      {defArmorB ? defArmorB.name : '普段着'}
-                      {defArmorB && getEquipmentSpecialBadge(defArmorB) && (
-                        <span className="ml-0.5 px-1.5 rounded bg-sky-400/20 text-[11px] text-sky-100">
-                          {getEquipmentSpecialBadge(defArmorB)}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-purple-200 truncate inline-flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" />
-                      {atkSpellB ? atkSpellB.name : '魔力弾'}
-                    </span>
-                    <span className="text-indigo-200 truncate inline-flex items-center gap-1">
-                      <Shield className="w-3 h-3 text-indigo-300" />
-                      {defSpellB ? defSpellB.name : '基本障壁'}
-                    </span>
-                  </div>
+          <div className="relative z-10 w-full grid grid-cols-2 gap-4 items-end pt-10">
+            {/* 左：プレイヤーA */}
+            <div
+              className={`relative flex flex-col items-center transition-transform duration-200 ${
+                clashStage === 'LUNGE' && latestAttackerIsA
+                  ? 'translate-x-4 -translate-y-1'
+                  : clashStage === 'IMPACT' && latestDmgToA > 0
+                    ? 'animate-battle-shake'
+                    : ''
+              }`}
+            >
+              {clashStage === 'IMPACT' && latestDmgToA > 0 && (
+                <div className="animate-dq-dmg-pop pointer-events-none absolute -top-6 z-30 px-3 py-0.5 rounded-full bg-rose-600 border-2 border-white font-dq font-black text-base text-white shadow-lg tabular-nums">
+                  {isCounterReverse && latestAttackerIsA ? '倍返し ' : ''}-{latestDmgToA}
                 </div>
               )}
+              {statsA.hp <= 0 ? (
+                <CoffinPixelSprite size={58} ribbonColor={playerA.color} floatingSoul />
+              ) : (
+                <CharacterPixelSprite
+                  characterId={playerA.characterId}
+                  jobId={playerA.jobId}
+                  playerColor={playerA.color}
+                  isDarkLord={playerA.darkLordTurns > 0}
+                  animated
+                  size={68}
+                />
+              )}
+              <div className="w-16 h-2.5 rounded-full bg-black/55 -mt-1" />
             </div>
-          )}
+
+            {/* 右：モンスター or プレイヤーB */}
+            <div
+              key={`opp_hit_${b.logs.length}`}
+              className={`relative flex flex-col items-center transition-transform duration-200 ${
+                clashStage === 'LUNGE' && !latestAttackerIsA
+                  ? '-translate-x-4 -translate-y-1'
+                  : clashStage === 'IMPACT' && latestDmgToB > 0
+                    ? 'animate-battle-shake'
+                    : ''
+              }`}
+            >
+              {clashStage === 'IMPACT' && latestDmgToB > 0 && (
+                <div className="animate-dq-dmg-pop pointer-events-none absolute -top-6 z-30 px-3 py-0.5 rounded-full bg-amber-400 border-2 border-white font-dq font-black text-base text-slate-950 shadow-lg tabular-nums">
+                  {latestBattleLog?.isCrit ? 'かいしん ' : ''}-{latestDmgToB}
+                </div>
+              )}
+              {b.isPvp && playerB ? (
+                statsB.hp <= 0 ? (
+                  <CoffinPixelSprite size={58} ribbonColor={playerB.color} floatingSoul />
+                ) : (
+                  <CharacterPixelSprite
+                    characterId={playerB.characterId}
+                    jobId={playerB.jobId}
+                    playerColor={playerB.color}
+                    isDarkLord={playerB.darkLordTurns > 0}
+                    animated
+                    size={68}
+                  />
+                )
+              ) : b.monster?.isFieldBoss ? (
+                <BossArtwork
+                  bossId={b.defenderId}
+                  spriteDefId={b.monster.spriteDefId ?? b.monster.defId}
+                  name={b.monster.name}
+                  size="battle"
+                  className={clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-125' : ''}
+                />
+              ) : (
+                <MonsterPixelSprite
+                  monsterId={b.monster?.spriteDefId ?? b.monster?.defId ?? 'm_slime_knight'}
+                  size={96}
+                  className={`drop-shadow-[0_8px_12px_rgba(0,0,0,0.85)] ${
+                    clashStage === 'IMPACT' && latestDmgToB > 0 ? 'brightness-150' : ''
+                  }`}
+                />
+              )}
+              <div className="w-20 h-2.5 rounded-full bg-black/55 -mt-1.5" />
+            </div>
+          </div>
         </div>
 
-        {/* メッセージウィンドウ */}
-        <div className="dq-window rounded-xl p-2.5 text-xs space-y-1 max-h-24 overflow-y-auto bg-[var(--bg-elevated)]">
-          {b.logs.length === 0 ? (
-            <div className="text-white font-bold">
-              {b.isPvp ? `${playerB?.name} とバトルになった` : `${b.monster?.name} が勝負を挑んできた`}
+        {/* 下段1：ドラクエ風 黒紺メッセージウィンドウ（直前の行動を常時大きく表示） */}
+        <div className="dq-window rounded-xl px-4 py-3 bg-[#0b1120] border-2 border-white/80 font-dq text-sm sm:text-base leading-relaxed space-y-1 min-h-[78px]">
+          {!latestBattleLog ? (
+            <div className="text-white">
+              ▶ {b.isPvp ? `${playerB?.name ?? ''} が しょうぶを いどんできた！` : `${b.monster?.name ?? ''} が あらわれた！`}
             </div>
           ) : (
-            b.logs.slice(-3).map((l, idx) => (
-              <div key={idx} className="text-slate-100 leading-relaxed">
-                <span className="text-[var(--text-gold)] font-bold tabular-nums">[R{l.round}]</span>{' '}
-                <span className="inline-block px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-slate-700 text-[11px] text-sky-200 mr-1">
-                  {ATK_CMD_LABEL[l.atkCmd]} VS {DEF_CMD_LABEL[l.defCmd]}
+            <>
+              <div className="flex flex-wrap items-center gap-1.5 text-white">
+                <span>▶ {latestAtkActorName} は</span>
+                <span className={`px-2 py-0.5 rounded border text-xs font-black ${getAtkCmdBadgeStyle(latestBattleLog.atkCmd)}`}>
+                  {latestBattleLog.spellName
+                    ? `${ATK_CMD_LABEL[latestBattleLog.atkCmd]}「${latestBattleLog.spellName}」`
+                    : ATK_CMD_LABEL[latestBattleLog.atkCmd]}
                 </span>
-                {l.clashLabel && (
-                  <span className="inline-block px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/60 text-[11px] font-bold text-amber-300 mr-1">
-                    {l.clashLabel}
-                  </span>
-                )}
-                <span>{l.note}</span>
-                {l.damageToDefender > 0 && (
-                  <span className="text-rose-300 font-bold ml-1 tabular-nums">(-{l.damageToDefender})</span>
-                )}
-                {l.damageToAttacker > 0 && (
-                  <span className="text-amber-300 font-bold ml-1 tabular-nums">(反撃 -{l.damageToAttacker})</span>
-                )}
+                <span>を くりだした！</span>
+                <span className="text-slate-300 text-xs sm:text-sm">
+                  （{latestDefActorName}：{DEF_CMD_LABEL[latestBattleLog.defCmd]}）
+                </span>
               </div>
-            ))
+              <div className="text-[#fde68a] font-black tabular-nums">
+                {latestBattleLog.damageToAttacker > 0 && latestBattleLog.damageToDefender === 0
+                  ? `▶ カウンター！ ${latestAtkActorName} に ${latestBattleLog.damageToAttacker} のダメージ！`
+                  : latestBattleLog.damageToDefender > 0
+                    ? `▶ ${latestBattleLog.isCrit ? 'かいしんの いちげき！ ' : ''}${latestDefActorName} に ${latestBattleLog.damageToDefender} のダメージ！${
+                        latestBattleLog.damageToAttacker > 0
+                          ? `（反撃 ${latestBattleLog.damageToAttacker}）`
+                          : ''
+                      }`
+                    : `▶ ${latestBattleLog.note}`}
+              </div>
+            </>
           )}
         </div>
 
-        {/* 三すくみ相性早見ガイド */}
-        <div className="bg-[var(--bg-elevated)] border border-slate-700 rounded-lg px-3 py-2 text-[11px] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-slate-200">
-          <span className="inline-flex items-center gap-1.5 flex-wrap justify-center">
-            <strong className="text-rose-300">必殺とくぎ</strong> ＞{' '}
-            <strong className="text-sky-300">ぼうぎょ</strong> ＞{' '}
-            <strong className="text-blue-200">たたかう</strong> ＞{' '}
-            <strong className="text-amber-300">カウンター</strong> ＞{' '}
-            <strong className="text-rose-300">必殺とくぎ</strong>
-          </span>
-          <span className="text-slate-500">|</span>
-          <span>
-            <strong className="text-purple-300">じゅもん</strong>（防御/カウンター貫通・<strong className="text-violet-300">バリア</strong>に弱い）
-          </span>
-        </div>
-
-        {/* コマンドウィンドウ */}
+        {/* 下段2：コマンドウィンドウ */}
         {!canControl ? (
-          <div className="text-center py-4 text-sm font-bold text-amber-200">
-            {expectedActorName} はコマンドを選んでいます…
+          <div className="text-center py-4 font-dq text-sm font-bold text-amber-200">
+            ▶ {expectedActorName} が コマンドを えらんでいます…
           </div>
         ) : !isWaitingForDef ? (
           <div className="space-y-2">
-            <div className="text-xs font-bold text-[var(--text-gold)] flex items-center gap-1.5">
+            <div className="font-dq text-xs sm:text-sm font-bold text-[var(--text-gold)] flex items-center gap-1.5">
               <Zap className="w-4 h-4" />
-              <span>{expectedActorName} の攻撃 — コマンドを選択</span>
+              <span>{expectedActorName} は どうする？</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {(
@@ -1725,29 +1312,29 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                     cmd: 'ATTACK' as BattleAttackCommand,
                     label: 'たたかう',
                     Icon: Sword,
-                    sub: '安定・相手のカウンターを潰す',
-                    cls: 'from-sky-900 to-[var(--bg-surface)] border-sky-400',
+                    sub: '安定（カウンターに強い）',
+                    cls: 'from-sky-900 to-[#0b1120] border-sky-400',
                   },
                   {
                     cmd: 'SPECIAL' as BattleAttackCommand,
-                    label: '必殺とくぎ',
+                    label: '必殺',
                     Icon: Flame,
-                    sub: '大威力・防御を砕く（反撃注意）',
-                    cls: 'from-rose-900 to-[var(--bg-surface)] border-rose-400',
+                    sub: '大威力（ぼうぎょを砕く）',
+                    cls: 'from-rose-900 to-[#0b1120] border-rose-400',
                   },
                   {
                     cmd: 'MAGIC' as BattleAttackCommand,
-                    label: atkSpell?.name ?? '魔力弾',
+                    label: atkSpell ? `じゅもん(${atkSpell.name})` : 'じゅもん',
                     Icon: Sparkles,
-                    sub: 'MG依存・防御やカウンターを貫通',
-                    cls: 'from-purple-900 to-[var(--bg-surface)] border-purple-400',
+                    sub: '魔法（ぼうぎょ貫通）',
+                    cls: 'from-purple-900 to-[#0b1120] border-purple-400',
                   },
                   {
                     cmd: 'FLEE' as BattleAttackCommand,
                     label: 'にげる',
                     Icon: Wind,
-                    sub: 'SP依存でバトルを離脱',
-                    cls: 'from-slate-800 to-[var(--bg-surface)] border-slate-500',
+                    sub: 'バトルから 離脱',
+                    cls: 'from-slate-800 to-[#0b1120] border-slate-500',
                   },
                 ]
               ).map(({ cmd, label, Icon, sub, cls }) => {
@@ -1768,20 +1355,20 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                         command: cmd,
                       });
                     }}
-                    className={`dq-cmd p-2.5 rounded-xl bg-gradient-to-br ${cls} border text-left hover:brightness-125 transition active:scale-95 min-h-[60px]`}
+                    className={`dq-cmd p-3 rounded-xl bg-gradient-to-br ${cls} border-2 text-left hover:brightness-125 transition active:scale-95 min-h-[60px] cursor-pointer`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-dq font-black text-sm inline-flex items-center gap-1.5 text-white truncate">
+                      <span className="font-dq font-black text-sm sm:text-base inline-flex items-center gap-1.5 text-white truncate">
                         <Icon className="w-4 h-4 shrink-0" />
                         {label}
                       </span>
                       {range && (
-                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-black/45 text-amber-200 tabular-nums shrink-0">
-                          目安 {range.min}〜{range.max}
+                        <span className="text-xs font-bold px-2 py-0.5 rounded bg-black/50 text-amber-200 tabular-nums shrink-0">
+                          {range.min}〜{range.max}
                         </span>
                       )}
                     </div>
-                    <div className="text-[11px] text-slate-300 mt-0.5">{sub}</div>
+                    <div className="text-xs text-slate-300 mt-0.5 truncate">{sub}</div>
                   </button>
                 );
               })}
@@ -1789,12 +1376,12 @@ export const BattleModal: React.FC<BattleModalProps> = ({
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="text-xs font-bold text-sky-300 flex items-center gap-1.5 flex-wrap">
+            <div className="font-dq text-xs sm:text-sm font-bold text-sky-300 flex items-center gap-2 flex-wrap">
               <Shield className="w-4 h-4" />
-              <span>{expectedActorName} の防御ターン</span>
+              <span>{expectedActorName} の まもり</span>
               {!b.isPvp && (
-                <span className="ml-1 px-2 py-0.5 rounded bg-rose-700 border border-rose-300/80 text-white text-[11px]">
-                  敵の気配：{b.pendingAtkCmd === 'MAGIC' ? '呪文の気配' : b.pendingAtkCmd === 'SPECIAL' ? '大技の構え' : '通常攻撃の構え'}
+                <span className="px-2.5 py-0.5 rounded bg-rose-700 border border-rose-300/80 text-white text-xs">
+                  敵は【{ATK_CMD_LABEL[b.pendingAtkCmd!]}】の構え！
                 </span>
               )}
             </div>
@@ -1805,29 +1392,29 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                     cmd: 'DEFEND' as BattleDefenseCommand,
                     label: 'ぼうぎょ',
                     Icon: Shield,
-                    sub: '通常攻撃を大幅軽減',
-                    cls: 'from-sky-900 to-[var(--bg-surface)] border-sky-400',
+                    sub: 'たたかうを 大幅軽減',
+                    cls: 'from-sky-900 to-[#0b1120] border-sky-400',
                   },
                   {
                     cmd: 'COUNTER' as BattleDefenseCommand,
                     label: 'カウンター',
                     Icon: Zap,
-                    sub: '必殺技を倍返し（通常攻撃に弱い）',
-                    cls: 'from-amber-900 to-[var(--bg-surface)] border-amber-400',
+                    sub: '必殺を 倍返し！',
+                    cls: 'from-amber-900 to-[#0b1120] border-amber-400',
                   },
                   {
                     cmd: 'BARRIER' as BattleDefenseCommand,
-                    label: defSpell?.name ?? 'マジックバリア',
+                    label: defSpell ? `バリア(${defSpell.name})` : 'バリア',
                     Icon: Sparkles,
-                    sub: '攻撃呪文を軽減＆反射',
-                    cls: 'from-purple-900 to-[var(--bg-surface)] border-purple-400',
+                    sub: 'じゅもんを 軽減＆反射',
+                    cls: 'from-purple-900 to-[#0b1120] border-purple-400',
                   },
                   {
                     cmd: 'SURRENDER' as BattleDefenseCommand,
                     label: 'こうさん',
                     Icon: Flag,
-                    sub: 'バトルを終了する',
-                    cls: 'from-slate-800 to-[var(--bg-surface)] border-slate-500',
+                    sub: 'バトルを おわる',
+                    cls: 'from-slate-800 to-[#0b1120] border-slate-500',
                   },
                 ]
               ).map(({ cmd, label, Icon, sub, cls }) => (
@@ -1841,13 +1428,13 @@ export const BattleModal: React.FC<BattleModalProps> = ({
                       command: cmd,
                     })
                   }
-                  className={`dq-cmd p-2.5 rounded-xl bg-gradient-to-br ${cls} border text-left hover:brightness-125 transition active:scale-95 min-h-[60px]`}
+                  className={`dq-cmd p-3 rounded-xl bg-gradient-to-br ${cls} border-2 text-left hover:brightness-125 transition active:scale-95 min-h-[60px] cursor-pointer`}
                 >
-                  <div className="font-dq font-black text-sm flex items-center gap-1.5 text-white">
+                  <div className="font-dq font-black text-sm sm:text-base flex items-center gap-1.5 text-white">
                     <Icon className="w-4 h-4 shrink-0" />
                     <span className="truncate">{label}</span>
                   </div>
-                  <div className="text-[11px] text-slate-300 mt-0.5">{sub}</div>
+                  <div className="text-xs text-slate-300 mt-0.5 truncate">{sub}</div>
                 </button>
               ))}
             </div>

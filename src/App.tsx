@@ -1,17 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   ChevronRight,
   Compass,
   Gauge,
   HelpCircle,
   Lightbulb,
   LogOut,
+  Map as MapIcon,
   Music,
+  Settings,
   Sparkles,
+  TrendingUp,
   Trophy,
+  Volume2,
+  VolumeX,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { ActionDock } from './components/ActionDock';
+import { Board3DTiltPreset } from './components/Board3DView';
 import { BoardView, FloatingPopup } from './components/BoardView';
 import { BossArtwork } from './components/BossArtwork';
 import { CharPortrait } from './components/CharPortrait';
@@ -73,6 +82,8 @@ export function App() {
 
   // モーダル／UIローカル状態
   const [showStockBoard, setShowStockBoard] = useState(false);
+  const [showStockTicker, setShowStockTicker] = useState(false);
+  const [showTopMenu, setShowTopMenu] = useState(false);
   const [showStockSellModal, setShowStockSellModal] = useState(false);
   const [showMagicItemModal, setShowMagicItemModal] = useState(false);
   const [showNegotiationBuilder, setShowNegotiationBuilder] = useState(false);
@@ -81,6 +92,12 @@ export function App() {
   const [hoveredAreaId, setHoveredAreaId] = useState<string | null>(null);
   const [pinnedAreaId, setPinnedAreaId] = useState<string | null>(null);
   const [showHints, setShowHints] = useState(true);
+  const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
+  const [tiltPreset, setTiltPreset] = useState<Board3DTiltPreset>('TILT');
+  const [externalZoomRequest, setExternalZoomRequest] = useState<{
+    seq: number;
+    kind: 'ZOOM_IN' | 'ZOOM_OUT';
+  } | null>(null);
   const [feedEntries, setFeedEntries] = useState<FeedEntry[]>([]);
   const [focusTileRequest, setFocusTileRequest] = useState<{ seq: number; tileId: string } | null>(
     null,
@@ -133,6 +150,8 @@ export function App() {
     clearNotifications();
     prevTurnKeyRef.current = '';
     setShowStockBoard(false);
+    setShowStockTicker(false);
+    setShowTopMenu(false);
     setShowStockSellModal(false);
     setShowMagicItemModal(false);
     setShowNegotiationBuilder(false);
@@ -633,7 +652,7 @@ export function App() {
               : `${gameState.turn} / ${gameState.settings.turnLimit} ターン`}
           </span>
           <span
-            className={`hidden md:inline-flex px-2 py-0.5 rounded-full font-bold text-[11px] border ${
+            className={`hidden md:inline-flex px-2 py-0.5 rounded-full font-bold text-xs border ${
               battleEra.era === 3
                 ? 'bg-rose-500/20 border-rose-400 text-rose-200'
                 : battleEra.era === 2
@@ -644,7 +663,7 @@ export function App() {
             {battleEra.label}
           </span>
           {roomStatus?.roomId && (
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/50 font-mono font-bold text-[11px]">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-300/50 font-mono font-bold text-xs">
               ROOM: {roomStatus.roomId}
             </span>
           )}
@@ -653,81 +672,221 @@ export function App() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={toggleBgm}
-            className={`h-[30px] px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer ${
-              bgmEnabled
-                ? 'bg-amber-400/20 border border-[#d4af37]/70 text-[#fde68a]'
-                : 'bg-[#131c31] border border-slate-700 text-slate-400 hover:text-white'
+            onClick={() => {
+              setShowTopMenu(false);
+              setShowStockTicker((v) => !v);
+            }}
+            className={`h-[34px] px-3 rounded-lg font-bold text-xs flex items-center gap-1.5 transition cursor-pointer border ${
+              showStockTicker || pinnedAreaId
+                ? 'bg-amber-400/25 border-[#d4af37] text-[#fde68a]'
+                : 'bg-[#131c31] hover:bg-slate-800 border-slate-700 text-slate-200'
             }`}
-            title="8bit BGM ON/OFF"
+            title="エリア株価バーを開閉"
           >
-            <Music className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{bgmEnabled ? 'BGM ON' : 'BGM OFF'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowHints((v) => !v)}
-            className={`h-[30px] px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer ${
-              showHints
-                ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
-                : 'bg-[#131c31] border border-slate-700 text-slate-400 hover:text-white'
-            }`}
-            title="おすすめ一言ヒント ON/OFF"
-          >
-            <Lightbulb className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{showHints ? 'ヒントON' : 'ヒントOFF'}</span>
+            <TrendingUp className="w-4 h-4 text-amber-300" />
+            <span>株価</span>
           </button>
 
           <button
             type="button"
             onClick={toggleSpeed}
-            className={`h-[30px] px-2.5 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer tabular-nums ${
+            className={`h-[34px] px-3 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer tabular-nums border ${
               speedMult === 2
-                ? 'bg-amber-400 text-slate-950'
+                ? 'bg-amber-400 text-slate-950 border-white'
                 : speedMult === 0.7
-                  ? 'bg-sky-400/25 border border-sky-300 text-sky-200'
-                  : 'bg-[#131c31] border border-slate-700 hover:border-slate-500 text-white'
+                  ? 'bg-sky-400/25 border-sky-300 text-sky-200'
+                  : 'bg-[#131c31] border-slate-700 hover:border-slate-500 text-white'
             }`}
             title="進行速度切替（ゆっくり0.7x / 標準1x / 高速2x）"
           >
-            <Gauge className="w-3.5 h-3.5" />
-            {speedMult === 0.7 ? '0.7x' : `${speedMult}x`}
+            <Gauge className="w-4 h-4" />
+            <span>{speedMult === 0.7 ? '0.7x' : `${speedMult}x`}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setShowHelpGuide(true)}
-            className="h-[30px] px-2.5 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-100 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
+            onClick={() => {
+              setShowStockTicker(false);
+              setShowTopMenu((v) => !v);
+            }}
+            className={`h-[34px] px-3 rounded-lg font-bold text-xs flex items-center gap-1.5 transition cursor-pointer border ${
+              showTopMenu
+                ? 'bg-amber-400 text-slate-950 border-white'
+                : 'bg-[#131c31] hover:bg-slate-800 border-[#d4af37]/50 text-[#fde68a]'
+            }`}
+            title="表示・音声・ヘルプメニューを開く"
           >
-            <HelpCircle className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">遊び方</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={returnToLobby}
-            className="h-[30px] px-2.5 rounded-lg bg-[#131c31] hover:bg-slate-800 border border-slate-700 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">ロビー</span>
+            <Settings className="w-4 h-4" />
+            <span className="hidden sm:inline">メニュー</span>
           </button>
         </div>
       </header>
 
-      {/* 株価ティッカー（固定高さ 36px） */}
-      <StockTicker
-        state={gameState}
-        highlightedAreaId={highlightedAreaId}
-        pinnedAreaId={pinnedAreaId}
-        onHoverArea={setHoveredAreaId}
-        onTogglePinArea={(aid) =>
-          setPinnedAreaId((prev) => (prev === aid ? null : aid))
-        }
-        onOpenStockBoard={() => setShowStockBoard(true)}
-      />
+      {/* 上部設定＆カメラ統合メニュー（z-30 オーバーレイ・盤面リサイズ無し） */}
+      {showTopMenu && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setShowTopMenu(false)} />
+          <div className="dq-window-gold fixed top-[48px] right-2 sm:right-3 z-30 w-72 rounded-2xl p-3 space-y-3 shadow-2xl">
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold text-slate-300">表示モード・カメラ</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('3D')}
+                  className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    viewMode === '3D'
+                      ? 'bg-amber-400 text-slate-950 border-white'
+                      : 'bg-[#131c31] border-slate-700 text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <Box className="w-4 h-4" />
+                  <span>3Dジオラマ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('2D')}
+                  className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    viewMode === '2D'
+                      ? 'bg-sky-400 text-slate-950 border-white'
+                      : 'bg-[#131c31] border-slate-700 text-slate-200 hover:bg-slate-800'
+                  }`}
+                >
+                  <MapIcon className="w-4 h-4" />
+                  <span>2D真上</span>
+                </button>
+              </div>
+              {viewMode === '3D' && (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['TILT', '斜め48°'],
+                      ['LOW', '迫力34°'],
+                      ['HIGH', '俯瞰68°'],
+                    ] as const
+                  ).map(([presetKey, label]) => (
+                    <button
+                      key={presetKey}
+                      type="button"
+                      onClick={() => setTiltPreset(presetKey)}
+                      className={`min-h-[36px] rounded-lg border text-xs font-bold cursor-pointer ${
+                        tiltPreset === presetKey
+                          ? 'bg-amber-400/25 border-amber-400 text-amber-200'
+                          : 'bg-[#131c31] border-slate-700 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExternalZoomRequest((prev) => ({
+                      seq: (prev?.seq ?? 0) + 1,
+                      kind: 'ZOOM_IN',
+                    }))
+                  }
+                  className="min-h-[38px] px-2.5 rounded-xl bg-[#131c31] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ZoomIn className="w-4 h-4 text-amber-300" />
+                  <span>拡大</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExternalZoomRequest((prev) => ({
+                      seq: (prev?.seq ?? 0) + 1,
+                      kind: 'ZOOM_OUT',
+                    }))
+                  }
+                  className="min-h-[38px] px-2.5 rounded-xl bg-[#131c31] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ZoomOut className="w-4 h-4 text-amber-300" />
+                  <span>縮小</span>
+                </button>
+              </div>
+            </div>
 
-      {/* メイン領域（スマホは固定52px HUD＋flex-1盤面 / PCはflex-1盤面全面） */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-700/80">
+              <div className="text-xs font-bold text-slate-300">サウンド・ガイド</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleBgm}
+                  className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    bgmEnabled
+                      ? 'bg-amber-400/20 border-[#d4af37]/70 text-[#fde68a]'
+                      : 'bg-[#131c31] border-slate-700 text-slate-400'
+                  }`}
+                >
+                  <Music className="w-4 h-4" />
+                  <span>{bgmEnabled ? 'BGM ON' : 'BGM OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !muted;
+                    soundEngine.setMuted(next);
+                    setMuted(next);
+                  }}
+                  className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                    !muted
+                      ? 'bg-amber-400/20 border-[#d4af37]/70 text-[#fde68a]'
+                      : 'bg-[#131c31] border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  <span>{muted ? '効果音OFF' : '効果音ON'}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHints((v) => !v)}
+                className={`w-full min-h-[40px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between cursor-pointer ${
+                  showHints
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : 'bg-[#131c31] border-slate-700 text-slate-400'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Lightbulb className="w-4 h-4" />
+                  <span>おすすめ一言ヒント</span>
+                </span>
+                <span>{showHints ? 'ON' : 'OFF'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-700/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTopMenu(false);
+                  setShowHelpGuide(true);
+                }}
+                className="min-h-[40px] px-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <HelpCircle className="w-4 h-4" />
+                <span>遊び方</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTopMenu(false);
+                  returnToLobby();
+                }}
+                className="min-h-[40px] px-2.5 rounded-xl bg-[#131c31] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>ロビーへ</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* メイン領域（スマホは固定52px HUD＋flex-1盤面 / PC・iPadはflex-1盤面全面） */}
       <main className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
         <PlayerHud
           state={gameState}
@@ -737,12 +896,35 @@ export function App() {
         />
 
         <div className="relative flex-1 min-h-0 overflow-hidden">
+          {showStockTicker && (
+            <div className="absolute top-0 inset-x-0 z-30">
+              <StockTicker
+                state={gameState}
+                highlightedAreaId={highlightedAreaId}
+                pinnedAreaId={pinnedAreaId}
+                onHoverArea={setHoveredAreaId}
+                onTogglePinArea={(aid) =>
+                  setPinnedAreaId((prev) => (prev === aid ? null : aid))
+                }
+                onOpenStockBoard={() => {
+                  setShowStockTicker(false);
+                  setShowStockBoard(true);
+                }}
+                onClose={() => setShowStockTicker(false)}
+              />
+            </div>
+          )}
+
           <BoardView
             state={gameState}
             viewerPlayerId={viewerPlayerId}
             highlightedAreaId={highlightedAreaId}
             pinnedAreaId={pinnedAreaId}
             isMyPreRoll={isMyPreRoll}
+            viewMode={viewMode}
+            onChangeViewMode={setViewMode}
+            tiltPreset={tiltPreset}
+            externalZoomRequest={externalZoomRequest}
             onRollDice={() =>
               dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
             }
@@ -805,17 +987,11 @@ export function App() {
         </div>
       </main>
 
-      {/* 下部コマンドドック（固定高さ 64px） */}
+      {/* 下部コマンドドック（固定高さ 68px・iPad最適化） */}
       <ActionDock
         state={gameState}
         isMyTurn={isMyTurn}
         myPlayerId={roomStatus?.myPlayerId ?? controlledPlayerIds[0] ?? null}
-        muted={muted}
-        onToggleMute={() => {
-          const next = !muted;
-          soundEngine.setMuted(next);
-          setMuted(next);
-        }}
         onRollDice={() =>
           dispatchAction({ type: 'ROLL_DICE', playerId: currentPlayer.id })
         }

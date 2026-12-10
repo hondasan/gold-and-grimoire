@@ -1,11 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Box,
-  Compass,
   Crosshair,
   Crown,
   Dices,
-  Eye,
   Flame,
   Gift,
   HelpCircle,
@@ -21,8 +18,6 @@ import {
   Swords,
   Target,
   TrendingUp,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { getValidNextTiles } from '../engine/board';
 import { getShopFee } from '../engine/economy';
@@ -63,6 +58,10 @@ interface BoardViewProps {
   highlightedAreaId?: string | null;
   pinnedAreaId?: string | null;
   isMyPreRoll: boolean;
+  viewMode?: '3D' | '2D';
+  onChangeViewMode?: (mode: '3D' | '2D') => void;
+  tiltPreset?: Board3DTiltPreset;
+  externalZoomRequest?: { seq: number; kind: 'ZOOM_IN' | 'ZOOM_OUT' } | null;
   onRollDice: () => void;
   canChooseBranch: boolean;
   onSelectBranchDirection: (nextTileId: string) => void;
@@ -84,14 +83,6 @@ const FACILITY_SHORT: Record<string, string> = {
   TAX_OFFICE: '税務署',
   ARCANE_TOWER: '魔導塔',
   GUILD_BRANCH: 'ギルド',
-};
-
-const BRANCH_HIGHLIGHT_CLS: Record<HighlightCategory, string> = {
-  EMPTY_SHOP: 'border-emerald-400 text-emerald-200',
-  HIGH_FEE: 'border-rose-400 text-rose-200',
-  MISSING_MARK: 'border-amber-300 text-amber-200',
-  BANK: 'border-sky-400 text-sky-200',
-  OTHER: 'border-slate-500 text-slate-200',
 };
 
 function renderBranchIcon(kind: LandingIconKind, cat: HighlightCategory) {
@@ -250,6 +241,10 @@ export const BoardView: React.FC<BoardViewProps> = ({
   highlightedAreaId = null,
   pinnedAreaId = null,
   isMyPreRoll,
+  viewMode: propViewMode,
+  onChangeViewMode,
+  tiltPreset = 'TILT',
+  externalZoomRequest = null,
   onRollDice,
   canChooseBranch,
   onSelectBranchDirection,
@@ -261,8 +256,15 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const isLargeMap = state.tileOrder.length >= 36;
   const containerRef = useRef<HTMLDivElement>(null);
   const viewportBoxRef = useRef<HTMLDivElement | null>(null);
-  const [viewMode, setViewMode] = useState<'3D' | '2D'>('3D');
-  const [tiltPreset, setTiltPreset] = useState<Board3DTiltPreset>('TILT');
+  const [internalViewMode, setInternalViewMode] = useState<'3D' | '2D'>('3D');
+  const viewMode = propViewMode ?? internalViewMode;
+  const setViewMode = (mode: '3D' | '2D') => {
+    setInternalViewMode(mode);
+    onChangeViewMode?.(mode);
+  };
+  const [showMiniMap, setShowMiniMap] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1280 : true,
+  );
   const [cameraCommand, setCameraCommand] = useState<{
     seq: number;
     kind: 'FIT' | 'FOCUS' | 'ZOOM_IN' | 'ZOOM_OUT';
@@ -370,51 +372,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
   useEffect(() => {
     setCameraMode('FOLLOW');
   }, [state.mapId]);
-
-  // 2Dモード用カメラ追従＆全体固定（FOLLOW時は人間・CPU双方を追従、OVERVIEW時は全体表示を最優先ロック）
-  useEffect(() => {
-    if (viewMode !== '2D') return;
-    if (cameraMode === 'OVERVIEW') {
-      fitBoard();
-    } else if (cameraMode === 'FOLLOW' && currentPlayer) {
-      focusPlayerCamera(currentPlayer.positionTileId, true);
-    }
-    const onResize = () => {
-      if (cameraMode === 'OVERVIEW') fitBoard();
-      else if (cameraMode === 'FOLLOW' && currentPlayer) {
-        focusPlayerCamera(currentPlayer.positionTileId, true);
-      }
-    };
-    window.addEventListener('resize', onResize);
-
-    const el = containerRef.current;
-    let lastW = el?.clientWidth ?? 0;
-    let lastH = el?.clientHeight ?? 0;
-    const ro =
-      el && typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => {
-            const w = el.clientWidth;
-            const h = el.clientHeight;
-            if (w === lastW && h === lastH) return;
-            lastW = w;
-            lastH = h;
-            onResize();
-          })
-        : null;
-    if (ro && el) ro.observe(el);
-
-    return () => {
-      window.removeEventListener('resize', onResize);
-      ro?.disconnect();
-    };
-  }, [
-    viewMode,
-    cameraMode,
-    currentPlayer?.id,
-    currentPlayer?.positionTileId,
-    W,
-    H,
-  ]);
 
   // 2Dモード時のミニマップ視野枠同期
   useEffect(() => {
@@ -527,11 +484,113 @@ export const BoardView: React.FC<BoardViewProps> = ({
     return buildBranchSummaries(state, currentPlayer, viewer ?? null);
   }, [canChooseBranch, state, currentPlayer, viewer]);
 
+  // 分岐時に現在地と全到着候補マスを包含する引きカメラ領域を算出
+  const branchFocusBox = useMemo(() => {
+    if (!canChooseBranch || branchSummaries.length === 0 || !currentPlayer) return null;
+    const pts: TileState[] = [];
+    const cur = state.tiles[currentPlayer.positionTileId];
+    if (cur) pts.push(cur);
+    branchSummaries.forEach((bs) => {
+      bs.options.forEach((opt) => {
+        opt.path.forEach((tid) => {
+          const tile = state.tiles[tid];
+          if (tile) pts.push(tile);
+        });
+      });
+    });
+    if (pts.length === 0) return null;
+    return {
+      minX: Math.min(...pts.map((t) => t.x)),
+      maxX: Math.max(...pts.map((t) => t.x)),
+      minY: Math.min(...pts.map((t) => t.y)),
+      maxY: Math.max(...pts.map((t) => t.y)),
+    };
+  }, [canChooseBranch, branchSummaries, currentPlayer, state.tiles]);
+
+  // 外部メニューからの拡大・縮小コマンド反応
+  useEffect(() => {
+    if (!externalZoomRequest) return;
+    setCameraMode('FREE');
+    if (viewMode === '2D') {
+      setScale((s) =>
+        externalZoomRequest.kind === 'ZOOM_IN'
+          ? Math.min(1.65, s + 0.2)
+          : Math.max(0.28, s - 0.2),
+      );
+    } else {
+      setCameraCommand((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        kind: externalZoomRequest.kind,
+      }));
+    }
+  }, [externalZoomRequest?.seq]);
+
+  // 2Dモード用カメラ追従＆分岐自動引き表示＆全体固定
+  useEffect(() => {
+    if (viewMode !== '2D') return;
+    const apply2DCamera = () => {
+      if (canChooseBranch && branchFocusBox && cameraMode !== 'OVERVIEW') {
+        const el = containerRef.current;
+        if (!el) return;
+        const cw = el.clientWidth || 1000;
+        const ch = el.clientHeight || 680;
+        const spanW = Math.max(260, branchFocusBox.maxX - branchFocusBox.minX + 260);
+        const spanH = Math.max(220, branchFocusBox.maxY - branchFocusBox.minY + 220);
+        const targetScale = Math.max(
+          0.35,
+          Math.min(0.95, Math.min((cw - 48) / spanW, (ch - 48) / spanH)),
+        );
+        const cx = (branchFocusBox.minX + branchFocusBox.maxX) / 2;
+        const cy = (branchFocusBox.minY + branchFocusBox.maxY) / 2;
+        setScale(targetScale);
+        setPan({ x: cw / 2 - cx * targetScale, y: ch / 2 - cy * targetScale });
+        return;
+      }
+      if (cameraMode === 'OVERVIEW') fitBoard();
+      else if (cameraMode === 'FOLLOW' && currentPlayer) {
+        focusPlayerCamera(currentPlayer.positionTileId, true);
+      }
+    };
+    apply2DCamera();
+    window.addEventListener('resize', apply2DCamera);
+
+    const el = containerRef.current;
+    let lastW = el?.clientWidth ?? 0;
+    let lastH = el?.clientHeight ?? 0;
+    const ro =
+      el && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            const w = el.clientWidth;
+            const h = el.clientHeight;
+            if (w === lastW && h === lastH) return;
+            lastW = w;
+            lastH = h;
+            apply2DCamera();
+          })
+        : null;
+    if (ro && el) ro.observe(el);
+
+    return () => {
+      window.removeEventListener('resize', apply2DCamera);
+      ro?.disconnect();
+    };
+  }, [
+    viewMode,
+    cameraMode,
+    canChooseBranch,
+    branchFocusBox,
+    currentPlayer?.id,
+    currentPlayer?.positionTileId,
+    W,
+    H,
+  ]);
+
   const branchLandingMap = useMemo(() => {
     const map = new Map<
       string,
       {
         badges: string;
+        primaryNextTileId: string;
         primaryHex: string;
         shortLabel: string;
         iconKind: LandingIconKind;
@@ -546,6 +605,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
         if (!prev) {
           map.set(l.targetTileId, {
             badges: bs.color.badge,
+            primaryNextTileId: bs.nextTileId,
             primaryHex: bs.color.hex,
             shortLabel: l.shortLabel,
             iconKind: l.iconKind,
@@ -557,6 +617,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           if (isDirHov) {
             prev.isHovered = true;
             prev.primaryHex = bs.color.hex;
+            prev.primaryNextTileId = bs.nextTileId;
           }
         }
       });
@@ -659,7 +720,11 @@ export const BoardView: React.FC<BoardViewProps> = ({
       return;
     }
 
-    if ((e.target as HTMLElement).closest('button[data-tile], button[data-dir], button[data-token]')) {
+    if (
+      (e.target as HTMLElement).closest(
+        'button[data-tile], button[data-dir], button[data-token], button[data-branch-landing]',
+      )
+    ) {
       return;
     }
     setDragging(true);
@@ -722,60 +787,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950 select-none">
-      {/* 左上：3Dジオラマ / 2D真上 切替＆カメラ角度プリセット */}
-      <div className="absolute top-2.5 left-2.5 z-30 flex flex-wrap items-center gap-1.5">
-        <div className="dq-window rounded-xl p-1 flex items-center gap-1 shadow-xl">
-          <button
-            type="button"
-            onClick={() => setViewMode('3D')}
-            className={`font-dq px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition ${
-              viewMode === '3D'
-                ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow'
-                : 'text-slate-200 hover:bg-white/10'
-            }`}
-          >
-            <Box className="w-3.5 h-3.5" />
-            3Dジオラマ
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('2D')}
-            className={`font-dq px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition ${
-              viewMode === '2D'
-                ? 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow'
-                : 'text-slate-200 hover:bg-white/10'
-            }`}
-          >
-            <MapIcon className="w-3.5 h-3.5" />
-            2D真上
-          </button>
-        </div>
-        {viewMode === '3D' && (
-          <div className="dq-window rounded-xl p-1 flex items-center gap-1 shadow-xl">
-            {(
-              [
-                ['TILT', '斜め48°'],
-                ['LOW', '迫力34°'],
-                ['HIGH', '俯瞰68°'],
-              ] as const
-            ).map(([presetKey, label]) => (
-              <button
-                key={presetKey}
-                type="button"
-                onClick={() => setTiltPreset(presetKey)}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                  tiltPreset === presetKey
-                    ? 'bg-amber-400/95 text-slate-950'
-                    : 'text-slate-300 hover:bg-white/10'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
       {viewMode === '3D' ? (
         <Board3DView
           state={state}
@@ -798,6 +809,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           viewportBoxRef={viewportBoxRef}
           directionCandidateIds={directionCandidateIds}
           branchSummaries={branchSummaries}
+          branchFocusBox={branchFocusBox}
           hoveredBranchTileId={hoveredBranchTileId}
           onHoverBranchTile={setHoveredBranchTileId}
           onWebGLFallback={() => setViewMode('2D')}
@@ -1086,13 +1098,16 @@ export const BoardView: React.FC<BoardViewProps> = ({
               data-tile={tile.id}
               onMouseEnter={() => {
                 if (isBranchNext) setHoveredBranchTileId(tile.id);
+                else if (landingInfo) setHoveredBranchTileId(landingInfo.primaryNextTileId);
               }}
               onMouseLeave={() => {
-                if (isBranchNext) setHoveredBranchTileId(null);
+                if (isBranchNext || landingInfo) setHoveredBranchTileId(null);
               }}
               onClick={() => {
                 if (isBranchNext) {
                   onSelectBranchDirection(tile.id);
+                } else if (landingInfo) {
+                  onSelectBranchDirection(landingInfo.primaryNextTileId);
                 } else if (isTargetCandidate && onSelectTargetTile) {
                   onSelectTargetTile(tile.id);
                 } else {
@@ -1176,19 +1191,25 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 </div>
               )}
 
-              {/* 分岐到達予定プレビューコールアウト（種別カラー枠＋アイコン） */}
+              {/* 分岐到達予定プレビューコールアウト（種別カラー枠＋アイコン＋ダイレクトタップ） */}
               {landingInfo && (
                 <div
                   style={{
                     borderColor: landingInfo.primaryHex,
                     backgroundColor: '#0b1120',
                   }}
-                  className={`inline-flex items-center gap-1 absolute -bottom-7 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full text-[#fde68a] border-2 text-[11px] font-bold whitespace-nowrap shadow-lg leading-none ${
+                  className={`inline-flex items-center gap-1.5 absolute -bottom-8 left-1/2 -translate-x-1/2 z-30 px-2.5 py-1 rounded-full text-[#fde68a] border-2 text-xs font-black whitespace-nowrap shadow-xl leading-none ${
                     landingInfo.isHovered ? 'scale-110 ring-2 ring-white' : ''
                   }`}
                 >
+                  <span
+                    style={{ backgroundColor: landingInfo.primaryHex }}
+                    className="inline-flex items-center justify-center w-4 h-4 rounded-full text-slate-950 font-black text-xs shrink-0"
+                  >
+                    {landingInfo.badges}
+                  </span>
                   {renderBranchIcon(landingInfo.iconKind, landingInfo.highlightCategory)}
-                  <span>{landingInfo.badges} {landingInfo.shortLabel}</span>
+                  <span>{landingInfo.shortLabel}</span>
                 </div>
               )}
 
@@ -1463,16 +1484,16 @@ export const BoardView: React.FC<BoardViewProps> = ({
                     backgroundColor: bColor?.hex ?? '#f59e0b',
                     boxShadow: `0 0 18px ${bColor?.hex ?? 'rgba(251,191,36,0.85)'}`,
                   }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-40 w-12 h-12 rounded-full hover:brightness-110 border-2 border-white flex items-center justify-center animate-arrow-pulse cursor-pointer"
+                  className="absolute -translate-x-1/2 -translate-y-1/2 z-40 w-14 h-14 rounded-full hover:brightness-110 border-2 border-white flex items-center justify-center animate-arrow-pulse cursor-pointer"
                   title={`${nextTile.name} 方面へ進む`}
                 >
                   {bColor && (
-                    <span className="absolute -top-2.5 px-1.5 rounded-full bg-slate-950 text-white border border-white text-[11px] font-black leading-tight">
+                    <span className="absolute -top-2.5 px-2 py-0.5 rounded-full bg-slate-950 text-white border border-white text-xs font-black leading-tight">
                       {bColor.badge}
                     </span>
                   )}
                   <Navigation
-                    className="w-6 h-6 text-slate-950 fill-slate-950"
+                    className="w-7 h-7 text-slate-950 fill-slate-950"
                     style={{ transform: `rotate(${angleDeg}deg)` }}
                   />
                 </button>
@@ -1514,207 +1535,56 @@ export const BoardView: React.FC<BoardViewProps> = ({
       </div>
       )}
 
-      {/* 盤面上部中央：分岐進路比較カード（HUD・MiniMapと非干渉の安全オーバーレイ配置） */}
-      {canChooseBranch && branchSummaries.length > 0 && state.stepMove && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 w-full max-w-[600px] px-2 flex justify-center">
-          <div className="pointer-events-auto dq-window-gold rounded-2xl p-2 sm:p-2.5 shadow-2xl w-full">
-            <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
-              <span className="inline-flex items-center gap-1.5 font-dq text-sm font-black text-[#fde68a]">
-                <Compass className="w-4 h-4 text-amber-300" />
-                進路を選択（残り {state.stepMove.remainingSteps} 歩）
-              </span>
-              <span className="text-xs text-sky-200 hidden sm:inline">
-                ホバーでルート強調 / 目のアイコンで到着先確認
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto">
-              {branchSummaries.map((dir) => {
-                const isHov = hoveredBranchTileId === dir.nextTileId;
-                const firstLanding = dir.landings[0];
-                const firstTile = firstLanding ? state.tiles[firstLanding.targetTileId] : null;
-                return (
-                  <div
-                    key={`bcard_${dir.nextTileId}`}
-                    role="button"
-                    tabIndex={0}
-                    onMouseEnter={() => setHoveredBranchTileId(dir.nextTileId)}
-                    onMouseLeave={() => setHoveredBranchTileId(null)}
-                    onClick={() => onSelectBranchDirection(dir.nextTileId)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectBranchDirection(dir.nextTileId);
-                      }
-                    }}
-                    style={{ borderColor: dir.color.hex }}
-                    className={`rounded-xl border-2 bg-[#0b1120]/95 px-2.5 py-1.5 text-left transition cursor-pointer flex flex-col gap-1 ${
-                      isHov ? 'bg-[#131c31] ring-2 ring-white/80' : 'hover:bg-[#131c31]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${dir.color.bgCls}`}
-                        >
-                          {dir.color.badge}
-                        </span>
-                        <span className="text-[11px] font-bold text-slate-300 shrink-0">
-                          {dir.compass}
-                        </span>
-                        <span className="text-xs font-bold text-white truncate">
-                          {dir.nextTileName}方面
-                        </span>
-                      </div>
-                      {firstTile && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setHoveredBranchTileId(dir.nextTileId);
-                            handleJumpToBoardPos(firstTile.x, firstTile.y);
-                          }}
-                          title="到着予定マスへカメラを合わせる"
-                          className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/25 text-sky-200 shrink-0 cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col gap-1 pl-6">
-                      {dir.landings.slice(0, 3).map((l) => {
-                        const toneCls =
-                          l.tone === 'boss' || l.tone === 'danger'
-                            ? 'text-rose-300'
-                            : l.tone === 'positive'
-                              ? 'text-emerald-300'
-                              : 'text-[#fde68a]';
-                        return (
-                          <div
-                            key={`${dir.nextTileId}_${l.targetTileId}`}
-                            className="flex flex-wrap items-center gap-1 text-xs leading-tight"
-                          >
-                            {renderBranchIcon(l.iconKind, l.highlightCategory)}
-                            <span className="font-bold text-white">{l.tileName}</span>
-                            <span
-                              className={`px-1 rounded border text-[11px] font-bold ${BRANCH_HIGHLIGHT_CLS[l.highlightCategory]} ${toneCls}`}
-                            >
-                              {l.actionLabel}
-                            </span>
-                            {l.bonuses.map((b, bi) => (
-                              <span
-                                key={bi}
-                                className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-[#fde68a] text-[11px] font-bold"
-                              >
-                                {b}
-                              </span>
-                            ))}
-                          </div>
-                        );
-                      })}
-                      {dir.landings.length > 3 && (
-                        <span className="text-[11px] text-slate-400">
-                          他 {dir.landings.length - 3} 候補あり
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 盤面左下：商用レーダーミニマップ ＋ カメラ操作ボタン */}
-      <div className="absolute bottom-3 left-3 z-20 flex items-end gap-2">
-        <MiniMap
-          state={state}
-          viewerPlayerId={viewerPlayerId}
-          cameraMode={cameraMode}
-          onToggleCameraMode={handleToggleCameraMode}
-          onJumpToBoardPos={handleJumpToBoardPos}
-          viewportBoxRef={viewportBoxRef}
-          branchMarkers={miniMapBranchMarkers}
-        />
-        <div className="flex flex-col gap-1.5">
+      {/* 盤面左下：開閉式ミニマップ ＋ 全体／追従トグルの2ボタンのみ */}
+      <div className="absolute bottom-3 left-3 z-20 flex flex-col items-start gap-2">
+        {showMiniMap && (
+          <MiniMap
+            state={state}
+            viewerPlayerId={viewerPlayerId}
+            cameraMode={cameraMode}
+            onToggleCameraMode={handleToggleCameraMode}
+            onJumpToBoardPos={handleJumpToBoardPos}
+            viewportBoxRef={viewportBoxRef}
+            branchMarkers={miniMapBranchMarkers}
+          />
+        )}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              setCameraMode('FREE');
-              if (viewMode === '2D') setScale((s) => Math.min(1.65, s + 0.18));
-              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'ZOOM_IN' }));
-            }}
-            className="p-2 rounded-xl bg-slate-900/95 text-amber-300 shadow-lg border border-amber-400/60 hover:bg-slate-800"
-            title="拡大"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCameraMode('FREE');
-              if (viewMode === '2D') setScale((s) => Math.max(0.28, s - 0.18));
-              else setCameraCommand((prev) => ({ seq: (prev?.seq ?? 0) + 1, kind: 'ZOOM_OUT' }));
-            }}
-            className="p-2 rounded-xl bg-slate-900/95 text-amber-300 shadow-lg border border-amber-400/60 hover:bg-slate-800"
-            title="縮小"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={setModeOverview}
-            className={`px-2.5 py-1.5 rounded-xl shadow-lg border transition flex items-center gap-1 text-[11px] font-bold cursor-pointer ${
-              cameraMode === 'OVERVIEW'
-                ? 'bg-sky-400 text-slate-950 border-white ring-2 ring-sky-300'
-                : 'bg-[#0b1120]/95 text-sky-200 border-sky-400/60 hover:bg-slate-800'
-            }`}
-            title="盤面全体を見渡す（優先固定）"
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">全体を見る</span>
-          </button>
-          <button
-            type="button"
-            onClick={setModeFollow}
-            className={`px-2.5 py-1.5 rounded-xl shadow-lg border transition flex items-center gap-1 text-[11px] font-bold cursor-pointer ${
-              cameraMode === 'FOLLOW'
-                ? 'bg-amber-400 text-slate-950 border-white ring-2 ring-amber-300'
+            onClick={() => setShowMiniMap((v) => !v)}
+            className={`hidden sm:inline-flex min-h-[44px] px-3 rounded-xl shadow-lg border transition items-center gap-1.5 text-xs font-bold cursor-pointer ${
+              showMiniMap
+                ? 'bg-amber-400 text-slate-950 border-white'
                 : 'bg-[#0b1120]/95 text-[#fde68a] border-[#d4af37]/60 hover:bg-slate-800'
             }`}
-            title="手番キャラ（自分・CPU）をカメラ追従"
+            title="ミニマップを開閉"
           >
-            <Crosshair className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">手番を追従</span>
+            <MapIcon className="w-4 h-4 shrink-0" />
+            <span>マップ</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleCameraMode}
+            className={`min-h-[44px] px-3 rounded-xl shadow-lg border transition inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
+              cameraMode === 'OVERVIEW'
+                ? 'bg-sky-400 text-slate-950 border-white ring-2 ring-sky-300'
+                : 'bg-[#0b1120]/95 text-[#fde68a] border-[#d4af37]/60 hover:bg-slate-800'
+            }`}
+            title="全体表示と手番追従を切り替え"
+          >
+            {cameraMode === 'OVERVIEW' ? (
+              <>
+                <Crosshair className="w-4 h-4 shrink-0" />
+                <span>手番を追従</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-4 h-4 shrink-0" />
+                <span>全体を見る</span>
+              </>
+            )}
           </button>
         </div>
-      </div>
-
-      {/* スマホ用 右下追従／全体切替ボタン */}
-      <div className="sm:hidden absolute bottom-3 right-3 z-20 flex items-center gap-1">
-        <button
-          type="button"
-          onClick={handleToggleCameraMode}
-          className={`px-2.5 py-1.5 rounded-xl font-black text-[11px] shadow-lg border transition flex items-center gap-1 ${
-            cameraMode === 'OVERVIEW'
-              ? 'bg-sky-400 text-slate-950 border-white'
-              : 'bg-amber-400 text-slate-950 border-white'
-          }`}
-          title="全体表示と手番追従を切り替え"
-        >
-          {cameraMode === 'OVERVIEW' ? (
-            <>
-              <Crosshair className="w-3.5 h-3.5" />
-              <span>手番を追従</span>
-            </>
-          ) : (
-            <>
-              <Maximize2 className="w-3.5 h-3.5" />
-              <span>全体を見る</span>
-            </>
-          )}
-        </button>
       </div>
 
       {/* マス詳細ポップアップ（ドラクエ風ウィンドウ＋建物グレード表示） */}
