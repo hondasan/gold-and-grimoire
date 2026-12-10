@@ -53,7 +53,15 @@ import {
   LobbyPlayerSlot,
   LobbySettings,
   StampMessage,
+  SuitMark,
 } from './types/game';
+
+const HEADER_MARK_BADGES: { mark: SuitMark; symbol: string; activeCls: string }[] = [
+  { mark: 'SPADE', symbol: '♠', activeCls: 'text-slate-950' },
+  { mark: 'HEART', symbol: '♥', activeCls: 'text-rose-600' },
+  { mark: 'DIAMOND', symbol: '♦', activeCls: 'text-sky-600' },
+  { mark: 'CLUB', symbol: '♣', activeCls: 'text-emerald-600' },
+];
 
 export function App() {
   const initialRoomCode = useMemo(() => {
@@ -602,6 +610,12 @@ export function App() {
   const battleEra = getBattleEra(gameState);
   const viewerPlayerId = roomStatus?.myPlayerId ?? controlledPlayerIds[0] ?? null;
   const actionHint = showHints ? getActionHint(gameState, viewerPlayerId) : null;
+  const markOwnerPlayer =
+    (roomStatus?.myPlayerId
+      ? gameState.players.find((p) => p.id === roomStatus.myPlayerId)
+      : controlledPlayerIds.includes(currentPlayer.id)
+        ? currentPlayer
+        : gameState.players.find((p) => p.id === controlledPlayerIds[0])) ?? currentPlayer;
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#0b1120] text-[#f8fafc]">
@@ -626,6 +640,29 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {markOwnerPlayer && (
+            <div
+              aria-label={`取得済みマーク ${markOwnerPlayer.marks.length}/4`}
+              className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#131c31] border border-white/35 shrink-0 select-none"
+            >
+              {HEADER_MARK_BADGES.map((mb) => {
+                const hasMark = markOwnerPlayer.marks.includes(mb.mark);
+                return (
+                  <span
+                    key={mb.mark}
+                    className={`w-[22px] h-[22px] rounded flex items-center justify-center text-sm leading-none font-black border ${
+                      hasMark
+                        ? `bg-white border-amber-300 shadow-sm ${mb.activeCls}`
+                        : 'bg-[#0b1120] border-white/20 text-slate-600'
+                    }`}
+                  >
+                    {mb.symbol}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => {

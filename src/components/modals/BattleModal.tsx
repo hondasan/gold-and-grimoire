@@ -960,13 +960,10 @@ export const BattleModal: React.FC<BattleModalProps> = ({
   const curAtkStats = atkActorId === playerA.id ? statsA : statsB;
   const curDefStats = atkActorId === playerA.id ? statsB : statsA;
   const isAtkTurnA = atkActorId === playerA.id;
-  const previewCmdToShow = isWaitingForDef ? b.pendingAtkCmd : hoveredAtkCmd;
-  const previewDmg =
-    previewCmdToShow && !b.isPvp
-      ? estimateCommandDamageRange(previewCmdToShow, curAtkStats, curDefStats, atkSpell)
-      : previewCmdToShow && canControl
-        ? estimateCommandDamageRange(previewCmdToShow, curAtkStats, curDefStats, atkSpell)
-        : null;
+  const previewCmdToShow = !isWaitingForDef && canControl ? hoveredAtkCmd : null;
+  const previewDmg = previewCmdToShow
+    ? estimateCommandDamageRange(previewCmdToShow, curAtkStats, curDefStats, atkSpell)
+    : null;
   const previewOnA = Boolean(previewDmg && !isAtkTurnA);
   const previewOnB = Boolean(previewDmg && isAtkTurnA);
 
@@ -1413,13 +1410,8 @@ export const BattleModal: React.FC<BattleModalProps> = ({
           </div>
         ) : (
           <div className="dq-window rounded-xl p-3 bg-[#0b1120] space-y-2">
-            <div className="font-dq text-xs sm:text-sm font-bold text-[#fde68a] flex items-center justify-between gap-2 flex-wrap">
-              <span>▶ {expectedActorName} の まもり</span>
-              {!b.isPvp && (
-                <span className="px-2 py-0.5 rounded border border-rose-400 text-rose-300 text-xs">
-                  敵は【{ATK_CMD_LABEL[b.pendingAtkCmd!]}】の構え！
-                </span>
-              )}
+            <div className="font-dq text-xs sm:text-sm font-bold text-[#fde68a]">
+              ▶ {expectedActorName} の まもり
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               {(

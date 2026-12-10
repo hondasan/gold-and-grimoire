@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   Building2,
-  Crown,
   Dices,
   Flame,
   Gift,
@@ -307,6 +306,142 @@ function createSuitMark3D(mark: SuitMark): { root: THREE.Group; spinner: THREE.G
   return { root, spinner };
 }
 
+/** エリアの地名・株価看板を地面直貼り用 CanvasTexture + 水平3Dプレートとして生成 */
+function createAreaGroundPlate3D(params: {
+  areaId: string;
+  tag: string;
+  name: string;
+  stockPrice: number;
+  areaColor: string;
+  monopolyName: string | null;
+  highlighted: boolean;
+}): THREE.Mesh {
+  const { areaId, tag, name, stockPrice, areaColor, monopolyName, highlighted } = params;
+  const cw = monopolyName ? 620 : 512;
+  const ch = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, cw, ch);
+
+    const pad = 6;
+    const rw = cw - pad * 2;
+    const rh = ch - pad * 2;
+    const r = 22;
+
+    const drawRoundRect = (x: number, y: number, w: number, h: number, rad: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+    };
+
+    // 背景と外枠
+    drawRoundRect(pad, pad, rw, rh, r);
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.94)';
+    ctx.fill();
+    ctx.lineWidth = highlighted ? 8 : 5;
+    ctx.strokeStyle = highlighted ? '#d4af37' : 'rgba(248, 250, 252, 0.85)';
+    ctx.stroke();
+
+    // 左端のエリアカラー帯
+    ctx.save();
+    drawRoundRect(pad + 3, pad + 3, rw - 6, rh - 6, r - 3);
+    ctx.clip();
+    ctx.fillStyle = areaColor;
+    ctx.fillRect(pad + 3, pad + 3, 18, rh - 6);
+    ctx.restore();
+
+    // [A] エリアタグバッジ
+    const tagX = 36;
+    const tagY = 24;
+    const tagW = 64;
+    const tagH = 80;
+    drawRoundRect(tagX, tagY, tagW, tagH, 14);
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#d4af37';
+    ctx.stroke();
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '900 46px "Noto Sans JP", "Hiragino Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, tagX + tagW / 2, tagY + tagH / 2 + 2);
+
+    // 株価テキストの右端基準位置を計算
+    const priceText = `${stockPrice}G`;
+    ctx.font = '900 44px "DotGothic16", "Noto Sans JP", sans-serif';
+    const priceW = Math.min(165, Math.ceil(ctx.measureText(priceText).width));
+
+    let monoBoxW = 0;
+    if (monopolyName) {
+      monoBoxW = 128;
+      const mx = cw - 20 - monoBoxW;
+      const my = 28;
+      const mh = 72;
+      drawRoundRect(mx, my, monoBoxW, mh, 14);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 32px "Noto Sans JP", "Hiragino Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`★${monopolyName}`, mx + monoBoxW / 2, my + mh / 2 + 1, monoBoxW - 12);
+    }
+
+    const priceRightX = cw - 24 - (monopolyName ? monoBoxW + 14 : 0);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '900 44px "DotGothic16", "Noto Sans JP", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(priceText, priceRightX, ch / 2 + 2, 175);
+
+    // エリア名（中央左寄せ、株価に被らないよう最大幅制限）
+    const nameX = tagX + tagW + 18;
+    const nameMaxW = Math.max(80, priceRightX - priceW - nameX - 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 42px "Noto Sans JP", "Hiragino Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(name, nameX, ch / 2 + 2, nameMaxW);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+
+  const plateW = monopolyName ? 8.8 : 7.3;
+  const plateH = 1.85;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(plateW, plateH),
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.renderOrder = 2;
+  mesh.userData = { areaId };
+  return mesh;
+}
+
 export const Board3DView: React.FC<Board3DViewProps> = ({
   state,
   viewerPlayerId,
@@ -459,10 +594,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     highlightRingGroup: THREE.Group;
     boss3DGroup: THREE.Group;
     branchRouteGroup: THREE.Group;
+    areaPlatesGroup: THREE.Group;
     tileBuildingMap: Map<
       string,
       { group: THREE.Group; sig: string; spinners: THREE.Object3D[]; floaters: FloatingItem[] }
     >;
+    areaPlateMap: Map<string, { mesh: THREE.Mesh; sig: string }>;
     highlightRingMap: Map<string, THREE.Mesh>;
     branchDirVisuals: Map<
       string,
@@ -485,7 +622,6 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   } | null>(null);
 
   const tileElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const areaElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const playerElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const dirElRefs = useRef<Record<string, HTMLElement | null>>({});
   const popupElRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -668,7 +804,15 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     const highlightRingGroup = new THREE.Group();
     const boss3DGroup = new THREE.Group();
     const branchRouteGroup = new THREE.Group();
-    scene.add(staticWorldGroup, tileBuildingsGroup, highlightRingGroup, boss3DGroup, branchRouteGroup);
+    const areaPlatesGroup = new THREE.Group();
+    scene.add(
+      staticWorldGroup,
+      tileBuildingsGroup,
+      highlightRingGroup,
+      boss3DGroup,
+      branchRouteGroup,
+      areaPlatesGroup,
+    );
 
     sceneCtxRef.current = {
       scene,
@@ -679,7 +823,9 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       highlightRingGroup,
       boss3DGroup,
       branchRouteGroup,
+      areaPlatesGroup,
       tileBuildingMap: new Map(),
+      areaPlateMap: new Map(),
       highlightRingMap: new Map(),
       branchDirVisuals: new Map(),
       tileHitMeshes: [],
@@ -819,25 +965,6 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
 
       const hiAreaId = highlightedAreaIdRef.current;
 
-      for (const aid of st.areaOrder) {
-        const el = areaElRefs.current[aid];
-        if (!el) continue;
-        const area = st.areas[aid];
-        if (!area) continue;
-        const [wx, wz] = boardToWorld(area.labelX, area.labelY, dim.W, dim.H);
-        const { sx, sy, sc, visible } = projectPoint(wx, 0.3, wz);
-        if (!visible) {
-          el.style.opacity = '0';
-          el.style.visibility = 'hidden';
-          el.style.pointerEvents = 'none';
-        } else {
-          el.style.visibility = 'visible';
-          el.style.opacity = !hiAreaId || aid === hiAreaId ? '1' : '0.45';
-          el.style.pointerEvents = '';
-          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${Math.max(0.7, sc).toFixed(3)})`;
-        }
-      }
-
       for (const tid of st.tileOrder) {
         const el = tileElRefs.current[tid];
         if (!el) continue;
@@ -943,6 +1070,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       disposeGroupHierarchy(highlightRingGroup);
       disposeGroupHierarchy(boss3DGroup);
       disposeGroupHierarchy(branchRouteGroup);
+      disposeGroupHierarchy(areaPlatesGroup);
       renderer.dispose();
       sceneCtxRef.current = null;
     };
@@ -957,7 +1085,9 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     disposeGroupHierarchy(ctx.tileBuildingsGroup);
     disposeGroupHierarchy(ctx.highlightRingGroup);
     disposeGroupHierarchy(ctx.branchRouteGroup);
+    disposeGroupHierarchy(ctx.areaPlatesGroup);
     ctx.tileBuildingMap.clear();
+    ctx.areaPlateMap.clear();
     ctx.highlightRingMap.clear();
     ctx.branchDirVisuals.clear();
     ctx.branchRouteSig = '';
@@ -1556,6 +1686,72 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
     ctx.bossSpinners.push(outerCircle, innerCircle);
   }, [state.fieldBoss?.bossId, state.fieldBoss?.tileId, state.tiles, W, H]);
 
+  // 4B. 3D地面直貼り エリア地名＆株価プレートの差分更新（カメラ移動・拡大に完全固定）
+  useEffect(() => {
+    const ctx = sceneCtxRef.current;
+    if (!ctx) return;
+
+    const activeIds = new Set(state.areaOrder);
+    ctx.areaPlateMap.forEach((entry, aid) => {
+      if (!activeIds.has(aid)) {
+        ctx.areaPlatesGroup.remove(entry.mesh);
+        entry.mesh.geometry.dispose();
+        const mat = entry.mesh.material as THREE.MeshBasicMaterial;
+        mat.map?.dispose();
+        mat.dispose();
+        ctx.areaPlateMap.delete(aid);
+      }
+    });
+
+    state.areaOrder.forEach((aid, idx) => {
+      const area = state.areas[aid];
+      if (!area) return;
+      const tag = String.fromCharCode(65 + idx);
+      const owners = area.tileIds.map((tid) => state.tiles[tid]?.ownerId ?? null);
+      const monopolyId =
+        owners[0] && owners.every((o) => o === owners[0]) ? owners[0] : null;
+      const monopolyPlayer = monopolyId
+        ? state.players.find((p) => p.id === monopolyId)
+        : null;
+      const monopolyName = monopolyPlayer
+        ? monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)
+        : null;
+      const isHi = highlightedAreaId === aid || pinnedAreaId === aid;
+      const sig = `${tag}|${area.name}|${area.stockPrice}|${monopolyName ?? ''}|${isHi ? 1 : 0}|${area.color}|${area.labelX},${area.labelY}|${W}x${H}`;
+
+      const prev = ctx.areaPlateMap.get(aid);
+      if (prev && prev.sig === sig) {
+        const mat = prev.mesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = !highlightedAreaId || aid === highlightedAreaId ? 0.96 : 0.42;
+        return;
+      }
+
+      if (prev) {
+        ctx.areaPlatesGroup.remove(prev.mesh);
+        prev.mesh.geometry.dispose();
+        const mat = prev.mesh.material as THREE.MeshBasicMaterial;
+        mat.map?.dispose();
+        mat.dispose();
+      }
+
+      const mesh = createAreaGroundPlate3D({
+        areaId: aid,
+        tag,
+        name: area.name,
+        stockPrice: area.stockPrice,
+        areaColor: area.color,
+        monopolyName,
+        highlighted: isHi,
+      });
+      const [wx, wz] = boardToWorld(area.labelX, area.labelY, W, H);
+      mesh.position.set(wx, 0.16, wz);
+      (mesh.material as THREE.MeshBasicMaterial).opacity =
+        !highlightedAreaId || aid === highlightedAreaId ? 0.96 : 0.42;
+      ctx.areaPlatesGroup.add(mesh);
+      ctx.areaPlateMap.set(aid, { mesh, sig });
+    });
+  }, [state.areaOrder, state.areas, state.tiles, state.players, highlightedAreaId, pinnedAreaId, W, H]);
+
   // 5A. 分岐3Dルート線＆停止予定ビーコンの生成（分岐到達時に1回のみ生成 → ホバー時の再構築＆ちらつきゼロ）
   useEffect(() => {
     const ctx = sceneCtxRef.current;
@@ -1716,7 +1912,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       onChangeCameraMode('FREE');
       return;
     }
-    if ((e.target as HTMLElement).closest('button[data-tile], button[data-dir], button[data-token], button[data-area-plate]')) {
+    if ((e.target as HTMLElement).closest('button[data-tile], button[data-dir], button[data-token]')) {
       return;
     }
     dragRef.current = {
@@ -1785,6 +1981,12 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         } else {
           onInspectTile(tile);
         }
+      } else {
+        const areaHits = ray.intersectObjects(sceneCtxRef.current.areaPlatesGroup.children, false);
+        const hitAreaId = areaHits[0]?.object?.userData?.areaId as string | undefined;
+        if (hitAreaId) {
+          onTogglePinArea?.(hitAreaId);
+        }
       }
     }
   };
@@ -1809,52 +2011,6 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
 
       {/* 3D空間上のタイルに同期追従する高コントラスト2D情報タグ＆キャラクター・ボスイラスト */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
-        {state.areaOrder.map((aid, idx) => {
-          const area = state.areas[aid];
-          if (!area) return null;
-          const tag = String.fromCharCode(65 + idx);
-          const owners = area.tileIds.map((tid) => state.tiles[tid]?.ownerId ?? null);
-          const monopolyId =
-            owners[0] && owners.every((o) => o === owners[0]) ? owners[0] : null;
-          const monopolyPlayer = monopolyId
-            ? state.players.find((p) => p.id === monopolyId)
-            : null;
-          const isHi = highlightedAreaId === aid || pinnedAreaId === aid;
-          return (
-            <button
-              key={`a3d_${aid}`}
-              ref={(el) => {
-                areaElRefs.current[aid] = el;
-              }}
-              type="button"
-              data-area-plate={aid}
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePinArea?.(aid);
-              }}
-              style={{ opacity: 0, visibility: 'hidden' }}
-              title="クリックでこのエリアをハイライト表示"
-              className={`dq-window pointer-events-auto cursor-pointer absolute top-0 left-0 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap will-change-transform transition hover:brightness-110 ${
-                isHi ? 'border-[#d4af37] ring-2 ring-amber-400/70' : 'border-white/40'
-              }`}
-            >
-              <span className="px-1 rounded bg-slate-800 border border-[#d4af37]/60 text-[#fde68a] font-bold text-[11px]">
-                {tag}
-              </span>
-              <span className="text-xs font-bold text-white">{area.name}</span>
-              <span className="font-dq text-xs text-[#fde68a] font-black tabular-nums">
-                {area.stockPrice}G
-              </span>
-              {monopolyPlayer && (
-                <span className="inline-flex items-center gap-0.5 text-[11px] font-bold px-1.5 rounded bg-amber-400 text-slate-950">
-                  <Crown className="w-3 h-3" />
-                  {monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}
-                </span>
-              )}
-            </button>
-          );
-        })}
-
         {state.tileOrder.map((tid) => {
           const tile = state.tiles[tid];
           const area = tile.areaId ? state.areas[tile.areaId] : null;
