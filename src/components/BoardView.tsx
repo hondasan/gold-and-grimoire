@@ -31,7 +31,6 @@ import {
   HighlightCategory,
   LandingIconKind,
 } from './branchPreviewUtils';
-import { CharPortrait } from './CharPortrait';
 import { MiniMap, MiniMapBranchMarker } from './MiniMap';
 import {
   CharacterPixelSprite,
@@ -57,6 +56,7 @@ interface BoardViewProps {
   viewerPlayerId?: string | null;
   highlightedAreaId?: string | null;
   pinnedAreaId?: string | null;
+  onTogglePinArea?: (areaId: string) => void;
   isMyPreRoll: boolean;
   viewMode?: '3D' | '2D';
   onChangeViewMode?: (mode: '3D' | '2D') => void;
@@ -240,6 +240,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   viewerPlayerId = null,
   highlightedAreaId = null,
   pinnedAreaId = null,
+  onTogglePinArea,
   isMyPreRoll,
   viewMode: propViewMode,
   onChangeViewMode,
@@ -722,7 +723,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
 
     if (
       (e.target as HTMLElement).closest(
-        'button[data-tile], button[data-dir], button[data-token], button[data-branch-landing]',
+        'button[data-tile], button[data-dir], button[data-token], button[data-branch-landing], button[data-area-plate], button[data-branch-chip]',
       )
     ) {
       return;
@@ -793,6 +794,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
           viewerPlayerId={viewerPlayerId}
           highlightedAreaId={highlightedAreaId}
           pinnedAreaId={pinnedAreaId}
+          onTogglePinArea={onTogglePinArea}
           isMyPreRoll={isMyPreRoll}
           onRollDice={onRollDice}
           canChooseBranch={canChooseBranch}
@@ -956,15 +958,23 @@ export const BoardView: React.FC<BoardViewProps> = ({
           const monopolyPlayer = monopolyId
             ? state.players.find((p) => p.id === monopolyId)
             : null;
-          const isHi = highlightedAreaId === aid;
+          const isHi = highlightedAreaId === aid || pinnedAreaId === aid;
+          const isDimmed = Boolean(highlightedAreaId && highlightedAreaId !== aid);
 
           return (
-            <div
+            <button
               key={`lbl_${aid}`}
+              type="button"
+              data-area-plate={aid}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePinArea?.(aid);
+              }}
               style={{ left: area.labelX, top: area.labelY }}
-              className={`dq-window absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition ${
-                isHi ? 'border-[#d4af37] scale-105' : ''
-              }`}
+              title="クリックでこのエリアをハイライト表示"
+              className={`dq-window absolute -translate-x-1/2 -translate-y-1/2 pointer-events-auto cursor-pointer z-20 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition hover:brightness-110 ${
+                isHi ? 'border-[#d4af37] ring-2 ring-amber-400/70 scale-105' : ''
+              } ${isDimmed ? 'opacity-45' : 'opacity-100'}`}
             >
               <span className="px-1 rounded bg-slate-800 border border-[#d4af37]/60 text-[#fde68a] font-bold text-[11px]">
                 {tag}
@@ -977,7 +987,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   {monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}
                 </span>
               )}
-            </div>
+            </button>
           );
         })}
 
@@ -1119,7 +1129,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 top: tile.y - tileSize.h / 2,
                 width: tileSize.w,
                 height: tileSize.h,
-                backgroundColor: owner ? owner.color : area ? area.color : undefined,
+                backgroundColor: area ? area.color : owner ? owner.color : undefined,
                 borderColor: owner
                   ? '#ffffff'
                   : tile.type === 'WARP' && tile.warpColor
@@ -1148,23 +1158,6 @@ export const BoardView: React.FC<BoardViewProps> = ({
                         : 'z-10'
               } ${isDimmedByArea ? 'opacity-45' : 'opacity-100'}`}
             >
-              {/* 所有者明示バッジ */}
-              {owner && (
-                <div
-                  style={{ backgroundColor: owner.color }}
-                  className="absolute -top-3 left-1/2 -translate-x-1/2 z-20 px-1.5 py-0.5 rounded-full border border-white text-white text-[11px] font-bold whitespace-nowrap shadow-md flex items-center gap-0.5 leading-none"
-                >
-                  <CharPortrait
-                    characterId={owner.characterId}
-                    jobId={owner.jobId}
-                    playerColor={owner.color}
-                    size="xs"
-                    className="!w-3.5 !h-3.5 rounded-full border border-white/90"
-                  />
-                  <span>{isOwnShop ? 'あなた' : owner.name.replace('(CPU)', '').slice(0, 3)}</span>
-                </div>
-              )}
-
               {/* フィールドボス降臨バッジ＆大型イラスト */}
               {bossOnTile && (
                 <div className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center">
@@ -1181,8 +1174,8 @@ export const BoardView: React.FC<BoardViewProps> = ({
                 </div>
               )}
 
-              {/* PvP対戦相手＋レベル＋強さ予告バッジ */}
-              {primaryRival && (
+              {/* PvP対戦相手＋レベル＋強さ予告バッジ（分岐選択中の到達候補のみ表示） */}
+              {primaryRival && isPreviewTarget && (
                 <div
                   className={`inline-flex items-center gap-0.5 absolute -top-6 left-1/2 -translate-x-1/2 z-20 px-1.5 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap shadow-md leading-none ${pvpBadgeCls}`}
                 >
@@ -1239,7 +1232,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   </div>
 
                   <div
-                    className={`rounded-b-md bg-[#0b1120] border px-1 py-0.5 flex items-center justify-between gap-1 leading-none ${
+                    className={`rounded-b-md bg-[#0b1120] border overflow-hidden flex items-center justify-between gap-1 leading-none ${
                       isRivalShop
                         ? 'border-rose-400/90'
                         : isOwnShop
@@ -1249,37 +1242,29 @@ export const BoardView: React.FC<BoardViewProps> = ({
                             : 'border-slate-700'
                     }`}
                   >
-                    {(tile.cursedTurns ?? 0) > 0 && (
-                      <Flame className="w-3 h-3 text-purple-300 shrink-0" />
+                    {owner && (
+                      <span
+                        style={{ backgroundColor: owner.color }}
+                        className="w-1.5 self-stretch shrink-0"
+                      />
                     )}
-                    {tile.raidedMonsterTier && (
-                      <Skull className="w-3 h-3 text-rose-400 shrink-0" />
-                    )}
-                    {owner ? (
-                      <div className="w-full flex items-center justify-between text-[11px] font-bold tabular-nums">
-                        <span className="text-slate-300">価{shopPrice}</span>
+                    <div className="flex-1 px-1 py-0.5 flex items-center justify-center gap-1 text-xs font-bold tabular-nums leading-none">
+                      {(tile.cursedTurns ?? 0) > 0 && (
+                        <Flame className="w-3 h-3 text-purple-300 shrink-0" />
+                      )}
+                      {tile.raidedMonsterTier && (
+                        <Skull className="w-3 h-3 text-rose-400 shrink-0" />
+                      )}
+                      {owner ? (
                         <span className={isRivalShop ? 'text-rose-300' : 'text-[#fde68a]'}>
                           {isRivalShop ? `払${fee}` : `料${fee}`}
                         </span>
-                      </div>
-                    ) : (
-                      <div className="w-full flex items-center justify-between font-bold tabular-nums">
-                        <span
-                          className={`text-[11px] ${
-                            canAffordEmptyShop ? 'text-emerald-300' : 'text-slate-400'
-                          }`}
-                        >
-                          {canAffordEmptyShop ? '買' : '空'}
-                        </span>
-                        <span
-                          className={`text-xs ${
-                            canAffordEmptyShop ? 'text-emerald-300' : 'text-white'
-                          }`}
-                        >
+                      ) : (
+                        <span className={canAffordEmptyShop ? 'text-emerald-300' : 'text-white'}>
                           {shopPrice}
                         </span>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -1440,16 +1425,18 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   style={{ backgroundColor: p.color }}
                 />
               </div>
-              <div
-                style={{ backgroundColor: p.color }}
-                className="-mt-0.5 px-1.5 py-0.5 rounded-full border border-white text-white font-bold text-[11px] leading-tight whitespace-nowrap shadow-md text-center flex items-center gap-0.5"
-              >
-                {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) && (
-                  <Skull className="w-3 h-3 text-amber-200" />
-                )}
-                <span>{shortName}</span>
-                <span className="text-amber-200 tabular-nums">Lv{p.level}</span>
-              </div>
+              {isCurrent && (
+                <div
+                  style={{ backgroundColor: p.color }}
+                  className="-mt-0.5 px-1.5 py-0.5 rounded-full border border-white text-white font-bold text-[11px] leading-tight whitespace-nowrap shadow-md text-center flex items-center gap-0.5"
+                >
+                  {!p.isEliminated && (p.downTurns > 0 || p.stats.hp <= 0) && (
+                    <Skull className="w-3 h-3 text-amber-200" />
+                  )}
+                  <span>{shortName}</span>
+                  <span className="text-amber-200 tabular-nums">Lv{p.level}</span>
+                </div>
+              )}
             </button>
           );
         })}
@@ -1533,6 +1520,53 @@ export const BoardView: React.FC<BoardViewProps> = ({
         })}
         </div>
       </div>
+      )}
+
+      {/* 分岐選択時の下部コンパクト選択バー */}
+      {canChooseBranch && branchSummaries.length > 0 && (
+        <div className="absolute bottom-16 sm:bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-1.5 max-w-[94vw] pointer-events-auto">
+          {branchSummaries.map((dir) => {
+            const primary = dir.landings[0];
+            const isHov = hoveredBranchTileId === dir.nextTileId;
+            return (
+              <button
+                key={`bchip_${dir.nextTileId}`}
+                type="button"
+                data-branch-chip={dir.nextTileId}
+                onMouseEnter={() => setHoveredBranchTileId(dir.nextTileId)}
+                onMouseLeave={() => setHoveredBranchTileId(null)}
+                onFocus={() => setHoveredBranchTileId(dir.nextTileId)}
+                onBlur={() => setHoveredBranchTileId(null)}
+                onClick={() => onSelectBranchDirection(dir.nextTileId)}
+                style={{ borderColor: dir.color.hex }}
+                className={`dq-window min-h-[44px] px-3 py-1.5 rounded-xl border-2 flex items-center gap-1.5 text-xs font-bold text-white cursor-pointer transition shadow-xl ${
+                  isHov ? 'scale-105 ring-2 ring-white brightness-110' : 'hover:brightness-110'
+                }`}
+                title={`${dir.compass}（${dir.nextTileName}方面）へ進む`}
+              >
+                <span
+                  style={{ backgroundColor: dir.color.hex }}
+                  className="inline-flex items-center justify-center w-5 h-5 rounded-full text-slate-950 font-black text-xs shrink-0"
+                >
+                  {dir.color.badge}
+                </span>
+                {primary ? (
+                  <>
+                    {renderBranchIcon(primary.iconKind, primary.highlightCategory)}
+                    <span className="whitespace-nowrap">{primary.shortLabel}</span>
+                    {dir.landings.length > 1 && (
+                      <span className="text-[11px] text-slate-300 tabular-nums">
+                        +{dir.landings.length - 1}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="whitespace-nowrap">{dir.compass}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       )}
 
       {/* 盤面左下：開閉式ミニマップ ＋ 全体／追従トグルの2ボタンのみ */}

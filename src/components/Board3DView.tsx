@@ -13,7 +13,6 @@ import {
   Palmtree,
   Skull,
   Sparkles,
-  Star,
   Swords,
   TrendingUp,
 } from 'lucide-react';
@@ -39,7 +38,6 @@ import { calculateCombatPower, getScaledMonsterLevelDisplay } from '../engine/rp
 import { GameState, SuitMark, TileState } from '../types/game';
 import type { CameraMode, FloatingPopup } from './BoardView';
 import { BossArtwork } from './BossArtwork';
-import { CharPortrait } from './CharPortrait';
 import {
   CharacterPixelSprite,
   CoffinPixelSprite,
@@ -54,6 +52,7 @@ interface Board3DViewProps {
   viewerPlayerId?: string | null;
   highlightedAreaId?: string | null;
   pinnedAreaId?: string | null;
+  onTogglePinArea?: (areaId: string) => void;
   isMyPreRoll: boolean;
   onRollDice: () => void;
   canChooseBranch: boolean;
@@ -109,6 +108,7 @@ function boardToWorld(x: number, y: number, w: number, h: number): [number, numb
 }
 
 function getTileBaseHex(tile: TileState, ownerColor?: string, areaColor?: string): string {
+  if (tile.type === 'SHOP' && areaColor) return areaColor;
   if (ownerColor) return ownerColor;
   if (areaColor) return areaColor;
   switch (tile.type) {
@@ -312,6 +312,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   viewerPlayerId,
   highlightedAreaId,
   pinnedAreaId,
+  onTogglePinArea,
   isMyPreRoll,
   onRollDice,
   canChooseBranch,
@@ -484,7 +485,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
   } | null>(null);
 
   const tileElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const areaElRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const areaElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const playerElRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const dirElRefs = useRef<Record<string, HTMLElement | null>>({});
   const popupElRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -828,9 +829,11 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         if (!visible) {
           el.style.opacity = '0';
           el.style.visibility = 'hidden';
+          el.style.pointerEvents = 'none';
         } else {
           el.style.visibility = 'visible';
           el.style.opacity = !hiAreaId || aid === hiAreaId ? '1' : '0.45';
+          el.style.pointerEvents = '';
           el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${Math.max(0.7, sc).toFixed(3)})`;
         }
       }
@@ -1316,19 +1319,9 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
         tileSpinners.push(...built.spinners);
         tileFloaters.push(...built.floaters);
 
-        // 所有者がいる店舗には所有者カラーの大型3Dフラッグ＆発光フレームを添えて一目で誰の物件か判別可能に
+        // 所有者がいる店舗には所有者カラーの3Dフラッグを添えて所有者を明示（土台はエリア色を維持）
         if (owner) {
           const ownerCol = new THREE.Color(owner.color);
-          const ownerFrame = new THREE.Mesh(
-            new THREE.BoxGeometry(pw * 0.98, 0.08, ph * 0.98),
-            new THREE.MeshStandardMaterial({
-              color: ownerCol,
-              emissive: ownerCol,
-              emissiveIntensity: 0.4,
-              roughness: 0.3,
-            }),
-          );
-          ownerFrame.position.y = 0.53;
           const pole = new THREE.Mesh(
             new THREE.CylinderGeometry(0.05, 0.06, 2.5 + tier * 0.25, 6),
             new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8, roughness: 0.2 }),
@@ -1344,7 +1337,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
             }),
           );
           flag.position.set(pw * 0.35 + 0.58, 2.6 + tier * 0.22, -ph * 0.3);
-          tg.add(ownerFrame, pole, flag);
+          tg.add(pole, flag);
         }
       } else if (tile.type === 'BANK') {
         const built = buildBankStructure3D();
@@ -1723,7 +1716,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
       onChangeCameraMode('FREE');
       return;
     }
-    if ((e.target as HTMLElement).closest('button[data-tile], button[data-dir], button[data-token]')) {
+    if ((e.target as HTMLElement).closest('button[data-tile], button[data-dir], button[data-token], button[data-area-plate]')) {
       return;
     }
     dragRef.current = {
@@ -1826,15 +1819,22 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           const monopolyPlayer = monopolyId
             ? state.players.find((p) => p.id === monopolyId)
             : null;
-          const isHi = highlightedAreaId === aid;
+          const isHi = highlightedAreaId === aid || pinnedAreaId === aid;
           return (
-            <div
+            <button
               key={`a3d_${aid}`}
               ref={(el) => {
                 areaElRefs.current[aid] = el;
               }}
+              type="button"
+              data-area-plate={aid}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePinArea?.(aid);
+              }}
               style={{ opacity: 0, visibility: 'hidden' }}
-              className={`dq-window absolute top-0 left-0 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap will-change-transform ${
+              title="クリックでこのエリアをハイライト表示"
+              className={`dq-window pointer-events-auto cursor-pointer absolute top-0 left-0 px-2.5 py-0.5 rounded-lg flex items-center gap-1.5 whitespace-nowrap will-change-transform transition hover:brightness-110 ${
                 isHi ? 'border-[#d4af37] ring-2 ring-amber-400/70' : 'border-white/40'
               }`}
             >
@@ -1851,7 +1851,7 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                   {monopolyPlayer.name.replace('(CPU)', '').slice(0, 4)}
                 </span>
               )}
-            </div>
+            </button>
           );
         })}
 
@@ -1861,16 +1861,11 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
           const areaTag = tile.areaId ? areaTagById[tile.areaId] : null;
           const owner = tile.ownerId ? state.players.find((p) => p.id === tile.ownerId) : null;
           const shopPrice = tile.shopValue ?? tile.basePrice ?? 250;
-          const isOwnShop = Boolean(owner && viewer && owner.id === viewer.id);
-          const isRivalShop = Boolean(owner && viewer && owner.id !== viewer.id);
+          const isRivalShop = Boolean(owner && (!viewer || owner.id !== viewer.id));
           const canAffordEmpty = tile.type === 'SHOP' && !owner && (viewer?.cash ?? 0) >= shopPrice;
           const fee =
             owner && (tile.type === 'SHOP' || tile.type === 'VACANT')
               ? getShopFee(state, tile, viewer?.cash ?? 1000, viewer ?? undefined)
-              : 0;
-          const buildingTier =
-            tile.type === 'SHOP'
-              ? getShopBuildingTier(owner?.id, shopPrice, tile.basePrice ?? 250)
               : 0;
           const bossOnTile =
             state.fieldBoss && state.fieldBoss.tileId === tile.id ? state.fieldBoss : null;
@@ -1967,153 +1962,126 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                 />
               )}
 
-              {/* PvP 予告ラベル */}
-              {primaryRival && (
+              {/* PvP 予告ラベル（分岐選択中の到達候補のみ） */}
+              {primaryRival && Boolean(landingInfo) && (
                 <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#0b1120]/95 border border-rose-400 text-rose-200 text-[11px] font-bold whitespace-nowrap shadow-md">
                   <Swords className="w-3 h-3" />
                   VS {primaryRival.name.replace('(CPU)', '').slice(0, 4)}({pvpMatchLabel})
                 </div>
               )}
 
-              {/* 高コントラスト数値プレート */}
+              {/* 1行・1数値スリムラベル */}
               {area && areaTag ? (
                 <div
-                  style={owner ? { borderColor: owner.color } : undefined}
-                  className={`rounded-lg bg-[#0b1120]/95 overflow-hidden border-2 shadow-xl flex flex-col items-center min-w-[82px] transition group-hover:scale-105 ${
+                  className={`rounded-md bg-[#0b1120]/95 overflow-hidden border shadow-lg flex items-center transition group-hover:scale-105 ${
                     tile.raidedMonsterTier
-                      ? 'border-rose-500 ring-2 ring-rose-400'
+                      ? 'border-rose-500 ring-1 ring-rose-400'
                       : isBranchNext
-                        ? 'ring-2 ring-amber-400'
+                        ? 'border-amber-400 ring-2 ring-amber-400'
                         : !owner
                           ? canAffordEmpty
                             ? 'border-emerald-400'
-                            : 'border-slate-500/85'
-                          : ''
+                            : 'border-white/45'
+                          : 'border-white/65'
                   }`}
                 >
-                  {owner ? (
-                    <div
+                  {owner && (
+                    <span
                       style={{ backgroundColor: owner.color }}
-                      className="w-full px-1.5 py-0.5 flex items-center justify-between gap-1 text-[11px] font-bold text-white itadaki-num-shadow leading-none"
-                    >
-                      <span className="flex items-center gap-1 min-w-0">
-                        <CharPortrait
-                          characterId={owner.characterId}
-                          jobId={owner.jobId}
-                          playerColor={owner.color}
-                          size="xs"
-                          className="!w-4 !h-4 rounded-full border border-white shrink-0"
-                        />
-                        <span className="truncate max-w-[46px]">
-                          {isOwnShop ? 'あなた' : owner.name.replace('(CPU)', '').slice(0, 4)}
-                        </span>
-                      </span>
-                      <span className="text-amber-200 shrink-0 flex items-center">
-                        {buildingTier === 4 ? (
-                          <Crown className="w-3 h-3 text-amber-200" />
-                        ) : (
-                          Array.from({ length: buildingTier }).map((_, si) => (
-                            <Star key={si} className="w-2.5 h-2.5 fill-amber-200 text-amber-200" />
-                          ))
-                        )}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="w-full px-1.5 pt-0.5 flex items-center justify-between gap-1 text-[11px] font-bold leading-none">
-                      <span className="px-1 rounded bg-slate-800 text-[#fde68a]">{areaTag}</span>
-                      {tile.raidedMonsterTier ? (
-                        <span className="inline-flex items-center gap-0.5 text-rose-300">
-                          <Skull className="w-3 h-3" />占拠
-                        </span>
-                      ) : (
-                        <span className={canAffordEmpty ? 'text-emerald-300' : 'text-slate-400'}>
-                          {canAffordEmpty ? '買可' : '空店'}
-                        </span>
-                      )}
-                      {(tile.cursedTurns ?? 0) > 0 && <Flame className="w-3 h-3 text-purple-300" />}
-                    </div>
+                      className="w-1 self-stretch shrink-0"
+                    />
                   )}
-                  <div className="w-full px-1.5 py-0.5 font-bold text-xs leading-tight tabular-nums whitespace-nowrap flex items-center justify-between gap-1">
+                  <div className="px-1.5 py-0.5 flex items-center gap-1 text-xs font-bold leading-none tabular-nums whitespace-nowrap">
+                    <span className="text-[11px] font-black text-[#fde68a]">{areaTag}</span>
                     {owner ? (
-                      <>
-                        <span className="px-1 rounded bg-slate-800 text-[#fde68a] text-[11px]">{areaTag}</span>
-                        <span className="text-slate-200">{shopPrice}</span>
-                        <span className={isRivalShop ? 'text-rose-300' : 'text-[#fde68a]'}>
-                          {isRivalShop ? `払${fee}` : `料${fee}`}
-                        </span>
-                        {(tile.cursedTurns ?? 0) > 0 && <Flame className="w-3 h-3 text-purple-300" />}
-                      </>
+                      <span className={isRivalShop ? 'text-rose-300' : 'text-[#fde68a]'}>
+                        {fee}G
+                      </span>
                     ) : (
-                      <span className={`mx-auto ${canAffordEmpty ? 'text-emerald-300' : 'text-white'}`}>
+                      <span className={canAffordEmpty ? 'text-emerald-300' : 'text-white'}>
                         {shopPrice}G
                       </span>
                     )}
+                    {tile.raidedMonsterTier ? (
+                      <Skull className="w-3 h-3 text-rose-400 shrink-0" />
+                    ) : (tile.cursedTurns ?? 0) > 0 ? (
+                      <Flame className="w-3 h-3 text-purple-300 shrink-0" />
+                    ) : null}
                   </div>
                 </div>
               ) : (
                 <div
-                  className={`px-2 py-0.5 rounded-lg bg-[#0b1120]/95 border-2 text-xs font-bold whitespace-nowrap shadow-lg flex items-center gap-1 ${
+                  className={`rounded-md bg-[#0b1120]/95 overflow-hidden border text-[11px] font-bold whitespace-nowrap shadow-md flex items-center leading-none ${
                     isBranchNext
                       ? 'border-[#d4af37] text-[#fde68a]'
-                      : 'border-slate-500/80 text-white'
+                      : 'border-white/45 text-white'
                   }`}
                 >
-                  {tile.type === 'MARK' && tile.mark ? (
-                    <>
-                      <span className={`text-sm leading-none ${MARK_SYMBOL[tile.mark].colorCls}`}>
+                  {tile.type === 'VACANT' && owner && (
+                    <span
+                      style={{ backgroundColor: owner.color }}
+                      className="w-1 self-stretch shrink-0"
+                    />
+                  )}
+                  <div className="px-1.5 py-0.5 flex items-center gap-1">
+                    {tile.type === 'MARK' && tile.mark ? (
+                      <span className={`text-xs leading-none font-black ${MARK_SYMBOL[tile.mark].colorCls}`}>
                         {MARK_SYMBOL[tile.mark].sym}
                       </span>
-                      <span>マーク</span>
-                    </>
-                  ) : tile.type === 'BANK' ? (
-                    <span className="inline-flex items-center gap-1 text-[#fde68a]">
-                      <Landmark className="w-3.5 h-3.5" /> BANK
-                    </span>
-                  ) : tile.type === 'STOCK' ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-300">
-                      <TrendingUp className="w-3.5 h-3.5" /> 株
-                    </span>
-                  ) : tile.type === 'CHANCE' ? (
-                    <span className="inline-flex items-center gap-1 text-amber-300">
-                      <HelpCircle className="w-3.5 h-3.5" /> CHANCE
-                    </span>
-                  ) : tile.type === 'CASINO' ? (
-                    <span className="inline-flex items-center gap-1 text-fuchsia-300">
-                      <Dices className="w-3.5 h-3.5" /> カジノ
-                    </span>
-                  ) : tile.type === 'TREASURE' ? (
-                    <span className="inline-flex items-center gap-1 text-amber-300">
-                      <Gift className="w-3.5 h-3.5" /> 宝箱
-                    </span>
-                  ) : tile.type === 'MONSTER' ? (
-                    <span className="inline-flex items-center gap-1 text-rose-300 tabular-nums">
-                      <Swords className="w-3.5 h-3.5" /> 敵Lv{getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state)}
-                    </span>
-                  ) : tile.type === 'WARP' ? (
-                    <span className="inline-flex items-center gap-1 text-sky-300">
-                      <Sparkles className="w-3.5 h-3.5" /> {tile.warpLabel ?? 'ワープ'}
-                    </span>
-                  ) : tile.type === 'HOLIDAY' ? (
-                    <span className="inline-flex items-center gap-1 text-indigo-200">
-                      <Palmtree className="w-3.5 h-3.5" /> 休日
-                    </span>
-                  ) : tile.type === 'ARMORY' ? (
-                    <span className="inline-flex items-center gap-1 text-slate-200">
-                      <Swords className="w-3.5 h-3.5" /> 武器屋
-                    </span>
-                  ) : tile.type === 'ARCANE_SHOP' ? (
-                    <span className="inline-flex items-center gap-1 text-purple-200">
-                      <Sparkles className="w-3.5 h-3.5" /> 魔法屋
-                    </span>
-                  ) : tile.type === 'VACANT' && tile.facilityType ? (
-                    <span className="inline-flex items-center gap-1 text-[#fde68a] tabular-nums">
-                      <Building2 className="w-3.5 h-3.5" />
-                      {FACILITY_SHORT[tile.facilityType] ?? '施設'}
-                      {owner ? ` ${isRivalShop ? `払${fee}` : `料${fee}`}` : ''}
-                    </span>
-                  ) : (
-                    <span>{tile.name}</span>
-                  )}
+                    ) : tile.type === 'BANK' ? (
+                      <span className="inline-flex items-center gap-0.5 text-[#fde68a]">
+                        <Landmark className="w-3 h-3" /> BANK
+                      </span>
+                    ) : tile.type === 'STOCK' ? (
+                      <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                        <TrendingUp className="w-3 h-3" /> 株
+                      </span>
+                    ) : tile.type === 'CHANCE' ? (
+                      <span className="inline-flex items-center gap-0.5 text-amber-300">
+                        <HelpCircle className="w-3 h-3" /> チャンス
+                      </span>
+                    ) : tile.type === 'CASINO' ? (
+                      <span className="inline-flex items-center gap-0.5 text-fuchsia-300">
+                        <Dices className="w-3 h-3" /> カジノ
+                      </span>
+                    ) : tile.type === 'TREASURE' ? (
+                      <span className="inline-flex items-center gap-0.5 text-amber-300">
+                        <Gift className="w-3 h-3" /> 宝箱
+                      </span>
+                    ) : tile.type === 'MONSTER' ? (
+                      <span className="inline-flex items-center gap-0.5 text-rose-300 tabular-nums">
+                        <Swords className="w-3 h-3" /> Lv{getScaledMonsterLevelDisplay(tile.monsterTier ?? 1, state)}
+                      </span>
+                    ) : tile.type === 'WARP' ? (
+                      <span className="inline-flex items-center gap-0.5 text-sky-300">
+                        <Sparkles className="w-3 h-3" /> {tile.warpLabel ?? '扉'}
+                      </span>
+                    ) : tile.type === 'HOLIDAY' ? (
+                      <span className="inline-flex items-center gap-0.5 text-indigo-200">
+                        <Palmtree className="w-3 h-3" /> 宿
+                      </span>
+                    ) : tile.type === 'ARMORY' ? (
+                      <span className="inline-flex items-center gap-0.5 text-slate-200">
+                        <Swords className="w-3 h-3" /> 武器
+                      </span>
+                    ) : tile.type === 'ARCANE_SHOP' ? (
+                      <span className="inline-flex items-center gap-0.5 text-purple-200">
+                        <Sparkles className="w-3 h-3" /> 魔法
+                      </span>
+                    ) : tile.type === 'VACANT' ? (
+                      <span className="inline-flex items-center gap-1 text-[#fde68a] tabular-nums">
+                        <Building2 className="w-3 h-3" />
+                        <span>{tile.facilityType ? (FACILITY_SHORT[tile.facilityType] ?? '施設') : '空地'}</span>
+                        {owner && (
+                          <span className={isRivalShop ? 'text-rose-300' : 'text-[#fde68a]'}>
+                            {fee}G
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      <span>{tile.name}</span>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -2208,13 +2176,15 @@ export const Board3DView: React.FC<Board3DViewProps> = ({
                     style={{ backgroundColor: p.color }}
                   />
                 </div>
-                <div
-                  style={{ backgroundColor: p.color }}
-                  className="-mt-0.5 px-2 py-0.5 rounded-full border border-white text-white font-bold text-[11px] leading-tight whitespace-nowrap shadow-lg flex items-center gap-1"
-                >
-                  <span>{shortName}</span>
-                  <span className="text-amber-200 tabular-nums">Lv{p.level}</span>
-                </div>
+                {isCurrent && (
+                  <div
+                    style={{ backgroundColor: p.color }}
+                    className="-mt-0.5 px-2 py-0.5 rounded-full border border-white text-white font-bold text-[11px] leading-tight whitespace-nowrap shadow-lg flex items-center gap-1"
+                  >
+                    <span>{shortName}</span>
+                    <span className="text-amber-200 tabular-nums">Lv{p.level}</span>
+                  </div>
+                )}
               </div>
             </button>
           );

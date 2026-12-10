@@ -58,7 +58,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   };
 
   return (
-    <div className="hidden sm:flex flex-col rounded-xl p-1.5 dq-window-gold">
+    <div className="hidden sm:flex flex-col rounded-xl p-1.5 dq-window">
       {/* クリックでカメラジャンプ可能なレーダー盤面 */}
       <div
         role="button"
@@ -68,16 +68,16 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           if (e.key === 'Enter' || e.key === ' ') onToggleCameraMode();
         }}
         title="クリックした位置へカメラを移動"
-        className="relative rounded-lg overflow-hidden bg-[#0b1120] border border-[#d4af37]/50 cursor-crosshair select-none"
+        className="relative rounded-lg overflow-hidden bg-[#0b1120] border border-white/30 cursor-crosshair select-none"
         style={{ width: mapW, height: mapH }}
       >
         <img
           src={mapBgUrl}
           alt={state.mapName}
-          className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
+          className="absolute inset-0 w-full h-full object-cover opacity-10 pointer-events-none"
           draggable={false}
         />
-        <div className="absolute inset-0 bg-[#0b1120]/45 pointer-events-none" />
+        <div className="absolute inset-0 bg-[#0b1120]/65 pointer-events-none" />
 
         {/* 接続道路ライン */}
         <svg width={mapW} height={mapH} className="absolute inset-0 pointer-events-none">
@@ -93,8 +93,8 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                   y1={t.y * sy}
                   x2={nt.x * sx}
                   y2={nt.y * sy}
-                  stroke="#e2e8f0"
-                  strokeOpacity={0.55}
+                  stroke="#f8fafc"
+                  strokeOpacity={0.75}
                   strokeWidth={2.5}
                   strokeLinecap="round"
                 />
@@ -119,8 +119,8 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                 style={{ left: t.x * sx - 8, top: t.y * sy - 8 }}
                 className={`absolute w-4 h-4 rounded-full bg-white flex items-center justify-center shadow pointer-events-none z-10 ${
                   needsMark
-                    ? 'ring-2 ring-amber-400 border border-amber-500'
-                    : 'border border-slate-700'
+                    ? 'ring-2 ring-amber-400 border-2 border-amber-300 scale-115 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
+                    : 'opacity-45 border border-slate-500'
                 }`}
               >
                 <span className={`text-xs leading-none font-black ${mb.colorCls}`}>

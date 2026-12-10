@@ -879,6 +879,9 @@ export function App() {
             viewerPlayerId={viewerPlayerId}
             highlightedAreaId={highlightedAreaId}
             pinnedAreaId={pinnedAreaId}
+            onTogglePinArea={(aid) =>
+              setPinnedAreaId((prev) => (prev === aid ? null : aid))
+            }
             isMyPreRoll={isMyPreRoll}
             viewMode={viewMode}
             onChangeViewMode={setViewMode}
